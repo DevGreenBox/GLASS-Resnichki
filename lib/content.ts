@@ -56,6 +56,8 @@ type Dict = {
     care: string
     tools: string
     about: string
+    /** Ссылка для клавиатуры: перепрыгнуть шапку и меню, попасть сразу в текст. */
+    skip: string
     search: string
     searchHint: string
     cart: string
@@ -371,6 +373,7 @@ const ru: Dict = {
     care: 'Уход',
     tools: 'Инструменты',
     about: 'О бренде',
+    skip: 'К содержимому',
     search: 'Поиск',
     searchHint: 'Название, длина, изгиб',
     cart: 'Корзина',
@@ -742,6 +745,7 @@ const en: Dict = {
     care: 'Care',
     tools: 'Tools',
     about: 'About',
+    skip: 'Skip to content',
     search: 'Search',
     searchHint: 'Name, length, curl',
     cart: 'Cart',
@@ -1112,6 +1116,7 @@ const ar: Dict = {
     care: 'العناية',
     tools: 'الأدوات',
     about: 'عن العلامة',
+    skip: 'تخطٍ إلى المحتوى',
     search: 'بحث',
     searchHint: 'الاسم أو الطول أو التجعيد',
     cart: 'السلة',

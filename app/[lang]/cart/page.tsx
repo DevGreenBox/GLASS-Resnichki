@@ -23,7 +23,7 @@ export default async function CartPage({ params }: { params: Promise<{ lang: str
   return (
     <>
       <Header lang={lang} />
-      <main>
+      <main id="main" tabIndex={-1}>
         <CartView lang={lang} />
       </main>
       <Footer lang={lang} />

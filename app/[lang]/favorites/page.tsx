@@ -26,7 +26,7 @@ export default async function FavoritesPage({ params }: { params: Promise<{ lang
   return (
     <>
       <Header lang={lang} />
-      <main>
+      <main id="main" tabIndex={-1}>
         <FavoritesView lang={lang} />
       </main>
       <Footer lang={lang} />
