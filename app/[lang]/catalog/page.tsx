@@ -57,7 +57,7 @@ export default async function CatalogPage({ params }: { params: Promise<{ lang: 
   return (
     <>
       <Header lang={lang} />
-      <main>
+      <main id="main" tabIndex={-1}>
         <CatalogHero lang={lang} />
 
         <CollectionsRow lang={lang} />

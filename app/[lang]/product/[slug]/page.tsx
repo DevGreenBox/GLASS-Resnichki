@@ -127,7 +127,7 @@ export default async function ProductPage({
     <>
       <Header lang={lang} />
       {/* Запас снизу под липкую полосу покупки: на мобиле она перекрыла бы футер. */}
-      <main className="pb-24 lg:pb-0">
+      <main id="main" tabIndex={-1} className="pb-24 lg:pb-0">
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(ld).replace(/</g, '\\u003c') }}

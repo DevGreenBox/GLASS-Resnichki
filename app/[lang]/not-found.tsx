@@ -18,7 +18,7 @@ export default function NotFound() {
   return (
     <>
       <Header lang={lang} />
-      <main>
+      <main id="main" tabIndex={-1}>
         <section className="wrap sec-tall">
           <p className="t-hero">404</p>
           <h1 className="t-h2 mt-6">{t.notFound.title}</h1>

@@ -51,7 +51,7 @@ export default function RootNotFound() {
         <meta name="robots" content="noindex, follow" />
         <StoreProvider locale={lang}>
           <Header lang={lang} />
-          <main className="wrap sec-tall">
+          <main id="main" tabIndex={-1} className="wrap sec-tall">
             {/* Надписи над заголовком здесь нет: имя бренда и так стоит в
                 шапке, а строка над «404» была подписью к подписи. */}
             <p className="t-hero">404</p>

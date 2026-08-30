@@ -119,6 +119,46 @@ body {
   outline-offset: 3px;
 }
 
+/* Ссылка «к содержимому»: скрыта, пока её не нашли клавиатурой, и на фокусе
+   встаёт поверх липкой шапки. Набор и плоскость — от .btn, чтобы она не
+   выглядела чужой в те секунды, что видна.
+
+   Позиция фиксированная, а не в потоке: в потоке её появление сдвигало бы
+   шапку и всю страницу вниз ровно в тот момент, когда посетительница уже
+   нажала Tab. */
+.skip-link {
+  position: fixed;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  z-index: 100;
+  display: inline-flex;
+  align-items: center;
+  min-height: 3.25rem;
+  padding-inline: 2rem;
+  font-family: var(--font-display);
+  font-size: 0.8125rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  text-decoration: none;
+  border: 1px solid var(--color-ink);
+  background: var(--color-ink);
+  color: var(--color-paper);
+  transform: translateY(-120%);
+}
+
+.skip-link:focus {
+  transform: translateY(0);
+}
+
+/* Цель ссылки принимает фокус (tabIndex -1), иначе якорь переносит чтение, но
+   не фокус, и следующий Tab возвращал бы в шапку. Рамку ей при этом не рисуем:
+   :focus-visible её и не даёт, но у программного фокуса поведение браузеров
+   расходится, а обводка вокруг всей страницы — не то, что должно случиться
+   от нажатия «к содержимому». */
+main:focus {
+  outline: none;
+}
+
 /* ─── Типографика ─────────────────────────────────────────────────────────
    Body Text Large Bold — широкий тяжёлый гротеск, он несёт всю иерархию.
    Tenor Sans — светлый и широкий, ему нужен воздух между букв, а не сжатие. */

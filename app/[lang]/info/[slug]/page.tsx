@@ -112,7 +112,7 @@ export default async function InfoPage({
   return (
     <>
       <Header lang={lang} />
-      <main>
+      <main id="main" tabIndex={-1}>
         <article className="sec">
           <div className="wrap">
             <nav aria-label={t.catalog.breadcrumbs}>

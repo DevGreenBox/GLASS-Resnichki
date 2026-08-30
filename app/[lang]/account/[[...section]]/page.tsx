@@ -68,7 +68,7 @@ export default async function AccountPage({
   return (
     <>
       <Header lang={lang} />
-      <main className="sec">
+      <main id="main" tabIndex={-1} className="sec">
         <div className="wrap">
           <nav aria-label={t.catalog.breadcrumbs}>
             <ol className="t-label t-muted flex flex-wrap items-center gap-2">

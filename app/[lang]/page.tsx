@@ -48,7 +48,7 @@ export default async function HomePage({ params }: { params: Promise<{ lang: str
   return (
     <>
       <Header lang={lang} />
-      <main>
+      <main id="main" tabIndex={-1}>
         <Hero lang={lang} />
         <Marquee lang={lang} />
 

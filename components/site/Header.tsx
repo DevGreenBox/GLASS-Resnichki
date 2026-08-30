@@ -62,6 +62,18 @@ export function Header({ lang }: { lang: Locale }) {
 
   return (
     <>
+      {/*
+        Первая остановка Tab на любой странице. Без неё клавиатура и экранный
+        диктор проходят шапку целиком — логотип, шесть пунктов меню, поиск,
+        кабинет, избранное и корзину, — прежде чем добраться до текста, и так
+        на каждой странице подряд.
+
+        Видна только в фокусе: скрыта тем же `sr-only`, что и подписи полей,
+        а на фокусе возвращается в поток и встаёт поверх липкой шапки.
+      */}
+      <a href="#main" className="skip-link">
+        {t.nav.skip}
+      </a>
       <PromoBar lang={lang} />
       <header className="sticky top-0 z-50 border-b border-[var(--color-rule)] bg-[var(--color-paper)]">
       <div className="wrap flex h-[var(--header-h)] items-center gap-4">
