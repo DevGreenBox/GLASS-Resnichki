@@ -69,10 +69,15 @@ export function StoreProvider({ locale, children }: { locale: Locale; children: 
     try {
       const raw = localStorage.getItem(KEY)
       if (!raw) {
-        // Первое посещение: угадываем страну по языку браузера. Геолокации по
+        // Первое посещение: угадываем страну по языку браузера и по витрине,
+        // которая уже открыта. Витрина важнее: с телефоном на английском
+        // русской посетительнице подставлялась Испания с евро. Геолокации по
         // IP нет намеренно — она требует внешнего сервиса и врёт при VPN.
         // Догадку всё равно переспрашиваем.
-        const guess = pickCountry(navigator.language ? navigator.languages.join(',') : null)
+        const guess = pickCountry(
+          navigator.language ? navigator.languages.join(',') : null,
+          locale,
+        )
         const c = COUNTRIES.find((x) => x.code === guess)
         if (c) {
           setCountryState(c.code)

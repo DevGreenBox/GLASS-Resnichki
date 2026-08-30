@@ -220,17 +220,38 @@ export function pickLocale(acceptLanguage: string | null): Locale {
   return 'en'
 }
 
-/** Страна из региона в заголовке: ru-RU → RU. Неизвестная — по языку. */
-export function pickCountry(acceptLanguage: string | null): string {
+/**
+ * Страна из региона в заголовке: ru-RU → RU. Неизвестная — по языку витрины.
+ *
+ * `lang` — язык страницы, которую посетительница уже открыла. Он сильнее
+ * языка системы: на русской витрине предлагать Испанию и евро нельзя, а
+ * именно это и выходило у всех, у кого телефон настроен на английский.
+ * `en-US` даёт регион US, которого в списке стран нет, и подстановка
+ * скатывалась к фолбэку по языку браузера — то есть к `ES`.
+ *
+ * Поэтому регион из заголовка принимается, только если он не спорит с
+ * витриной: страна СНГ на русской странице — это уточнение догадки
+ * («Казахстан, а не Россия»), а Испания на русской — это уже не уточнение,
+ * а подмена. Без `lang` поведение прежнее.
+ */
+export function pickCountry(acceptLanguage: string | null, lang?: Locale): string {
   const known = new Set(COUNTRIES.map((c) => c.code))
-  if (acceptLanguage) {
-    for (const part of acceptLanguage.split(',')) {
-      const region = part.trim().split(';')[0].split('-')[1]
-      if (region && known.has(region.toUpperCase())) return region.toUpperCase()
-    }
-  }
   // Английская витрина — это Европа: США в списке стран нет, и подставлять
   // страну, куда мы не возим, значит соврать про доставку на первом же экране.
   const byLocale: Record<Locale, string> = { ru: 'RU', en: 'ES', ar: 'AE' }
-  return byLocale[pickLocale(acceptLanguage)]
+  const fallback = byLocale[lang ?? pickLocale(acceptLanguage)]
+
+  if (acceptLanguage) {
+    for (const part of acceptLanguage.split(',')) {
+      const tag = part.trim().split(';')[0]
+      const region = tag.split('-')[1]
+      if (!region || !known.has(region.toUpperCase())) continue
+      // Регион принимается, если язык этого же тега ведёт на ту витрину,
+      // которая сейчас открыта: `ru-KZ` на русской — уточнение догадки,
+      // `es-ES` на русской — подмена.
+      if (lang && pickLocale(tag) !== lang) continue
+      return region.toUpperCase()
+    }
+  }
+  return fallback
 }
