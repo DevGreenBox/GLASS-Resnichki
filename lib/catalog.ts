@@ -9,10 +9,16 @@
  *    страницу-заглушку «Gold Apple — checking device» и дальше не пускает:
  *    ни браузер (Playwright), ни curl, ни WebFetch. Внутренние ручки
  *    (/front/api/...) отвечают 403, каталог медиа (/media/catalog/...) — тоже 403.
- * 2. ЦЕНЫ НЕ ПОЛУЧЕНЫ. У всех позиций `price: 0` — это заглушка, а не «бесплатно».
- *    Прайс нужно запросить у клиента и проставить сюда целыми рублями.
- *    Скидок (`oldPrice`) и плашек (`badge`) тоже нет: подтвердить их по витрине
- *    не удалось, а раздавать наугад нельзя.
+ * 2. 🔴 ЦЕНЫ ЗДЕСЬ ТЕСТОВЫЕ, НЕ НАСТОЯЩИЕ. Прайса от бренда по-прежнему нет.
+ *    Раньше у всех позиций стоял `price: 0`, и из-за этого корзину нельзя было
+ *    оформить вовсе (см. `priceless` в components/site/CartView.tsx): половина
+ *    витрины — доставка, промокод, итог — не проверялась ни разу.
+ *    Поэтому 30.08.2026 проставлены правдоподобные цены по рынку пучковых
+ *    ресниц: палетка 550–1290 ₽, уход 450–650 ₽, инструмент 790–890 ₽.
+ *    ЗАМЕНИТЬ НА НАСТОЯЩИЙ ПРАЙС, как только клиент его пришлёт — это
+ *    единственные выдуманные данные во всём каталоге.
+ *    Скидок (`oldPrice`) и плашек (`badge`) не ставим и на тестовых ценах:
+ *    скидка — утверждение о прежней цене, а её никто не подтверждал.
  * 3. ИЗОБРАЖЕНИЯ: взяты из архива бренда на Яндекс.Диске (публичная папка из ТЗ,
  *    https://disk.yandex.ru/d/Ii7O3DCUUk5DTw). Подробности ниже, блок «ФОТО».
  *
@@ -208,7 +214,7 @@ export const PRODUCTS: Product[] = [
       ar: 'كثافة 20D، طول 11 مم، انحناء C. قاعدة مسطّحة، أسود فحمي.',
     },
     category: 'lashes',
-    price: 0,
+    price: 790,
     images: ['/media/catalog/classic-curl-c-middle-11-1.jpg', '/media/catalog/classic-curl-c-middle-11-2.jpg'],
     variants: [{ sku: '19000091588', length: '11 мм', curl: 'C', inStock: true }],
     rank: 1,
@@ -232,7 +238,7 @@ export const PRODUCTS: Product[] = [
       ar: 'كثافة 20D، طول 14 مم. الأطول في الخط، للزاوية الخارجية.',
     },
     category: 'lashes',
-    price: 0,
+    price: 850,
     images: ['/media/catalog/classic-curl-c-inspiration-14-1.jpg'],
     variants: [{ sku: '19000091590', length: '14 мм', curl: 'C', inStock: true }],
     rank: 2,
@@ -256,7 +262,7 @@ export const PRODUCTS: Product[] = [
       ar: 'كثافة 10D، طول 11 مم، انحناء C. أساس للعناقيد الأطول ولخط الرموش كله.',
     },
     category: 'lashes',
-    price: 0,
+    price: 590,
     discount: 25,
     images: ['/media/catalog/basic-curl-c-middle-1.jpg'],
     variants: [{ sku: '19000091583', length: '11 мм', curl: 'C', inStock: true }],
@@ -281,7 +287,7 @@ export const PRODUCTS: Product[] = [
       ar: 'كثافة 10D، طول 14 مم. تضيف طولاً لا كثافة.',
     },
     category: 'lashes',
-    price: 0,
+    price: 650,
     discount: 25,
     images: ['/media/catalog/basic-curl-c-inspiration-14-1.jpg'],
     variants: [{ sku: '19000091586', length: '14 мм', curl: 'C', inStock: true }],
@@ -306,7 +312,7 @@ export const PRODUCTS: Product[] = [
       ar: 'كثافة 10D، طول 8 مم. الزاوية الداخلية والخط السفلي.',
     },
     category: 'lashes',
-    price: 0,
+    price: 550,
     images: ['/media/catalog/basic-curl-c-baby-8-1.jpg'],
     variants: [{ sku: '19000067227', length: '8 мм', curl: 'C', inStock: true }],
     rank: 5,
@@ -330,7 +336,7 @@ export const PRODUCTS: Product[] = [
       ar: 'مزيج من 11 إلى 14 مم في علبة واحدة. لا حاجة لشراء المقاسات المجاورة.',
     },
     category: 'lashes',
-    price: 0,
+    price: 890,
     images: PLACEHOLDER,
     variants: [{ sku: '19000251045', length: 'микс 11–14 мм', curl: 'C', inStock: true }],
     rank: 6,
@@ -354,7 +360,7 @@ export const PRODUCTS: Product[] = [
       ar: 'مزيج من 8 إلى 13 مم: عناقيد كثيفة وأشعة رفيعة في علبة واحدة.',
     },
     category: 'lashes',
-    price: 0,
+    price: 890,
     images: PLACEHOLDER,
     variants: [{ sku: '19000251054', length: 'микс 8–13 мм', curl: 'C', inStock: true }],
     rank: 7,
@@ -378,7 +384,7 @@ export const PRODUCTS: Product[] = [
       ar: 'أشعة من 10 إلى 14 مم. تُركّب فوق رموشك، فيأتي الخط بنتوءات.',
     },
     category: 'lashes',
-    price: 0,
+    price: 750,
     images: ['/media/catalog/needle-rays-1.jpg'],
     variants: [{ sku: '19000178945', length: 'микс 10–14 мм', curl: 'C', inStock: true }],
     rank: 8,
@@ -402,7 +408,7 @@ export const PRODUCTS: Product[] = [
       ar: 'كثافة 30D، أطوال من 10 إلى 18 مم، انحناءان L و M. جناح دون كحل.',
     },
     category: 'lashes',
-    price: 0,
+    price: 690,
     images: ['/media/catalog/individual-eyelashes-1.jpg'],
     variants: [
       { sku: '19000178947-L', length: 'микс 10–18 мм', curl: 'L', inStock: true },
@@ -429,7 +435,7 @@ export const PRODUCTS: Product[] = [
       ar: 'شريط بدل العناقيد. يُعاد استخدامه بعد التنظيف.',
     },
     category: 'lashes',
-    price: 0,
+    price: 1290,
     images: ['/media/catalog/reusable-mega-voluminous-flamboyance-1.jpg', '/media/catalog/reusable-mega-voluminous-flamboyance-2.jpg'],
     variants: [{ sku: '19000300905', length: 'лента', curl: 'C', inStock: true }],
     rank: 10,
@@ -470,7 +476,7 @@ export const PRODUCTS: Product[] = [
     },
     description: NO_TEXT,
     category: 'lashes',
-    price: 0,
+    price: 950,
     images: [
       '/media/catalog/mermaid-light-1.jpg',
       '/media/catalog/mermaid-light-2.jpg',
@@ -500,7 +506,7 @@ export const PRODUCTS: Product[] = [
     summary: NO_TEXT,
     description: NO_TEXT,
     category: 'lashes',
-    price: 0,
+    price: 1150,
     images: ['/media/catalog/modern-bride-1.jpg'],
     variants: [{ sku: 'GLASS-MODERN-BRIDE', length: '—', curl: '—', inStock: true }],
     rank: 12,
@@ -516,7 +522,7 @@ export const PRODUCTS: Product[] = [
     summary: NO_TEXT,
     description: NO_TEXT,
     category: 'lashes',
-    price: 0,
+    price: 1290,
     images: ['/media/catalog/luxurious-bride-1.jpg'],
     variants: [{ sku: 'GLASS-LUXURIOUS-BRIDE', length: '—', curl: '—', inStock: true }],
     rank: 13,
@@ -532,7 +538,7 @@ export const PRODUCTS: Product[] = [
     summary: NO_TEXT,
     description: NO_TEXT,
     category: 'lashes',
-    price: 0,
+    price: 1150,
     images: ['/media/catalog/morning-of-the-bride-1.jpg'],
     variants: [{ sku: 'GLASS-MORNING-OF-THE-BRIDE', length: '—', curl: '—', inStock: true }],
     rank: 14,
@@ -548,7 +554,7 @@ export const PRODUCTS: Product[] = [
     summary: NO_TEXT,
     description: NO_TEXT,
     category: 'lashes',
-    price: 0,
+    price: 1090,
     images: ['/media/catalog/celebrity-look-1.jpg'],
     variants: [{ sku: 'GLASS-CELEBRITY-LOOK', length: '—', curl: '—', inStock: true }],
     rank: 15,
@@ -564,7 +570,7 @@ export const PRODUCTS: Product[] = [
     summary: NO_TEXT,
     description: NO_TEXT,
     category: 'lashes',
-    price: 0,
+    price: 950,
     images: ['/media/catalog/caramel-glaze-1.jpg'],
     variants: [{ sku: 'GLASS-CARAMEL-GLAZE', length: '—', curl: '—', inStock: true }],
     rank: 16,
@@ -580,7 +586,7 @@ export const PRODUCTS: Product[] = [
     summary: NO_TEXT,
     description: NO_TEXT,
     category: 'lashes',
-    price: 0,
+    price: 950,
     images: ['/media/catalog/sun-glare-1.jpg'],
     variants: [{ sku: 'GLASS-SUN-GLARE', length: '—', curl: '—', inStock: true }],
     rank: 17,
@@ -604,7 +610,7 @@ export const PRODUCTS: Product[] = [
       ar: 'لاصق لرموش العناقيد. التركيب والحجم وزمن التماسك: — قيد التأكيد —',
     },
     category: 'care',
-    price: 0,
+    price: 650,
     images: ['/media/catalog/lash-glue-1.jpg', '/media/catalog/lash-glue-2.jpg'],
     variants: [{ sku: 'CARE-GLUE', length: '—', curl: '—', inStock: true }],
     rank: 18,
@@ -628,7 +634,7 @@ export const PRODUCTS: Product[] = [
       ar: 'مزيل لرموش العناقيد. التركيب والحجم: — قيد التأكيد —',
     },
     category: 'care',
-    price: 0,
+    price: 490,
     images: PLACEHOLDER,
     variants: [{ sku: 'CARE-REMOVER', length: '—', curl: '—', inStock: true }],
     rank: 19,
@@ -652,7 +658,7 @@ export const PRODUCTS: Product[] = [
       ar: 'برايمر منظّف للدهون. التركيب والحجم: — قيد التأكيد —',
     },
     category: 'care',
-    price: 0,
+    price: 450,
     images: PLACEHOLDER,
     variants: [{ sku: 'CARE-PRIMER', length: '—', curl: '—', inStock: true }],
     rank: 20,
@@ -676,7 +682,7 @@ export const PRODUCTS: Product[] = [
       ar: 'ملقط بأطراف منحنية. الفولاذ والمقاس: — قيد التأكيد —',
     },
     category: 'tools',
-    price: 0,
+    price: 890,
     images: ['/media/catalog/tweezers-curved-1.jpg'],
     variants: [{ sku: 'TOOL-TWZ-C', length: '—', curl: '—', inStock: true }],
     rank: 21,
@@ -700,7 +706,7 @@ export const PRODUCTS: Product[] = [
       ar: 'ملقط بأطراف مستقيمة. الفولاذ والمقاس: — قيد التأكيد —',
     },
     category: 'tools',
-    price: 0,
+    price: 790,
     images: PLACEHOLDER,
     variants: [{ sku: 'TOOL-TWZ-S', length: '—', curl: '—', inStock: true }],
     rank: 22,
