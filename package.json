@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "warm": "node scripts/warm-images.mjs"
+    "check:photos": "node scripts/check-photos.mjs"
   },
   "dependencies": {
     "next": "16.2.12",

@@ -54,7 +54,6 @@ export function CollectionsRow({ lang }: { lang: Locale }) {
                       width={1200}
                       height={1200}
                       sizes="(max-width: 1024px) 50vw, 23vw"
-                      className="opacity-90 transition-opacity duration-500 group-hover:opacity-100"
                     />
                   </span>
                   <span className="t-h3 mt-4 block">{look.name}</span>
