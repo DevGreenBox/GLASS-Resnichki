@@ -81,7 +81,7 @@ export async function generateMetadata({
       locale: lang === 'ar' ? 'ar_AE' : lang === 'en' ? 'en_US' : 'ru_RU',
       // Общая карточка для всех страниц, кроме карточки товара: у той свой
       // кадр. Без неё ссылка на витрину приходила в мессенджер голым текстом.
-      images: [{ url: '/media/hero-portrait.jpg', width: 858, height: 1280, alt: '' }],
+      images: [{ url: '/media/hero-portrait.jpg', width: 1696, height: 2528, alt: '' }],
     },
     twitter: { card: 'summary_large_image' },
     alternates: {
