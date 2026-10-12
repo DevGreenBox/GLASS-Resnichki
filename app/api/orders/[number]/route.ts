@@ -1,0 +1,80 @@
+/**
+ * Статус заказа: `GET /api/orders/:number` → `GET /orders/:number?token=` админки.
+ *
+ * Токен приходит заголовком `X-Order-Token`, а не в адресе нашей ручки:
+ * в адресах он осел бы в журналах веб-сервера и в заголовке Referer. Дальше, в
+ * петлю админки, он уходит уже параметром — так устроен её контракт.
+ *
+ * Чужой или отсутствующий токен админка превращает в 404 намеренно: иначе по
+ * разнице ответов можно перебрать номера заказов и узнать, какие существуют.
+ * Витрина эту разницу тоже не делает.
+ */
+
+import { admik, failJson, money, okJson } from '@/lib/admik'
+import type { OrderState } from '@/lib/checkout'
+
+export const dynamic = 'force-dynamic'
+
+type AdmikOrderState = {
+  number?: unknown
+  statusLabel?: unknown
+  paymentStatusLabel?: unknown
+  deliveryStatusLabel?: unknown
+  itemsTotal?: unknown
+  discountTotal?: unknown
+  deliveryTotal?: unknown
+  grandTotal?: unknown
+  currency?: unknown
+  promoCode?: unknown
+  paymentMethod?: unknown
+  delivery?: { type?: unknown; city?: unknown; track?: unknown }
+  items?: { name?: unknown; sku?: unknown; qty?: unknown; unitPrice?: unknown; lineTotal?: unknown; isGift?: unknown }[]
+  createdAt?: unknown
+}
+
+const text = (v: unknown): string => (typeof v === 'string' ? v : '')
+
+export async function GET(
+  request: Request,
+  ctx: { params: Promise<{ number: string }> },
+): Promise<Response> {
+  const { number } = await ctx.params
+  const token = request.headers.get('x-order-token')?.trim()
+  const query = new URLSearchParams()
+  if (token) query.set('token', token)
+
+  const res = await admik<AdmikOrderState>(
+    `/orders/${encodeURIComponent(number)}${query.size ? `?${query}` : ''}`,
+  )
+  if (!res.ok) return failJson(res)
+
+  const raw = res.data ?? {}
+  const state: OrderState = {
+    number: text(raw.number) || number,
+    statusLabel: text(raw.statusLabel),
+    paymentStatusLabel: text(raw.paymentStatusLabel),
+    deliveryStatusLabel: text(raw.deliveryStatusLabel),
+    itemsTotal: money(raw.itemsTotal),
+    discountTotal: money(raw.discountTotal),
+    deliveryTotal: money(raw.deliveryTotal),
+    grandTotal: money(raw.grandTotal),
+    currency: text(raw.currency) || 'RUB',
+    promoCode: typeof raw.promoCode === 'string' ? raw.promoCode : null,
+    paymentMethod: text(raw.paymentMethod),
+    delivery: {
+      type: text(raw.delivery?.type),
+      city: typeof raw.delivery?.city === 'string' ? raw.delivery.city : null,
+      track: typeof raw.delivery?.track === 'string' ? raw.delivery.track : null,
+    },
+    items: (raw.items ?? []).map((i) => ({
+      name: text(i.name),
+      sku: text(i.sku),
+      qty: Math.trunc(Number(i.qty)) || 0,
+      unitPrice: money(i.unitPrice),
+      lineTotal: money(i.lineTotal),
+      isGift: i.isGift === true,
+    })),
+    createdAt: text(raw.createdAt),
+  }
+  return okJson(state)
+}

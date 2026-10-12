@@ -1,0 +1,75 @@
+import Link from 'next/link'
+import type { Metadata } from 'next'
+import { notFound } from 'next/navigation'
+import { CONTENT } from '@/lib/content'
+import { isLocale } from '@/lib/i18n'
+import { Header } from '@/components/site/Header'
+import { Footer } from '@/components/site/Footer'
+
+/**
+ * «Заказ принят».
+ *
+ * Номер приходит параметром адреса, а ключ доступа к заказу — нет: он уже
+ * лежит в браузере (см. `lib/orders-store.ts`) и в ссылке из письма. В адресе
+ * этой страницы ключу не место — она открыта в истории браузера и попадает в
+ * журналы, а заказ по ключу открывается без всякой проверки.
+ *
+ * Страница серверная: ничего, кроме номера, ей не нужно.
+ */
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ lang: string }>
+}): Promise<Metadata> {
+  const { lang } = await params
+  if (!isLocale(lang)) return {}
+  return {
+    title: CONTENT[lang].checkout.done.title,
+    robots: { index: false, follow: false },
+  }
+}
+
+export default async function CheckoutDonePage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ lang: string }>
+  searchParams: Promise<{ number?: string }>
+}) {
+  const { lang } = await params
+  if (!isLocale(lang)) notFound()
+  const { number } = await searchParams
+  const t = CONTENT[lang]
+  const d = t.checkout.done
+
+  return (
+    <>
+      <Header lang={lang} />
+      <main id="main" tabIndex={-1} className="wrap sec-tall">
+        <h1 className="t-h2">{d.title}</h1>
+
+        {number ? (
+          <p className="mt-8">
+            <span className="t-label t-muted block">{d.number}</span>
+            <span className="t-h3 block pt-1">{number}</span>
+          </p>
+        ) : null}
+
+        <p className="t-lead mt-8 max-w-xl">{d.lead}</p>
+        <p className="t-label t-muted mt-4 max-w-xl">{d.note}</p>
+
+        <div className="mt-10 flex flex-wrap gap-4">
+          {number ? (
+            <Link href={`/${lang}/orders/${encodeURIComponent(number)}`} className="btn">
+              {d.track}
+            </Link>
+          ) : null}
+          <Link href={`/${lang}/catalog`} className={number ? 'btn btn-ghost' : 'btn'}>
+            {d.toShop}
+          </Link>
+        </div>
+      </main>
+      <Footer lang={lang} />
+    </>
+  )
+}

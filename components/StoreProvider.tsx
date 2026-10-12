@@ -23,6 +23,8 @@ type Store = {
   add: (id: string, variant: string, qty?: number) => void
   setQty: (id: string, variant: string, qty: number) => void
   remove: (id: string, variant: string) => void
+  /** Корзина опустошается после оформления заказа. */
+  clear: () => void
   toggleFavorite: (id: string) => void
   setCurrency: (c: Currency) => void
   /** Регион подтверждён покупателем. */
@@ -59,12 +61,16 @@ export function StoreProvider({ locale, children }: { locale: Locale; children: 
   const [ready, setReady] = useState(false)
   const [addedAt, setAddedAt] = useState(0)
 
-  // Читаем один раз после монтирования: на сервере localStorage нет,
-  // а расхождение разметки дороже, чем один кадр без корзины.
-  // Правило react-hooks/set-state-in-effect бьёт по каскадным перерисовкам;
-  // здесь их нет — React батчит все вызовы внутри эффекта в одну перерисовку,
-  // а прочитать хранилище раньше монтирования физически невозможно.
-  // eslint-disable-next-line react-hooks/set-state-in-effect
+  /* Читаем один раз после монтирования: на сервере localStorage нет,
+     а расхождение разметки дороже, чем один кадр без корзины.
+     Правило react-hooks/set-state-in-effect бьёт по каскадным перерисовкам;
+     здесь их нет — React батчит все вызовы внутри эффекта в одну перерисовку,
+     а прочитать хранилище раньше монтирования физически невозможно.
+
+     Снятие правила стоит блоком, а не строкой: оно должно накрывать тело
+     эффекта, где и стоят вызовы, — строка перед useEffect накрывала только
+     сам вызов хука и после обновления правила перестала работать вовсе. */
+  /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     try {
       const raw = localStorage.getItem(KEY)
@@ -114,6 +120,7 @@ export function StoreProvider({ locale, children }: { locale: Locale; children: 
     }
     setReady(true)
   }, [])
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   useEffect(() => {
     if (!ready) return
@@ -150,6 +157,18 @@ export function StoreProvider({ locale, children }: { locale: Locale; children: 
     setCart((c) => c.filter((l) => !(l.id === id && l.variant === variant)))
   }, [])
 
+  /**
+   * Оформленный заказ забирает корзину с собой.
+   *
+   * Вместе с позициями снимается и промокод: он относится к той корзине,
+   * которой больше нет, и в следующей оказался бы применён молча — покупатель
+   * увидел бы скидку, которой не просил, а сервер бы её не подтвердил.
+   */
+  const clear = useCallback(() => {
+    setCart([])
+    setPromo(null)
+  }, [])
+
   const toggleFavorite = useCallback((id: string) => {
     setFavorites((f) => (f.includes(id) ? f.filter((x) => x !== id) : [...f, id]))
   }, [])
@@ -178,6 +197,7 @@ export function StoreProvider({ locale, children }: { locale: Locale; children: 
       add,
       setQty,
       remove,
+      clear,
       toggleFavorite,
       setCurrency,
       setCountry,
@@ -195,7 +215,7 @@ export function StoreProvider({ locale, children }: { locale: Locale; children: 
       addedAt,
       ready,
     }),
-    [cart, favorites, currency, country, promo, add, setQty, remove, toggleFavorite, setCountry, applyPromo, locale, ready, addedAt, regionAsked],
+    [cart, favorites, currency, country, promo, add, setQty, remove, clear, toggleFavorite, setCountry, applyPromo, locale, ready, addedAt, regionAsked],
   )
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>

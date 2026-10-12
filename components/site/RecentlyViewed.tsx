@@ -33,6 +33,12 @@ export function RecentlyViewed({ slug, lang }: { slug: string; lang: Locale }) {
     }
     // Показываем историю ДО текущего товара, иначе он занял бы место в
     // собственной же ленте.
+    //
+    // Запись состояния в теле эффекта здесь неизбежна: история лежит в
+    // localStorage, которого на сервере нет, и прочитать её раньше
+    // монтирования нечем. Каскада, от которого защищает правило, нет — одна
+    // запись на одно монтирование.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setSlugs(seen.filter((s) => s !== slug && bySlug(s)).slice(0, 4))
     try {
       localStorage.setItem(KEY, JSON.stringify([slug, ...seen.filter((s) => s !== slug)].slice(0, LIMIT)))

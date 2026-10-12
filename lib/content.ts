@@ -35,6 +35,21 @@ export const PRICE_BLANK: Record<string, string> = {
   ar: '— السعر —',
 }
 
+/**
+ * Реквизиты продавца. Получены от клиента 05.10.2026 и до 12.10.2026 жили только
+ * в собранных страницах на сервере: их подставлял `patch-contacts.sh` поверх
+ * заглушек, потому что сессия, которая их вносила, считала, что исходников
+ * витрины не существует. Исходники есть — это они; правка возвращена сюда,
+ * иначе первая же пересборка снова выкатила бы на бой «— ТЕЛЕФОН —».
+ * Юридические данные не переводятся: один набор на все локали.
+ */
+export const SELLER = {
+  phone: '+7 965 509-20-49',
+  email: 'Vitalieva-svetlana@yandex.ru',
+  address: '350087, Краснодарский край, г. Краснодар, ул. 1-го Мая, д. 532/1, кв. 3',
+  legal: 'ИП Лелари Светлана Витальевна, ОГРНИП 322237500131236, ИНН 667102570247',
+} as const
+
 export const BLANKS = {
   phone: '— ТЕЛЕФОН —',
   email: '— EMAIL —',
@@ -245,6 +260,84 @@ type Dict = {
     post: string
     /** Пока прайса нет, суммы не считаются — эта строка объясняет почему. */
     pricePending: string
+  }
+  /**
+   * Оформление заказа. Суммы в этом разделе приходят от сервера — витрина их
+   * не считает, поэтому и строк вида «итого по корзине» здесь нет: берутся те
+   * же, что в корзине.
+   */
+  checkout: {
+    title: string
+    lead: string
+    back: string
+    contacts: string
+    name: string
+    email: string
+    emailHint: string
+    phone: string
+    phoneHint: string
+    delivery: string
+    courier: string
+    pvz: string
+    city: string
+    cityHint: string
+    cityEmpty: string
+    address: string
+    pvzTitle: string
+    pvzChoose: string
+    pvzEmpty: string
+    pvzLoading: string
+    comment: string
+    commentHint: string
+    payment: string
+    paymentCod: string
+    paymentOnline: string
+    summary: string
+    gift: string
+    recalc: string
+    /** Доставка ещё не посчитана: города нет. */
+    deliveryWait: string
+    /** Расчёт был нужен и не удался — оформить нельзя. */
+    deliveryUnknown: string
+    /** Оплата идёт в рублях, а цены показаны в выбранной валюте. */
+    currencyNote: string
+    submit: string
+    sending: string
+    agree: string
+    badName: string
+    badEmail: string
+    badPhone: string
+    badCity: string
+    badAddress: string
+    badPvz: string
+    errStock: string
+    errInvalid: string
+    errUnavailable: string
+    errNetwork: string
+    errOff: string
+    done: {
+      title: string
+      number: string
+      lead: string
+      note: string
+      track: string
+      toShop: string
+    }
+    status: {
+      title: string
+      state: string
+      payment: string
+      shipping: string
+      track: string
+      city: string
+      items: string
+      sum: string
+      placed: string
+      loading: string
+      notFound: string
+      noToken: string
+      retry: string
+    }
   }
   search: {
     loading: string
@@ -512,7 +605,7 @@ const ru: Dict = {
       lead: 'Что сайт хранит и зачем.',
       body: [
         'Корзина, избранное, валюта и страна хранятся только в браузере покупателя и на сервер не уходят.',
-        `Оператор персональных данных, цели обработки и порядок отзыва согласия: ${BLANKS.data}`,
+        `Оператор персональных данных — ${SELLER.legal}, ${SELLER.address}. Персональные данные (имя, телефон, адрес электронной почты, адрес доставки) обрабатываются для оформления и доставки заказа, ответа на обращение и информирования о статусе заказа — на основании согласия покупателя. Данные не передаются третьим лицам, кроме служб доставки в объёме, необходимом для вручения заказа. Согласие отзывается в любой момент письмом на ${SELLER.email}; после отзыва данные удаляются, если нет иных законных оснований для их хранения.`,
       ],
     },
   },
@@ -616,7 +709,77 @@ const ru: Dict = {
     pickup: 'До пункта выдачи',
     cdek: 'СДЭК',
     post: 'Почта России',
-    pricePending: 'Прайс ещё не проставлен — итог не считается, оформление недоступно.',
+    pricePending: 'Прайс витрины ещё не проставлен — итог здесь не считается. Цену и доставку посчитает магазин при оформлении.',
+  },
+  checkout: {
+    title: 'Оформление заказа',
+    lead: 'Цены, скидку и доставку подтверждает магазин — в итоге стоит то, что он вернул.',
+    back: 'Вернуться в корзину',
+    contacts: 'Кому доставить',
+    name: 'Имя и фамилия',
+    email: 'Email',
+    emailHint: 'По нему магазин найдёт заказ и пришлёт подтверждение.',
+    phone: 'Телефон',
+    phoneHint: 'Нужен курьеру и пункту выдачи.',
+    delivery: 'Куда доставить',
+    courier: 'Курьером до адреса',
+    pvz: 'До пункта выдачи СДЭК',
+    city: 'Город',
+    cityHint: 'Начните вводить название и выберите из списка.',
+    cityEmpty: 'Такого города у СДЭК нет',
+    address: 'Улица, дом, квартира',
+    pvzTitle: 'Пункт выдачи',
+    pvzChoose: 'Выберите пункт выдачи',
+    pvzEmpty: 'В этом городе пунктов выдачи нет — выберите доставку курьером',
+    pvzLoading: 'Загружаем пункты выдачи…',
+    comment: 'Комментарий к заказу',
+    commentHint: 'Необязательно. Что важно знать сборщику или курьеру.',
+    payment: 'Оплата',
+    paymentCod: 'При получении — курьеру или в пункте выдачи',
+    paymentOnline: 'Картой на сайте',
+    summary: 'Ваш заказ',
+    gift: 'Подарок',
+    recalc: 'Считаем…',
+    deliveryWait: 'Рассчитаем после выбора города',
+    deliveryUnknown: 'Доставку по этому адресу рассчитать не удалось. Выберите другой способ или напишите нам.',
+    currencyNote: 'Магазин принимает оплату в рублях. Сумма в {cur} — справочная, по курсу витрины.',
+    submit: 'Подтвердить заказ',
+    sending: 'Отправляем…',
+    agree: 'Подтверждая заказ, вы соглашаетесь с условиями доставки и возврата и на обработку персональных данных.',
+    badName: 'Напишите имя — хотя бы два символа',
+    badEmail: 'Проверьте адрес: в нём должны быть собака и точка',
+    badPhone: 'Номер короче десяти цифр — проверьте код',
+    badCity: 'Выберите город',
+    badAddress: 'Укажите улицу и дом',
+    badPvz: 'Выберите пункт выдачи',
+    errStock: 'Пока вы оформляли, часть позиций разобрали. Вернитесь в корзину и уменьшите количество.',
+    errInvalid: 'Магазин не принял заказ: проверьте поля и промокод.',
+    errUnavailable: 'Этих позиций больше нет в продаже',
+    errNetwork: 'Магазин не ответил. Попробуйте ещё раз — повторная отправка не создаст второй заказ.',
+    errOff: 'Оформление заказа пока не подключено. Напишите нам — соберём заказ вручную.',
+    done: {
+      title: 'Заказ принят',
+      number: 'Номер заказа',
+      lead: 'Мы свяжемся с вами, чтобы подтвердить состав и срок доставки.',
+      note: 'Ссылка на заказ сохранена в этом браузере: с этого устройства статус откроется без номера и ключа.',
+      track: 'Статус заказа',
+      toShop: 'Вернуться в каталог',
+    },
+    status: {
+      title: 'Заказ',
+      state: 'Статус заказа',
+      payment: 'Оплата',
+      shipping: 'Доставка',
+      track: 'Трек-номер',
+      city: 'Город',
+      items: 'Состав заказа',
+      sum: 'Итого',
+      placed: 'Оформлен',
+      loading: 'Загружаем заказ…',
+      notFound: 'Заказ не найден. Проверьте номер или откройте ссылку из письма — в ней есть ключ доступа.',
+      noToken: 'Этот заказ оформлен в другом браузере. Откройте ссылку из письма о заказе.',
+      retry: 'Попробовать ещё раз',
+    },
   },
   search: {
     loading: 'Ищем…',
@@ -883,7 +1046,7 @@ const en: Dict = {
       lead: 'What the site stores and why.',
       body: [
         'Cart, saved items, currency and country stay in the browser and never reach a server.',
-        `The data controller, the purposes of processing and how to withdraw consent: ${BLANKS.data}`,
+        `The data controller is ${SELLER.legal}, ${SELLER.address}. Personal data (name, phone, email and delivery address) is processed to place and deliver an order, to answer enquiries and to inform about order status — on the basis of the buyer’s consent. The data is not passed to third parties, apart from delivery services to the extent needed to hand over the order. Consent may be withdrawn at any time by writing to ${SELLER.email}; after withdrawal the data is deleted unless there is another lawful ground to keep it.`,
       ],
     },
   },
@@ -987,7 +1150,77 @@ const en: Dict = {
     pickup: 'Pickup point',
     cdek: 'CDEK',
     post: 'Russian Post',
-    pricePending: 'Prices are not in yet — the total is not calculated and checkout is off.',
+    pricePending: 'Storefront prices are not in yet, so the total is not shown here. The shop calculates price and shipping at checkout.',
+  },
+  checkout: {
+    title: 'Checkout',
+    lead: 'Prices, discounts and shipping are confirmed by the shop — the total below is the one it returned.',
+    back: 'Back to cart',
+    contacts: 'Who receives it',
+    name: 'First and last name',
+    email: 'Email',
+    emailHint: 'The shop finds your order by it and sends the confirmation there.',
+    phone: 'Phone',
+    phoneHint: 'The courier and the pickup point need it.',
+    delivery: 'Where to deliver',
+    courier: 'Courier to your address',
+    pvz: 'CDEK pickup point',
+    city: 'City',
+    cityHint: 'Start typing the name and pick it from the list.',
+    cityEmpty: 'CDEK has no such city',
+    address: 'Street, building, apartment',
+    pvzTitle: 'Pickup point',
+    pvzChoose: 'Choose a pickup point',
+    pvzEmpty: 'No pickup points in this city — choose courier delivery',
+    pvzLoading: 'Loading pickup points…',
+    comment: 'Order comment',
+    commentHint: 'Optional. Anything the packer or the courier should know.',
+    payment: 'Payment',
+    paymentCod: 'On delivery — to the courier or at the pickup point',
+    paymentOnline: 'By card on the site',
+    summary: 'Your order',
+    gift: 'Gift',
+    recalc: 'Calculating…',
+    deliveryWait: 'Calculated once you pick the city',
+    deliveryUnknown: 'Shipping to this address could not be calculated. Pick another method or write to us.',
+    currencyNote: 'The shop charges in roubles. The {cur} amount is indicative, at the storefront rate.',
+    submit: 'Place the order',
+    sending: 'Sending…',
+    agree: 'By placing the order you accept the delivery and returns terms and the processing of your personal data.',
+    badName: 'Please write your name — at least two characters',
+    badEmail: 'Check the address: it needs an @ and a dot',
+    badPhone: 'Fewer than ten digits — check the country code',
+    badCity: 'Choose the city',
+    badAddress: 'Add the street and building',
+    badPvz: 'Choose the pickup point',
+    errStock: 'Some items sold out while you were checking out. Go back to the cart and lower the quantity.',
+    errInvalid: 'The shop did not accept the order: check the fields and the promo code.',
+    errUnavailable: 'These items are no longer on sale',
+    errNetwork: 'The shop did not answer. Try again — a second attempt will not create a second order.',
+    errOff: 'Checkout is not connected yet. Write to us and we will put the order together by hand.',
+    done: {
+      title: 'Order placed',
+      number: 'Order number',
+      lead: 'We will contact you to confirm the contents and the delivery date.',
+      note: 'The link to the order is saved in this browser: from this device the status opens without the number or the key.',
+      track: 'Order status',
+      toShop: 'Back to the shop',
+    },
+    status: {
+      title: 'Order',
+      state: 'Order status',
+      payment: 'Payment',
+      shipping: 'Delivery',
+      track: 'Tracking number',
+      city: 'City',
+      items: 'Items',
+      sum: 'Total',
+      placed: 'Placed',
+      loading: 'Loading the order…',
+      notFound: 'Order not found. Check the number or open the link from the email — it carries the access key.',
+      noToken: 'This order was placed in another browser. Open the link from the order email.',
+      retry: 'Try again',
+    },
   },
   search: {
     loading: 'Searching…',
@@ -1254,7 +1487,7 @@ const ar: Dict = {
       lead: 'ما يحفظه الموقع ولماذا.',
       body: [
         'تبقى السلة والمفضلة والعملة والدولة داخل المتصفّح ولا تصل إلى أي خادم.',
-        `المسؤول عن البيانات وأغراض المعالجة وطريقة سحب الموافقة: ${BLANKS.data}`,
+        `المسؤول عن البيانات الشخصية: ${SELLER.legal} — ${SELLER.address}. تُعالَج البيانات الشخصية (الاسم ورقم الهاتف والبريد الإلكتروني وعنوان التسليم) لتنفيذ الطلب وتسليمه، وللرد على الاستفسارات، ولإبلاغ المشتري بحالة الطلب، وذلك بناءً على موافقته. ولا تُنقل البيانات إلى أطراف ثالثة، باستثناء شركات التوصيل وبالقدر اللازم لتسليم الطلب. يمكن سحب الموافقة في أي وقت برسالة إلى ${SELLER.email}، وتُحذف البيانات بعد السحب ما لم يوجد أساس قانوني آخر لحفظها.`,
       ],
     },
   },
@@ -1358,7 +1591,77 @@ const ar: Dict = {
     pickup: 'نقطة استلام',
     cdek: 'CDEK',
     post: 'البريد الروسي',
-    pricePending: 'لم تُدرج الأسعار بعد — لا يُحتسب الإجمالي وإتمام الطلب معطّل.',
+    pricePending: 'لم تُدرج أسعار الواجهة بعد، لذا لا يظهر الإجمالي هنا. يحسب المتجر السعر والشحن عند إتمام الطلب.',
+  },
+  checkout: {
+    title: 'إتمام الطلب',
+    lead: 'الأسعار والخصم والشحن يؤكّدها المتجر — والإجمالي أدناه هو ما أعاده.',
+    back: 'العودة إلى السلة',
+    contacts: 'بيانات المستلم',
+    name: 'الاسم واللقب',
+    email: 'البريد الإلكتروني',
+    emailHint: 'به يجد المتجر طلبك ويرسل التأكيد.',
+    phone: 'الهاتف',
+    phoneHint: 'يحتاجه المندوب ونقطة الاستلام.',
+    delivery: 'عنوان التسليم',
+    courier: 'توصيل للباب',
+    pvz: 'نقطة استلام CDEK',
+    city: 'المدينة',
+    cityHint: 'ابدأ بكتابة الاسم واختر من القائمة.',
+    cityEmpty: 'لا توجد هذه المدينة في CDEK',
+    address: 'الشارع والمبنى والشقة',
+    pvzTitle: 'نقطة الاستلام',
+    pvzChoose: 'اختر نقطة استلام',
+    pvzEmpty: 'لا توجد نقاط استلام في هذه المدينة — اختر التوصيل للباب',
+    pvzLoading: 'جارٍ تحميل نقاط الاستلام…',
+    comment: 'ملاحظة على الطلب',
+    commentHint: 'اختياري. ما يهمّ مُعِدّ الطلب أو المندوب معرفته.',
+    payment: 'الدفع',
+    paymentCod: 'عند الاستلام — للمندوب أو في نقطة الاستلام',
+    paymentOnline: 'بالبطاقة على الموقع',
+    summary: 'طلبك',
+    gift: 'هدية',
+    recalc: 'جارٍ الحساب…',
+    deliveryWait: 'يُحسب بعد اختيار المدينة',
+    deliveryUnknown: 'لم يتعذّر حساب الشحن إلى هذا العنوان. اختر طريقة أخرى أو راسلنا.',
+    currencyNote: 'يستوفي المتجر الدفع بالروبل. المبلغ بـ {cur} إرشادي وفق سعر الواجهة.',
+    submit: 'تأكيد الطلب',
+    sending: 'جارٍ الإرسال…',
+    agree: 'بتأكيد الطلب أنت توافق على شروط التوصيل والإرجاع وعلى معالجة بياناتك الشخصية.',
+    badName: 'اكتب الاسم — حرفان على الأقل',
+    badEmail: 'تحقّق من العنوان: يحتاج إلى @ ونقطة',
+    badPhone: 'الرقم أقل من عشر خانات — تحقّق من مفتاح الدولة',
+    badCity: 'اختر المدينة',
+    badAddress: 'اذكر الشارع والمبنى',
+    badPvz: 'اختر نقطة الاستلام',
+    errStock: 'نُفدت بعض المنتجات أثناء إتمامك للطلب. ارجع إلى السلة وقلّل الكمية.',
+    errInvalid: 'لم يقبل المتجر الطلب: تحقّق من الحقول ورمز الخصم.',
+    errUnavailable: 'هذه المنتجات لم تعد معروضة للبيع',
+    errNetwork: 'لم يستجب المتجر. حاول مرة أخرى — الإرسال الثاني لن ينشئ طلباً ثانياً.',
+    errOff: 'إتمام الطلب غير موصول بعد. راسلنا وسنجمع الطلب يدوياً.',
+    done: {
+      title: 'تم استلام الطلب',
+      number: 'رقم الطلب',
+      lead: 'سنتواصل معك لتأكيد المحتويات وموعد التسليم.',
+      note: 'رابط الطلب محفوظ في هذا المتصفّح: من هذا الجهاز تُفتح الحالة دون رقم أو مفتاح.',
+      track: 'حالة الطلب',
+      toShop: 'العودة إلى الكتالوج',
+    },
+    status: {
+      title: 'الطلب',
+      state: 'حالة الطلب',
+      payment: 'الدفع',
+      shipping: 'التوصيل',
+      track: 'رقم التتبّع',
+      city: 'المدينة',
+      items: 'محتويات الطلب',
+      sum: 'الإجمالي',
+      placed: 'تاريخ الطلب',
+      loading: 'جارٍ تحميل الطلب…',
+      notFound: 'لم يُعثر على الطلب. تحقّق من الرقم أو افتح الرابط من البريد — فيه مفتاح الوصول.',
+      noToken: 'هذا الطلب أُنشئ في متصفّح آخر. افتح الرابط من بريد الطلب.',
+      retry: 'إعادة المحاولة',
+    },
   },
   search: {
     loading: 'جارٍ البحث…',

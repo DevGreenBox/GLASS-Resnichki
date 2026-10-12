@@ -1,0 +1,39 @@
+import { headers } from 'next/headers'
+import { redirect } from 'next/navigation'
+import { pickLocale } from '@/lib/i18n'
+
+/**
+ * Статус заказа без языкового префикса: `/orders/<номер>?token=<ключ>`.
+ *
+ * Ровно такую ссылку админка ставит в письме покупателю — это конвенция
+ * платформы (docs/21 §7), и переписать её на витрине нельзя: письма уже
+ * отправлены. Витрина живёт под `/<язык>/`, поэтому здесь только перевод
+ * покупателя на его язык.
+ *
+ * Параметры адреса переносятся целиком: без них переход потерял бы ключ
+ * доступа, и страница статуса сказала бы «заказ не найден» — ровно тому
+ * покупателю, который пришёл по правильной ссылке.
+ *
+ * Язык — по заголовку браузера, как на корне сайта. Выбор покупателя витрина
+ * всё равно переспросит и запомнит.
+ */
+export default async function OrderRedirect({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ number: string }>
+  searchParams: Promise<Record<string, string | string[] | undefined>>
+}) {
+  const { number } = await params
+  const query = await searchParams
+  const h = await headers()
+  const lang = pickLocale(h.get('accept-language'))
+
+  const search = new URLSearchParams()
+  for (const [key, value] of Object.entries(query)) {
+    if (typeof value === 'string') search.set(key, value)
+    else if (Array.isArray(value) && value[0]) search.set(key, value[0])
+  }
+
+  redirect(`/${lang}/orders/${encodeURIComponent(number)}${search.size ? `?${search}` : ''}`)
+}

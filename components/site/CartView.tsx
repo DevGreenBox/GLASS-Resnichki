@@ -302,9 +302,17 @@ export function CartView({ lang }: { lang: Locale }) {
               </span>
             </div>
 
-            <button type="button" className="btn mt-6 w-full" disabled={priceless}>
+            {/* Оформление — ссылка, а не кнопка: это переход на страницу, и
+                он обязан работать по Ctrl+клику и в новой вкладке.
+
+                Пустая цена в каталоге больше не закрывает оформление. Цены,
+                скидку и доставку считает админка (`/cart/quote`), и её расчёт
+                не зависит от того, проставлен ли тестовый прайс витрины;
+                не считается только итог в этой колонке — о чём и сказано
+                строкой ниже. */}
+            <Link href={`/${lang}/checkout`} className="btn mt-6 block w-full text-center">
               {t.cart.checkout}
-            </button>
+            </Link>
             {priceless ? (
               <p className="t-label t-muted pt-3">{t.cart.pricePending}</p>
             ) : null}

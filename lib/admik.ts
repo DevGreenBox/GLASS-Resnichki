@@ -1,0 +1,373 @@
+/**
+ * Серверный клиент Storefront API админки Admik.
+ *
+ * Витрина не ходит в админку из браузера: ключ Storefront API и внутренний
+ * адрес админки живут только здесь, а браузер разговаривает с собственными
+ * ручками витрины (`app/api/*`). Поэтому в ответах нет ни ключа, ни адреса,
+ * ни русских сообщений админки — только коды, которые витрина переводит сама.
+ *
+ * Схема доступа на бою такая же, как у уже работающего `ADMIK_BLOG_URL`:
+ * напрямую на петлю админки (`http://127.0.0.1:3001/api/storefront/v1`) со
+ * своими заголовками. Вход Caddy на :3010 для этого не годится — он
+ * переписывает путь по одному handle на ручку, а чекауту нужны шесть ручек,
+ * включая адрес с номером заказа внутри пути.
+ *
+ * Авторизация — по ключу: `authorizeStorefront` в админке пускает по
+ * совпадению ключа ИЛИ по разрешённому Origin. Origin отправляем тоже, тем
+ * самым значением, что уже стоит в ADMIK_ORIGIN: он нужен админке для
+ * CORS-заголовков и остаётся вторым путём, если ключ однажды разъедется.
+ *
+ * Переменные окружения витрины (на бою — drop-in юнита glass.service):
+ *   ADMIK_API_URL        — http://127.0.0.1:3001/api/storefront/v1 (обязательна;
+ *                          без неё оформление честно отвечает «не подключено»);
+ *   ADMIK_API_KEY        — ключ из STOREFRONT_API_KEY админки (/opt/admin/.env);
+ *   ADMIK_ORIGIN         — https://glassowm.com (уже задана для остальных ручек);
+ *   ADMIK_PAYMENT_METHOD — способ оплаты заказа, по умолчанию `cod`;
+ *   NEXT_PUBLIC_SITE_URL — публичный адрес витрины, нужен для возврата из оплаты.
+ * В репозитории значений нет и быть не должно: ключ живёт только в окружении.
+ */
+
+import { PRODUCTS } from './catalog'
+import type { ApiErrorCode, CheckoutItem, DeliveryChoice } from './checkout'
+
+// Ключ не должен попасть в браузерный бандл. Пакета `server-only` в
+// зависимостях нет, поэтому страховка своя: модуль падает громко, если его
+// затянет клиентский компонент, а не утекает тихо.
+if (typeof window !== 'undefined') {
+  throw new Error('lib/admik: серверный модуль не должен попадать в браузер')
+}
+
+/** Сколько ждём админку. Петля отвечает за миллисекунды; СДЭК — за секунды. */
+const TIMEOUT_MS = 12_000
+
+/**
+ * Способ оплаты, с которым уходят заказы.
+ *
+ * Эквайринга у бренда пока нет, поэтому по умолчанию `cod` — оплата при
+ * получении. Переключение на онлайн-оплату — это одна переменная окружения:
+ * `ADMIK_PAYMENT_METHOD=card`. Тогда ручка заказа после создания сама попросит
+ * у админки платёжную ссылку (`/payments/tbank/init`) и витрина уведёт на неё
+ * покупателя. Список значений — перечисление `PAYMENT_METHODS` админки.
+ */
+export const PAYMENT_METHODS = ['cod', 'card', 'sbp', 'cdek_pay', 'invoice'] as const
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number]
+
+export function paymentMethod(): PaymentMethod {
+  const v = process.env.ADMIK_PAYMENT_METHOD?.trim()
+  return (PAYMENT_METHODS as readonly string[]).includes(v ?? '') ? (v as PaymentMethod) : 'cod'
+}
+
+/** Онлайн-оплата: заказ создан, но до оплаты его надо увести на платёжную страницу. */
+export function isOnlinePayment(method: PaymentMethod): boolean {
+  return method === 'card' || method === 'sbp'
+}
+
+type Config = { base: string; key: string | null; origin: string }
+
+/**
+ * Адрес админки и ключ — только из окружения. Без адреса оформление не
+ * работает вовсе, и ручка честно говорит это словами, как ручка подписки
+ * говорит про неподключённую рассылку.
+ */
+function config(): Config | null {
+  const base = process.env.ADMIK_API_URL?.trim().replace(/\/+$/, '')
+  if (!base) return null
+  return {
+    base,
+    // Ключ не обязателен: админка пускает и по разрешённому Origin. Но на бою
+    // он задан, и это единственный путь, который не зависит от того, как
+    // прокси перепишет заголовки.
+    key: process.env.ADMIK_API_KEY?.trim() || null,
+    origin:
+      process.env.ADMIK_ORIGIN?.trim() ||
+      process.env.NEXT_PUBLIC_SITE_URL?.trim() ||
+      'https://glassowm.com',
+  }
+}
+
+export type AdmikResult<T> =
+  | { ok: true; status: number; data: T }
+  | { ok: false; status: number; code: ApiErrorCode }
+
+/** Ответ админки: успех `{ data }`, ошибка `{ error: { code, message } }`. */
+type Envelope = { data?: unknown; error?: { code?: string; message?: string } }
+
+/**
+ * Код ошибки админки → код витрины.
+ *
+ * `unauthorized`/`forbidden` — это не ошибка покупателя, а разъехавшийся ключ
+ * или Origin. Покупателю показываем то же, что при незаданном адресе
+ * («оформление не подключено»), а в журнал пишем, что именно отказало:
+ * иначе магазин молча перестаёт продавать.
+ */
+function mapError(status: number, code: string | undefined, path: string): ApiErrorCode {
+  switch (status) {
+    case 400:
+      return 'bad-request'
+    case 401:
+    case 403:
+      console.error(`[admik] ${path}: отказ авторизации (${status} ${code ?? '—'}) — проверьте ADMIK_API_KEY и ADMIK_ORIGIN`)
+      return 'not-configured'
+    case 404:
+      // `module_disabled` приходит тем же 404: модуль заказов или СДЭК выключен
+      // в админке. Для витрины это неработающее оформление, а не «нет заказа».
+      if (code === 'module_disabled') {
+        console.error(`[admik] ${path}: модуль выключен в админке`)
+        return 'not-configured'
+      }
+      return 'not-found'
+    case 409:
+      return 'no-stock'
+    case 422:
+      return 'invalid'
+    default:
+      console.error(`[admik] ${path}: ответ ${status} (${code ?? '—'})`)
+      return 'upstream'
+  }
+}
+
+/**
+ * Запрос к админке. Возвращает либо данные, либо код ошибки — исключений не
+ * бросает: обработчику ручки нечего делать с исключением, кроме 500, а 500
+ * покупателю ничего не объясняет.
+ */
+export async function admik<T>(
+  path: string,
+  init?: { method?: 'GET' | 'POST'; body?: unknown; headers?: Record<string, string> },
+): Promise<AdmikResult<T>> {
+  const cfg = config()
+  if (!cfg) return { ok: false, status: 501, code: 'not-configured' }
+
+  const headers: Record<string, string> = {
+    accept: 'application/json',
+    // Админка читает и `X-Storefront-Key`, и `X-Api-Key` (API_KEY_HEADERS).
+    // Шлём первый — он именной, второй остаётся на случай чужого прокси.
+    ...(cfg.key ? { 'X-Storefront-Key': cfg.key, 'X-Api-Key': cfg.key } : {}),
+    Origin: cfg.origin,
+    ...init?.headers,
+  }
+  if (init?.body !== undefined) headers['content-type'] = 'application/json'
+
+  let res: Response
+  try {
+    res = await fetch(`${cfg.base}${path}`, {
+      method: init?.method ?? 'GET',
+      headers,
+      body: init?.body === undefined ? undefined : JSON.stringify(init.body),
+      // Расчёт корзины и статус заказа кэшировать нельзя: остаток и статус
+      // меняются, а ответ на чужую корзину в кэше — это чужие данные.
+      cache: 'no-store',
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    })
+  } catch (e) {
+    // Сеть, таймаут, упавший контейнер админки. Подробность — в журнал,
+    // покупателю — «не дозвонились».
+    console.error(`[admik] ${path}: нет ответа`, e instanceof Error ? e.message : e)
+    return { ok: false, status: 502, code: 'upstream' }
+  }
+
+  const payload = (await res.json().catch(() => null)) as Envelope | null
+
+  if (!res.ok) {
+    return { ok: false, status: res.status, code: mapError(res.status, payload?.error?.code, path) }
+  }
+  return { ok: true, status: res.status, data: (payload?.data ?? null) as T }
+}
+
+/* ─── Деньги ───────────────────────────────────────────────────────────────
+   Админка держит суммы в NUMERIC(14,2) и отдаёт их строками, чтобы не терять
+   копейки на JSON-числах. Витрине нужно число в рублях — переводим здесь, на
+   границе, один раз. */
+
+export function money(v: unknown): number {
+  const n = typeof v === 'number' ? v : Number(String(v ?? '0'))
+  return Number.isFinite(n) ? n : 0
+}
+
+/* ─── Позиции: slug витрины → id админки ───────────────────────────────────
+
+   Корзина витрины знает slug и артикул, админка принимает только uuid товара
+   или варианта. Перевод делает сервер: отдавать uuid-ы в браузер незачем, а
+   принимать их из браузера нельзя — тогда в заказ можно подставить что угодно
+   из каталога админки в обход витрины.
+
+   Соответствие slug → uuid не меняется, пока товар не пересоздали, поэтому
+   держим его в памяти процесса: без кэша каждый пересчёт корзины — это ещё
+   по одному запросу на позицию. Остатки и цены здесь НЕ кэшируются: их
+   считает `/cart/quote` при каждом обращении. */
+
+type ProductRef = { productId: string; variants: { id: string; sku: string }[] }
+const REF_TTL_MS = 10 * 60 * 1000
+const refs = new Map<string, { at: number; ref: ProductRef }>()
+
+type AdmikProductDetail = {
+  id?: unknown
+  variants?: { id?: unknown; sku?: unknown }[]
+}
+
+type RefResult = { ok: true; ref: ProductRef } | { ok: false; code: ApiErrorCode }
+
+/**
+ * Отказ различаем: «такого товара в админке нет» (404) и «админка не
+ * ответила» — разные беды. Из первой следует «позиция больше не продаётся»,
+ * из второй — «попробуйте ещё раз», и путать их нельзя.
+ */
+async function productRef(slug: string): Promise<RefResult> {
+  const hit = refs.get(slug)
+  if (hit && Date.now() - hit.at < REF_TTL_MS) return { ok: true, ref: hit.ref }
+
+  const res = await admik<AdmikProductDetail>(`/products/${encodeURIComponent(slug)}`)
+  if (!res.ok) return { ok: false, code: res.code === 'not-found' ? 'unavailable' : res.code }
+  if (!res.data || typeof res.data.id !== 'string') return { ok: false, code: 'unavailable' }
+
+  const ref: ProductRef = {
+    productId: res.data.id,
+    variants: (res.data.variants ?? [])
+      .filter((v): v is { id: string; sku: string } => typeof v?.id === 'string')
+      .map((v) => ({ id: v.id, sku: typeof v.sku === 'string' ? v.sku : '' })),
+  }
+  refs.set(slug, { at: Date.now(), ref })
+  return { ok: true, ref }
+}
+
+/** Позиция в том виде, в каком её принимает админка (цены нет — anti-tamper). */
+export type AdmikLine = { productId?: string; variantId?: string; qty: number }
+
+export type ResolveResult =
+  | { ok: true; lines: AdmikLine[] }
+  | { ok: false; code: ApiErrorCode; slugs: string[] }
+
+/**
+ * Разворачивает позиции витрины в позиции админки.
+ *
+ * Вариант ищем по артикулу. Если артикул не совпал, но вариант в админке один
+ * и у нас он тоже один — это тот же товар под другим именем артикула, и брать
+ * его можно. Во всех остальных случаях позиция считается недоступной: продать
+ * покупателю не то, что он выбрал, хуже, чем сказать, что позиции нет.
+ */
+export async function resolveItems(items: CheckoutItem[]): Promise<ResolveResult> {
+  const resolved = await Promise.all(
+    items.map(async (item) => {
+      const found = await productRef(item.slug)
+      if (!found.ok) return { slug: item.slug, line: null, code: found.code }
+
+      const ref = found.ref
+      const local = PRODUCTS.find((p) => p.slug === item.slug)
+      const bySku = ref.variants.find((v) => v.sku && v.sku === item.sku)
+      if (bySku) return { slug: item.slug, line: { variantId: bySku.id, qty: item.qty }, code: null }
+
+      if (ref.variants.length === 1 && (local?.variants.length ?? 0) <= 1) {
+        return { slug: item.slug, line: { variantId: ref.variants[0].id, qty: item.qty }, code: null }
+      }
+      if (ref.variants.length === 0) {
+        return { slug: item.slug, line: { productId: ref.productId, qty: item.qty }, code: null }
+      }
+      return { slug: item.slug, line: null, code: 'unavailable' as ApiErrorCode }
+    }),
+  )
+
+  // Недоступность конкретных позиций называем по именам, остальное — общей
+  // бедой связи: перечислять slug-и при упавшей админке значит врать.
+  const broken = resolved.find((r) => r.code && r.code !== 'unavailable')
+  if (broken?.code) return { ok: false, code: broken.code, slugs: [] }
+
+  const bad = resolved.filter((r) => r.line === null).map((r) => r.slug)
+  if (bad.length) return { ok: false, code: 'unavailable', slugs: bad }
+  return { ok: true, lines: resolved.map((r) => r.line as AdmikLine) }
+}
+
+/* ─── Ответы ручек витрины ─────────────────────────────────────────────────
+   Один формат на все ручки: успех — `{ data }`, отказ — `{ error: <код> }`.
+   Текст ошибки витрина подставляет сама из своего словаря, поэтому сообщений
+   админки здесь нет. */
+
+export function okJson(data: unknown, status = 200): Response {
+  return Response.json({ data }, { status })
+}
+
+export function errJson(code: ApiErrorCode, status: number, slugs?: string[]): Response {
+  // «Не настроено» — всегда 501: это незаполненное окружение витрины, а не
+  // отказ админки и не ошибка запроса. Иначе один и тот же случай приходил бы
+  // в браузер то с 501, то с 502 — в зависимости от того, на каком шаге
+  // выяснилось, что ходить некуда.
+  return Response.json(
+    { error: code, ...(slugs?.length ? { slugs } : {}) },
+    { status: code === 'not-configured' ? 501 : status },
+  )
+}
+
+/** Отказ админки → отказ витрины тем же кодом состояния. */
+export function failJson(
+  res: { status: number; code: ApiErrorCode },
+  override?: Partial<Record<ApiErrorCode, ApiErrorCode>>,
+): Response {
+  return errJson(override?.[res.code] ?? res.code, res.status)
+}
+
+/** Тело запроса. Невалидный JSON — ошибка витрины, а не покупателя. */
+export async function readJson(request: Request): Promise<Record<string, unknown> | null> {
+  try {
+    const v: unknown = await request.json()
+    return typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : null
+  } catch {
+    return null
+  }
+}
+
+/* ─── Разбор того, что пришло из браузера ──────────────────────────────────
+   Браузеру не доверяем: позиции сверяем с каталогом витрины (чужой slug до
+   админки не доходит), количество зажимаем, строки обрезаем по длинам, на
+   которые рассчитаны схемы админки. */
+
+const MAX_ITEMS = 50
+
+export function parseItems(raw: unknown): CheckoutItem[] | null {
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_ITEMS) return null
+  const items: CheckoutItem[] = []
+  for (const r of raw) {
+    const slug = typeof (r as CheckoutItem)?.slug === 'string' ? (r as CheckoutItem).slug : ''
+    const sku = typeof (r as CheckoutItem)?.sku === 'string' ? (r as CheckoutItem).sku : ''
+    const qty = Math.trunc(Number((r as CheckoutItem)?.qty))
+    const known = PRODUCTS.find((p) => p.slug === slug)
+    if (!known || !Number.isFinite(qty) || qty < 1 || qty > 99) return null
+    items.push({ slug, sku, qty })
+  }
+  return items
+}
+
+export function str(raw: unknown, max: number): string | undefined {
+  if (typeof raw !== 'string') return undefined
+  const v = raw.trim().slice(0, max)
+  return v || undefined
+}
+
+/**
+ * Выбор доставки из тела запроса.
+ *
+ * `null` означает «отправлять нечего»: либо выбор ещё не сделан, либо он
+ * неполон. Для расчёта корзины это нормальное состояние — покупатель ещё
+ * вводит город, и доставка в итоге пока не участвует. Ручка заказа такой
+ * выбор не принимает и проверяет его отдельно.
+ *
+ * Код города не доверяем как число «потому что пришло»: он идёт в расчёт
+ * СДЭК, а не в цену, но мусор в нём даёт 400 от админки вместо расчёта.
+ */
+export function parseDelivery(raw: unknown): DeliveryChoice | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const d = raw as Record<string, unknown>
+  const type = d.type === 'courier' || d.type === 'pvz' ? d.type : null
+  if (!type) return null
+
+  const cityCodeRaw = Math.trunc(Number(d.cityCode))
+  const choice: DeliveryChoice = {
+    type,
+    city: str(d.city, 200),
+    cityCode: Number.isFinite(cityCodeRaw) && cityCodeRaw > 0 ? cityCodeRaw : undefined,
+    address: str(d.address, 500),
+    pvzCode: str(d.pvzCode, 64),
+  }
+  // Пункт выдачи без кода — это ещё не выбор: админка такой запрос отвергнет
+  // схемой, а покупателю нужен не отказ, а строка «выберите пункт выдачи».
+  if (type === 'pvz' && !choice.pvzCode) return null
+  return choice
+}

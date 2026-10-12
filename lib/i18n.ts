@@ -38,8 +38,12 @@ export const RATES: Record<Currency, number> = {
   AED: 1 / 25,
 }
 
-/** Локаль форматирования — из выбранного языка, а не из валюты. */
-const INTL_LOCALE: Record<Locale, string> = { ru: 'ru-RU', en: 'en-US', ar: 'ar-AE' }
+/**
+ * Локаль форматирования — из выбранного языка, а не из валюты.
+ * Экспортируется, чтобы дата заказа и суммы считались по одной и той же
+ * локали: два списка языков разъехались бы на первой же правке.
+ */
+export const INTL_LOCALE: Record<Locale, string> = { ru: 'ru-RU', en: 'en-US', ar: 'ar-AE' }
 
 /**
  * Цена хранится в рублях (базовая валюта прайса) и пересчитывается на клиенте.
@@ -48,6 +52,22 @@ const INTL_LOCALE: Record<Locale, string> = { ru: 'ru-RU', en: 'en-US', ar: 'ar-
  */
 export function formatPrice(rub: number, currency: Currency, locale: Locale): string {
   const value = rub * RATES[currency]
+  return new Intl.NumberFormat(INTL_LOCALE[locale], {
+    style: 'currency',
+    currency,
+    maximumFractionDigits: currency === 'RUB' || currency === 'KZT' ? 0 : 2,
+  }).format(value)
+}
+
+/**
+ * Сумма в валюте, которую назвал сервер.
+ *
+ * `formatPrice` выше пересчитывает рублёвый прайс в валюту витрины по курсам
+ * `RATES`. Здесь пересчёта нет намеренно: расчёт корзины и заказ приходят из
+ * админки уже в валюте магазина, и переводить их ещё раз значило бы считать
+ * курс дважды. Нужно только оформить число по правилам языка витрины.
+ */
+export function formatAmount(value: number, currency: string, locale: Locale): string {
   return new Intl.NumberFormat(INTL_LOCALE[locale], {
     style: 'currency',
     currency,

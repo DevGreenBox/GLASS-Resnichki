@@ -2,7 +2,7 @@ import Link from 'next/link'
 import Image from 'next/image'
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
-import { BLANKS, BRAND, CONTENT, MAKER } from '@/lib/content'
+import { BRAND, CONTENT, MAKER, SELLER } from '@/lib/content'
 import { LOCALES, isLocale, type Locale } from '@/lib/i18n'
 import { Header } from '@/components/site/Header'
 import { Footer } from '@/components/site/Footer'
@@ -383,14 +383,13 @@ function DeliveryTable({ lang }: { lang: Locale }) {
 function ContactList({ lang }: { lang: Locale }) {
   const t = CONTENT[lang]
   const rows = [
-    { label: t.info.contacts.phone, value: BLANKS.phone },
-    { label: 'E-mail', value: BLANKS.email },
-    { label: t.info.contacts.address, value: BLANKS.address },
-    /* Изготовитель — настоящее юридическое имя, а не заглушка реквизитов:
-       эти сведения обязательны для товара и известны точно. Остальные
-       реквизиты (ИНН, адрес) ждут своей строки. */
+    { label: t.info.contacts.phone, value: SELLER.phone },
+    { label: 'E-mail', value: SELLER.email },
+    { label: t.info.contacts.address, value: SELLER.address },
+    /* Изготовитель — юридическое имя производителя товара; продавец ниже
+       отдельной строкой, это разные лица и путать их нельзя. */
     { label: t.product.specMaker, value: MAKER },
-    { label: t.footer.offer, value: BLANKS.inn },
+    { label: t.footer.offer, value: SELLER.legal },
   ]
   return (
     <dl className="mt-8">

@@ -13,6 +13,9 @@ import { IconBag, IconHeart } from '@/components/site/Icon'
 import { SearchPanel } from '@/components/site/SearchPanel'
 import { SignIn } from '@/components/site/SignIn'
 import { PRODUCTS } from '@/lib/catalog'
+import { EVENTS_UI } from '@/lib/events'
+import { CHOSEN_UI } from '@/lib/chosen'
+import { COLLAB_UI } from '@/lib/collab'
 
 /**
  * Шапка. Клиентская, потому что показывает счётчик корзины и открывает меню.
@@ -138,10 +141,29 @@ export function Header({ lang }: { lang: Locale }) {
             </div>
           </div>
 
+          {/* Блог и «нас выбирают» стоят в строке всегда, в отличие от
+              «о бренде». Это два разных вопроса перед покупкой — «живой ли
+              бренд» и «кто его уже проверил», — и оба задают до каталога, а
+              не после. Спрятать их за наведением значило бы, что их не
+              найдут: до этого ни того, ни другого не было видно ниоткуда. */}
+          <Link href={`/${lang}/events`} className="lnk tap">
+            {EVENTS_UI[lang].nav}
+          </Link>
+          <Link href={`/${lang}/chosen`} className="lnk tap">
+            {CHOSEN_UI[lang].nav}
+          </Link>
+
           {/* Разделы каталога живут в плашке слева и в строке не повторяются:
               вместе с «О бренде» они занимали 400 px, а на 1024 их вовсе не
               было куда поставить. «О бренде» возвращается в строку с 1536,
-              где место есть; ниже он там же, в плашке. */}
+              где место есть; ниже он там же, в плашке.
+
+              «Сотрудничество» — там же и по той же причине: оно адресовано
+              мастерам и салонам, а не покупателю, и в тесной строке уступает
+              место блогу. Полный список остаётся в футере. */}
+          <Link href={`/${lang}/collab`} className="lnk tap hidden 2xl:inline-flex">
+            {COLLAB_UI[lang].nav}
+          </Link>
           <Link href={`/${lang}/info/about`} className="lnk tap hidden 2xl:inline-flex">
             {t.nav.about}
           </Link>
@@ -232,6 +254,24 @@ export function Header({ lang }: { lang: Locale }) {
                 </Link>
               </li>
             ))}
+            {/* В конце основного списка, а не в служебном ниже: на телефоне
+                места хватает всем трём, и прятать их в мелкий кегль справки
+                незачем — это разделы витрины, а не условия доставки. */}
+            <li className="border-b border-[var(--color-rule)]">
+              <Link href={`/${lang}/events`} className="block py-4" onClick={() => setOpen(false)}>
+                {EVENTS_UI[lang].nav}
+              </Link>
+            </li>
+            <li className="border-b border-[var(--color-rule)]">
+              <Link href={`/${lang}/chosen`} className="block py-4" onClick={() => setOpen(false)}>
+                {CHOSEN_UI[lang].nav}
+              </Link>
+            </li>
+            <li className="border-b border-[var(--color-rule)]">
+              <Link href={`/${lang}/collab`} className="block py-4" onClick={() => setOpen(false)}>
+                {COLLAB_UI[lang].nav}
+              </Link>
+            </li>
           </ul>
           {/* На телефоне панели нет — служебные ссылки идут списком сразу
               под основными, мелким кеглем: это не витрина, а справка. */}

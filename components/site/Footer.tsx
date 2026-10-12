@@ -1,6 +1,8 @@
 import Link from 'next/link'
-import { BLANKS, BRAND, BRAND_SUB, CONTENT, SOCIAL } from '@/lib/content'
+import { BRAND, BRAND_SUB, CONTENT, SELLER, SOCIAL } from '@/lib/content'
 import type { Locale } from '@/lib/i18n'
+import { CHOSEN_UI } from '@/lib/chosen'
+import { COLLAB_UI } from '@/lib/collab'
 import { AnchorLink } from '@/components/site/AnchorLink'
 import { Switchers } from '@/components/site/Switchers'
 import { Subscribe } from '@/components/site/Subscribe'
@@ -48,6 +50,12 @@ export function Footer({ lang }: { lang: Locale }) {
         { label: t.footer.delivery, href: `/${lang}/info/delivery` },
         { label: t.footer.returns, href: `/${lang}/info/returns` },
         { label: t.footer.contacts, href: `/${lang}/info/contacts` },
+        /* «Нас выбирают» и «Сотрудничество» стоят в этой колонке, а не в
+           «магазине»: обе отвечают на вопрос о бренде, а не о товаре.
+           «Конфиденциальность» остаётся замыкающей — юридическая страница
+           внизу списка, как и везде. */
+        { label: CHOSEN_UI[lang].nav, href: `/${lang}/chosen` },
+        { label: COLLAB_UI[lang].nav, href: `/${lang}/collab` },
         { label: t.footer.privacy, href: `/${lang}/info/privacy` },
       ],
     },
@@ -116,10 +124,14 @@ export function Footer({ lang }: { lang: Locale }) {
           <div className="min-w-0 lg:col-span-3">
             <p className="t-h2">{BRAND}</p>
             <p className="t-label t-muted pt-1">{BRAND_SUB}</p>
-            {/* Телефон и почта — дыры, и выглядят дырами. Ссылка на страницу
-                контактов не дублируется: она стоит в колонке «Помощь». */}
-            <p className="t-label t-muted pt-6">{BLANKS.phone}</p>
-            <p className="t-label t-muted">{BLANKS.email}</p>
+            {/* Телефон и почта продавца. Ссылка на страницу контактов не
+                дублируется: она стоит в колонке «Помощь». */}
+            <p className="t-label t-muted pt-6">
+              <a href={`tel:${SELLER.phone.replace(/[^+\d]/g, '')}`}>{SELLER.phone}</a>
+            </p>
+            <p className="t-label t-muted">
+              <a href={`mailto:${SELLER.email}`}>{SELLER.email}</a>
+            </p>
           </div>
 
           {cols.map((col) => (
