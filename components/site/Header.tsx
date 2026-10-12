@@ -12,7 +12,8 @@ import { FavCount } from '@/components/site/FavCount'
 import { IconBag, IconHeart } from '@/components/site/Icon'
 import { SearchPanel } from '@/components/site/SearchPanel'
 import { SignIn } from '@/components/site/SignIn'
-import { PRODUCTS } from '@/lib/catalog'
+import { COLLECTION_SLUGS, bySlug } from '@/lib/catalog'
+import { useCatalog } from '@/components/CatalogProvider'
 import { EVENTS_UI } from '@/lib/events'
 import { CHOSEN_UI } from '@/lib/chosen'
 import { COLLAB_UI } from '@/lib/collab'
@@ -26,6 +27,7 @@ import { COLLAB_UI } from '@/lib/collab'
  */
 export function Header({ lang }: { lang: Locale }) {
   const t = CONTENT[lang]
+  const { products } = useCatalog()
   const [open, setOpen] = useState(false)
 
   const links = [
@@ -53,15 +55,17 @@ export function Header({ lang }: { lang: Locale }) {
   /**
    * Коллекции в выпадающей панели.
    *
-   * Плоский ряд из пяти ссылок был нормален для пятнадцати позиций. Сейчас их
-   * двадцать одна, и шесть коллекционных линеек не видно ниоткуда, кроме
+   * Плоский ряд из пяти ссылок был нормален для пятнадцати позиций. Сейчас
+   * позиций больше двадцати, и коллекционные линейки не видно ниоткуда, кроме
    * блока на главной. Панель раскрывается наведением и, что важнее,
    * получением фокуса с клавиатуры — состояния в JS нет вовсе, поэтому нечему
    * рассинхронизироваться и не нужно ловить нажатие мимо панели.
    *
    * На телефоне панели нет: там всё меню и так развёрнуто списком.
    */
-  const collections = PRODUCTS.filter((p) => p.id.startsWith('glass-'))
+  const collections = COLLECTION_SLUGS.map((slug) => bySlug(products, slug)).filter(
+    (p): p is NonNullable<typeof p> => Boolean(p),
+  )
 
   return (
     <>

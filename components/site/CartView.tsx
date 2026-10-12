@@ -5,7 +5,7 @@ import Image from 'next/image'
 import { useEffect, useState } from 'react'
 import { CONTENT, PRICE_BLANK } from '@/lib/content'
 import { COUNTRIES, countryLabel, type Locale, formatLength } from '@/lib/i18n'
-import { PRODUCTS } from '@/lib/catalog'
+import { useCatalog } from '@/components/CatalogProvider'
 import { promoDiscount, useStore } from '@/components/StoreProvider'
 import { Select } from '@/components/site/Select'
 
@@ -29,6 +29,7 @@ function shippingCost(method: string, subtotal: number): number {
 
 export function CartView({ lang }: { lang: Locale }) {
   const t = CONTENT[lang]
+  const { products, ok } = useCatalog()
   const { cart, setQty, remove, add, promo, applyPromo, clearPromo, price, country, setCountry, ready } =
     useStore()
   // Удаление обратимо: диалог подтверждения на каждый товар раздражает,
@@ -53,7 +54,7 @@ export function CartView({ lang }: { lang: Locale }) {
 
   const lines = cart
     .map((l) => {
-      const product = PRODUCTS.find((p) => p.id === l.id)
+      const product = products.find((p) => p.id === l.id)
       if (!product) return null
       // Имя `variant` в строке корзины — это артикул; разворачиваем его в объект
       // под другим именем, иначе строковый ключ потерялся бы.
@@ -101,11 +102,17 @@ export function CartView({ lang }: { lang: Locale }) {
   ) : null
 
   if (!lines.length) {
+    /* Строки в корзине есть, а каталога нет (админка не ответила): развернуть
+       артикул в товар нечем. Сказать «корзина пуста» значило бы соврать — и
+       хуже того, человек решил бы, что заказ потерялся. Сами строки при этом
+       целы и покажутся, как только каталог прочитается. */
+    const lost = !ok && cart.length > 0
     return (
       <section className="wrap sec-tall">
         <h1 className="t-h2">{t.cart.title}</h1>
         {undoStrip}
-        <p className="t-lead t-muted mt-6">{t.cart.empty}</p>
+        <p className="t-lead t-muted mt-6">{lost ? t.catalog.offline : t.cart.empty}</p>
+        {lost ? <p className="t-label t-muted mt-3 max-w-sm">{t.catalog.offlineHint}</p> : null}
         <Link href={`/${lang}/catalog`} className="btn btn-wide mt-8">
           {t.cart.toShop}
         </Link>

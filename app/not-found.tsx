@@ -2,8 +2,10 @@ import Link from 'next/link'
 import localFont from 'next/font/local'
 import { BRAND, BRAND_SUB, CONTENT } from '@/lib/content'
 import { DEFAULT_LOCALE } from '@/lib/i18n'
+import { getCatalog } from '@/lib/admik-catalog'
 import { Header } from '@/components/site/Header'
 import { Footer } from '@/components/site/Footer'
+import { CatalogProvider } from '@/components/CatalogProvider'
 import { StoreProvider } from '@/components/StoreProvider'
 import './globals.css'
 
@@ -19,8 +21,9 @@ import './globals.css'
  * тупиком — две кнопки и ни одного способа дойти до чего угодно ещё, а
  * приходят на неё чаще всего по устаревшей ссылке из поиска.
  *
- * Хранилище приходится завести своё: макет с ним сюда не доезжает, а шапка
- * показывает корзину и избранное.
+ * Хранилище и каталог приходится завести свои: макет с ними сюда не доезжает,
+ * а шапка показывает корзину, избранное и поиск по каталогу. Каталог тот же и
+ * из того же кэша, что у витрины, — отдельного запроса страница не стоит.
  */
 const display = localFont({
   src: './fonts/BodyText-LargeBold.woff2',
@@ -36,9 +39,10 @@ const tenor = localFont({
   variable: '--font-tenor',
 })
 
-export default function RootNotFound() {
+export default async function RootNotFound() {
   const lang = DEFAULT_LOCALE
   const t = CONTENT[lang]
+  const catalog = await getCatalog(lang)
 
   return (
     <html lang={lang} className={`${display.variable} ${tenor.variable}`}>
@@ -49,6 +53,7 @@ export default function RootNotFound() {
             адрес незачем — отсюда noindex. */}
         <title>{`404 · ${BRAND} ${BRAND_SUB}`}</title>
         <meta name="robots" content="noindex, follow" />
+        <CatalogProvider products={catalog.products} ok={catalog.ok}>
         <StoreProvider locale={lang}>
           <Header lang={lang} />
           <main id="main" tabIndex={-1} className="wrap sec-tall">
@@ -70,6 +75,7 @@ export default function RootNotFound() {
           </main>
           <Footer lang={lang} />
         </StoreProvider>
+        </CatalogProvider>
       </body>
     </html>
   )

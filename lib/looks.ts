@@ -1,4 +1,4 @@
-import { PRODUCTS } from '@/lib/catalog'
+import type { Product } from '@/lib/catalog'
 
 /**
  * Образы — эффект вместо артикула.
@@ -47,8 +47,8 @@ export function lookQuery(look: Look): URLSearchParams {
  * Считается по тем же данным и тем же правилом, что и сетка каталога, —
  * иначе число под плиткой обещало бы одно, а переход показывал другое.
  */
-export function lookCount(look: Look): number {
-  return PRODUCTS.filter(
+export function lookCount(products: Product[], look: Look): number {
+  return products.filter(
     (p) => p.category === 'lashes' && p.variants.some((v) => look.length.includes(v.length)),
   ).length
 }

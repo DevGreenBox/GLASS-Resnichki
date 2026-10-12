@@ -3,6 +3,7 @@ import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { CONTENT } from '@/lib/content'
 import { isLocale } from '@/lib/i18n'
+import { getCatalog } from '@/lib/admik-catalog'
 import { Header } from '@/components/site/Header'
 import { Footer } from '@/components/site/Footer'
 import { CatalogHero } from '@/components/site/CatalogHero'
@@ -50,22 +51,27 @@ export async function generateMetadata({
  * useSearchParams, а без границы Next 16 отказывается собирать страницу
  * статически. Подложка держит ту же геометрию, поэтому после гидратации
  * ничего не сдвигается.
+ *
+ * Каталог приходит из админки (`getCatalog`) и спускается в блоки пропсами;
+ * сетка берёт его из `CatalogProvider`. Запрос кэширован, поэтому переходы по
+ * фильтрам и возвраты на страницу не стоят обращений к админке.
  */
 export default async function CatalogPage({ params }: { params: Promise<{ lang: string }> }) {
   const { lang } = await params
   if (!isLocale(lang)) notFound()
+  const { products, ok } = await getCatalog(lang)
   return (
     <>
       <Header lang={lang} />
       <main id="main" tabIndex={-1}>
-        <CatalogHero lang={lang} />
+        <CatalogHero lang={lang} products={products} />
 
-        <CollectionsRow lang={lang} />
+        <CollectionsRow lang={lang} products={products} />
 
         {/* Полоса, панель и сетка — одна секция: полоса липкая, и прилипать
             она обязана к тому же потоку, по которому едет сетка. */}
         <section className="pb-[clamp(3.5rem,8vh,6rem)]">
-          <Suspense fallback={<CatalogFallback lang={lang} />}>
+          <Suspense fallback={<CatalogFallback lang={lang} products={products} ok={ok} />}>
             <CatalogView lang={lang} />
           </Suspense>
         </section>

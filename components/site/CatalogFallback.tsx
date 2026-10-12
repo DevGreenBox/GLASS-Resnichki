@@ -1,7 +1,8 @@
 import { CONTENT } from '@/lib/content'
 import { plural, type Locale } from '@/lib/i18n'
-import { PRODUCTS } from '@/lib/catalog'
+import type { Product } from '@/lib/catalog'
 import { ProductCard } from '@/components/site/ProductCard'
+import { CatalogOffline } from '@/components/site/CatalogOffline'
 
 /**
  * Каталог, отрисованный на сервере.
@@ -19,9 +20,18 @@ import { ProductCard } from '@/components/site/ProductCard'
  * Кнопки без обработчиков отключены явно: неработающий фильтр, который
  * отзывается на нажатие, хуже отсутствующего.
  */
-export function CatalogFallback({ lang }: { lang: Locale }) {
+export function CatalogFallback({
+  lang,
+  products,
+  ok,
+}: {
+  lang: Locale
+  products: Product[]
+  /** Каталог прочитан. `false` — админка не ответила, см. CatalogOffline. */
+  ok: boolean
+}) {
   const t = CONTENT[lang]
-  const all = [...PRODUCTS].sort((a, b) => a.rank - b.rank)
+  const all = [...products].sort((a, b) => a.rank - b.rank)
 
   return (
     <>
@@ -72,6 +82,7 @@ export function CatalogFallback({ lang }: { lang: Locale }) {
       </div>
 
       <div className="wrap pt-10">
+        {!ok ? <CatalogOffline lang={lang} /> : null}
         <div className="grid grid-cols-12 content-start gap-x-[var(--col-gap)] gap-y-12">
           {all.map((p, i) => (
             <div key={p.id} className="col-span-6 md:col-span-4 lg:col-span-3">

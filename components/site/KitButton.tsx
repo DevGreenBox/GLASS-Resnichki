@@ -3,7 +3,8 @@
 import Link from 'next/link'
 import { CONTENT } from '@/lib/content'
 import type { Locale } from '@/lib/i18n'
-import { PRODUCTS, bySlug } from '@/lib/catalog'
+import { bySlug } from '@/lib/catalog'
+import { useCatalog } from '@/components/CatalogProvider'
 import { useStore } from '@/components/StoreProvider'
 
 /**
@@ -25,11 +26,12 @@ const KIT = ['lash-glue', 'tweezers-curved']
 
 export function KitButton({ lang }: { lang: Locale }) {
   const t = CONTENT[lang]
+  const { products } = useCatalog()
   const { add, cart, ready } = useStore()
 
   const items = [
-    [...PRODUCTS].filter((p) => p.category === 'lashes').sort((a, b) => a.rank - b.rank)[0],
-    ...KIT.map((s) => bySlug(s)),
+    [...products].filter((p) => p.category === 'lashes').sort((a, b) => a.rank - b.rank)[0],
+    ...KIT.map((s) => bySlug(products, s)),
   ].filter((p): p is NonNullable<typeof p> => Boolean(p))
 
   const inStock = items.filter((p) => p.variants.some((v) => v.inStock))

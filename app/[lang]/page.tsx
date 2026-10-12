@@ -2,12 +2,13 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { CONTENT } from '@/lib/content'
 import { isLocale } from '@/lib/i18n'
-import { PRODUCTS } from '@/lib/catalog'
+import { getCatalog } from '@/lib/admik-catalog'
 import { Header } from '@/components/site/Header'
 import { Footer } from '@/components/site/Footer'
 import { Hero } from '@/components/site/Hero'
 import { Marquee } from '@/components/site/Marquee'
 import { ProductCard } from '@/components/site/ProductCard'
+import { CatalogOffline } from '@/components/site/CatalogOffline'
 import {
   BeforeAfterBlock,
   CategoriesBlock,
@@ -42,8 +43,11 @@ export default async function HomePage({ params }: { params: Promise<{ lang: str
   const { lang } = await params
   if (!isLocale(lang)) notFound()
   const t = CONTENT[lang]
+  const { products, ok } = await getCatalog(lang)
 
-  const best = [...PRODUCTS].sort((a, b) => a.rank - b.rank).slice(0, 4)
+  /* Витрина главной — первые четыре по порядку «популярных»: сначала хиты,
+     которые владелец отметил в админке, дальше её собственный порядок. */
+  const best = [...products].sort((a, b) => a.rank - b.rank).slice(0, 4)
 
   return (
     <>
@@ -52,13 +56,13 @@ export default async function HomePage({ params }: { params: Promise<{ lang: str
         <Hero lang={lang} />
         <Marquee lang={lang} />
 
-        <FeatureBlock lang={lang} />
+        <FeatureBlock lang={lang} products={products} />
         <LooksBlock lang={lang} />
         <RealLifeBlock lang={lang} />
         <WhyBlock lang={lang} />
         <BeforeAfterBlock lang={lang} />
-        <CollectionsBlock lang={lang} />
-        <CategoriesBlock lang={lang} />
+        <CollectionsBlock lang={lang} products={products} />
+        <CategoriesBlock lang={lang} products={products} />
 
         {/* Витрина: сетка карточек по образцу, присланному клиентом.
             Стоит после коллекций — сначала покупатель выбирает линейку,
@@ -79,6 +83,10 @@ export default async function HomePage({ params }: { params: Promise<{ lang: str
                 приходится пролистывать целиком, чтобы дойти до следующего
                 блока. Лентой ряд занимает одну карточку по высоте, а вход в
                 весь каталог стоит под ним отдельной целью. */}
+            {/* Каталог не прочитан — говорим это словами. Пустая витрина без
+                объяснения читается как «товар кончился». */}
+            {!ok && best.length === 0 ? <CatalogOffline lang={lang} /> : null}
+
             <div className="mrail rail-cards mt-8 sm:grid sm:grid-cols-12 sm:gap-x-[var(--col-gap)] sm:gap-y-10">
               {best.map((p) => (
                 <div key={p.id} className="sm:col-span-4 lg:col-span-3">

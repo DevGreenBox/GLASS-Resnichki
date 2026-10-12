@@ -4,9 +4,10 @@
  * результаты» приводила бы на страницу, где найдено меньше, чем в подсказках.
  *
  * Данных мало (десятки позиций), поэтому это простой перебор без индекса.
+ * Каталог приходит из админки и передаётся параметром — своего у поиска нет.
  */
 
-import { PRODUCTS, type Product } from './catalog'
+import type { Product } from './catalog'
 import { formatLength, type Locale } from './i18n'
 
 /* Длина хранится по-русски («11 мм», «микс 8–13 мм»), поэтому в строку поиска
@@ -26,9 +27,17 @@ export function matchProduct(p: Product, needle: string, lang: Locale): boolean 
   return needle === '' || haystack(p, lang).includes(needle)
 }
 
-export function searchProducts(query: string, lang: Locale, limit?: number): Product[] {
+/** Каталог передаётся снаружи: он приходит из админки, а не лежит в файле. */
+export function searchProducts(
+  products: Product[],
+  query: string,
+  lang: Locale,
+  limit?: number,
+): Product[] {
   const needle = query.trim().toLocaleLowerCase(lang)
   if (needle === '') return []
-  const found = PRODUCTS.filter((p) => matchProduct(p, needle, lang)).sort((a, b) => a.rank - b.rank)
+  const found = products
+    .filter((p) => matchProduct(p, needle, lang))
+    .sort((a, b) => a.rank - b.rank)
   return limit === undefined ? found : found.slice(0, limit)
 }

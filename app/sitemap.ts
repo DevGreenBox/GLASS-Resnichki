@@ -1,6 +1,6 @@
 import type { MetadataRoute } from 'next'
-import { LOCALES } from '@/lib/i18n'
-import { PRODUCTS } from '@/lib/catalog'
+import { DEFAULT_LOCALE, LOCALES } from '@/lib/i18n'
+import { getCatalog } from '@/lib/admik-catalog'
 import { INFO_SLUGS } from '@/app/[lang]/info/[slug]/page'
 
 const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://glass.example'
@@ -9,13 +9,19 @@ const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://glass.example'
  * Карта сайта на трёх языках. Корзину не включаем — она у каждого своя.
  * Языковые версии связаны через alternates: иначе три витрины одного товара
  * читаются поисковиком как три разные страницы с одинаковым содержанием.
+ *
+ * Товары — из админки: карта должна совпадать с тем, что открывается. Slug-и
+ * одни на все языки, поэтому каталог запрашивается один раз. Админка не
+ * ответила — в карте остаются постоянные страницы: пустая карта хуже короткой,
+ * а врать про несуществующие адреса нельзя.
  */
-export default function sitemap(): MetadataRoute.Sitemap {
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  const { products } = await getCatalog(DEFAULT_LOCALE)
   const paths = [
     '',
     '/catalog',
     ...INFO_SLUGS.map((s) => `/info/${s}`),
-    ...PRODUCTS.map((p) => `/product/${p.slug}`),
+    ...products.map((p) => `/product/${p.slug}`),
   ]
 
   return paths.flatMap((path) =>

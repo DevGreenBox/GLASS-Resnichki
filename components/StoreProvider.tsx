@@ -1,8 +1,8 @@
 'use client'
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { COUNTRIES, type Currency, type Locale, formatPrice, pickCountry } from '@/lib/i18n'
-import { PRODUCTS } from '@/lib/catalog'
+import { useCatalog } from '@/components/CatalogProvider'
 import { PRICE_BLANK } from '@/lib/content'
 
 /**
@@ -51,6 +51,14 @@ export function promoDiscount(code: string | null): number {
 const KEY = 'glass.store.v1'
 
 export function StoreProvider({ locale, children }: { locale: Locale; children: React.ReactNode }) {
+  /* Каталог нужен при чтении хранилища: строки, которым больше нечего
+     соответствовать, выбрасываются. Когда админка не ответила, каталога у нас
+     нет — и чистить нечем: иначе первая же недоступность админки опустошила бы
+     корзины всем посетителям. Поэтому `ok` проверяется ниже перед чисткой. */
+  const catalog = useCatalog()
+  /* Снимок на монтировании: хранилище читается один раз, и перечитывать его
+     при обновлении каталога не нужно — поэтому не зависимость, а ref. */
+  const atMount = useRef(catalog)
   const [cart, setCart] = useState<CartLine[]>([])
   const [favorites, setFavorites] = useState<string[]>([])
   const [currency, setCurrency] = useState<Currency>('RUB')
@@ -98,17 +106,42 @@ export function StoreProvider({ locale, children }: { locale: Locale; children: 
         // этой чистки счётчик в шапке продолжал считать снятый с продажи
         // артикул, страница корзины показывала «пусто», и убрать его было
         // нечем — кнопки «убрать» у невидимой строки нет.
+        //
+        // Сверять не с чем, пока каталог не прочитан: тогда храним как есть.
+        const known = atMount.current.ok ? atMount.current.products : null
+
+        /* Товар по ключу строки.
+           Ключ товара сменился вместе с источником каталога: раньше это был
+           внутренний id файла витрины (артикул Gold Apple, `glass-…`), теперь
+           slug товара в админке. У корзин и избранного в браузерах покупателей
+           лежат старые ключи, и выбросить их значило бы молча опустошить
+           корзину всем, кто не успел оформить заказ до выкатки. Артикул при
+           этом не менялся — по нему товар и находится. Через несколько месяцев
+           поиск по артикулу можно убрать: таких строк в хранилищах не
+           останется. */
+        const find = (key: string) =>
+          known?.find((p) => p.id === key || p.variants.some((v) => v.sku === key))
+
         if (Array.isArray(s.cart)) {
           setCart(
-            (s.cart as CartLine[]).filter((l) =>
-              PRODUCTS.some((p) => p.id === l.id && p.variants.some((v) => v.sku === l.variant)),
-            ),
+            (s.cart as CartLine[]).flatMap((l) => {
+              if (known === null) return [l]
+              const p = find(l.id) ?? known.find((x) => x.variants.some((v) => v.sku === l.variant))
+              if (!p || !p.variants.some((v) => v.sku === l.variant)) return []
+              return [{ ...l, id: p.id }]
+            }),
           )
         }
         // То же и с избранным: отметка на исчезнувшем товаре открывается в
         // пустой список и снять её невозможно.
         if (Array.isArray(s.favorites)) {
-          setFavorites((s.favorites as string[]).filter((id) => PRODUCTS.some((p) => p.id === id)))
+          setFavorites(
+            (s.favorites as string[]).flatMap((id) => {
+              if (known === null) return [id]
+              const p = find(id)
+              return p ? [p.id] : []
+            }),
+          )
         }
         if (typeof s.currency === 'string') setCurrency(s.currency)
         if (typeof s.country === 'string') setCountryState(s.country)

@@ -2,18 +2,32 @@ import Link from 'next/link'
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { CONTENT, BRAND, BRAND_SUB, MAKER } from '@/lib/content'
-import { LOCALES, isLocale, formatLength } from '@/lib/i18n'
-import { PRODUCTS, bySlug, inStock, type Category } from '@/lib/catalog'
+import { DEFAULT_LOCALE, LOCALES, isLocale, formatLength, type Locale } from '@/lib/i18n'
+import { bySlug, inStock } from '@/lib/catalog'
+import { getCatalog } from '@/lib/admik-catalog'
 import { Header } from '@/components/site/Header'
 import { Footer } from '@/components/site/Footer'
+import { CatalogOffline } from '@/components/site/CatalogOffline'
 import { RecentlyViewed } from '@/components/site/RecentlyViewed'
 import { ProductCard } from '@/components/site/ProductCard'
 import { ProductGallery } from '@/components/site/ProductGallery'
 import { ProductBuy } from '@/components/site/ProductBuy'
 
-/** Все товары на всех трёх языках — витрина маленькая, собираем целиком. */
-export function generateStaticParams() {
-  return LOCALES.flatMap((lang) => PRODUCTS.map((p) => ({ lang, slug: p.slug })))
+/**
+ * Все товары на всех трёх языках — витрина маленькая, собираем целиком.
+ *
+ * Список берётся из админки, а не из файла витрины: иначе страницы собирались
+ * бы под товары, которых в магазине уже нет. Slug-и одни на все языки, поэтому
+ * каталог запрашивается один раз, на языке по умолчанию.
+ *
+ * Если на сборке админка недоступна, список выйдет пустым — и это не поломка:
+ * Next отрисует карточку по первому обращению и дальше будет держать её в
+ * кэше ровно так же. Страницы остаются статическими, а правка товара доезжает
+ * до витрины по истечении кэша каталога (ADMIK_CATALOG_TTL).
+ */
+export async function generateStaticParams() {
+  const { products } = await getCatalog(DEFAULT_LOCALE)
+  return LOCALES.flatMap((lang) => products.map((p) => ({ lang, slug: p.slug })))
 }
 
 export async function generateMetadata({
@@ -22,14 +36,16 @@ export async function generateMetadata({
   params: Promise<{ lang: string; slug: string }>
 }): Promise<Metadata> {
   const { lang, slug } = await params
-  const product = bySlug(slug)
-  if (!isLocale(lang) || !product) return {}
+  if (!isLocale(lang)) return {}
+  const { products } = await getCatalog(lang)
+  const product = bySlug(products, slug)
+  if (!product) return {}
   return {
     title: product.name[lang],
     description: product.description[lang],
     openGraph: {
       title: `${product.name[lang]} — ${BRAND}`,
-      description: product.summary[lang],
+      description: product.summary[lang] || product.description[lang],
       type: 'website',
       images: product.images,
     },
@@ -40,15 +56,29 @@ export async function generateMetadata({
   }
 }
 
-/** Название категории берём из навигации — второго набора строк не заводим. */
-const CATEGORY_KEY: Record<Category, 'lashes' | 'care' | 'tools'> = {
-  lashes: 'lashes',
-  care: 'care',
-  tools: 'tools',
-}
-
 /** Уникальные значения в порядке появления. */
 const uniq = (xs: string[]) => [...new Set(xs)]
+
+/**
+ * Карточка не прочитана, потому что админка не ответила.
+ *
+ * Отдавать 404 нельзя: товар живой, и минута недоступности админки выбросила
+ * бы его из поискового индекса. Поэтому страница остаётся страницей — с
+ * шапкой, футером и объяснением словами.
+ */
+function Unavailable({ lang }: { lang: Locale }) {
+  return (
+    <>
+      <Header lang={lang} />
+      <main id="main" tabIndex={-1}>
+        <div className="wrap sec">
+          <CatalogOffline lang={lang} />
+        </div>
+      </main>
+      <Footer lang={lang} />
+    </>
+  )
+}
 
 export default async function ProductPage({
   params,
@@ -57,13 +87,22 @@ export default async function ProductPage({
 }) {
   const { lang, slug } = await params
   if (!isLocale(lang)) notFound()
-  const product = bySlug(slug)
-  if (!product) notFound()
+  const { products, ok } = await getCatalog(lang)
+  const product = bySlug(products, slug)
+  if (!product) {
+    if (!ok) return <Unavailable lang={lang} />
+    notFound()
+  }
 
   const t = CONTENT[lang]
   const available = inStock(product)
   const lengths = uniq(product.variants.map((v) => v.length))
   const curls = uniq(product.variants.map((v) => v.curl))
+  /* Название рубрики — из навигации витрины, второго набора строк не заводим.
+     Рубрики может не быть вовсе: товар лежит в категории админки, которой
+     витрина не знает. Тогда строка «Категория» просто не рисуется — приписать
+     товар к рубрике наугад значило бы соврать. */
+  const categoryLabel = product.category ? t.nav[product.category] : null
   /**
    * «С этим берут» — то, без чего товар не работает, а не то, что на него
    * похоже. Раньше здесь стояли просто четыре первых по рангу, и на карточке
@@ -73,7 +112,7 @@ export default async function ProductPage({
    * Правило простое и обратимое: к ресницам показываем уход и инструменты,
    * к уходу и инструментам — ресницы.
    */
-  const related = PRODUCTS.filter(
+  const related = products.filter(
     (p) =>
       p.id !== product.id &&
       (product.category === 'lashes' ? p.category !== 'lashes' : p.category === 'lashes'),
@@ -89,7 +128,7 @@ export default async function ProductPage({
     name: product.name[lang],
     description: product.description[lang],
     image: product.images,
-    category: t.nav[CATEGORY_KEY[product.category]],
+    ...(categoryLabel ? { category: categoryLabel } : {}),
     brand: { '@type': 'Brand', name: `${BRAND} ${BRAND_SUB}` },
     // Цену в разметку кладём, только когда она есть: price 0 поисковик
     // прочитает как «бесплатно», а прайс от клиента ещё не получен.
@@ -109,7 +148,7 @@ export default async function ProductPage({
      маркировки сведения, а не описание. */
   const isLashes = product.category === 'lashes'
   const specs: [string, string][] = [
-    [t.catalog.category, t.nav[CATEGORY_KEY[product.category]]],
+    ...(categoryLabel ? ([[t.catalog.category, categoryLabel]] as [string, string][]) : []),
     [t.catalog.length, lengths.map((l) => formatLength(l, lang)).join(', ')],
     [t.catalog.curl, curls.join(', ')],
     ...(isLashes
@@ -164,7 +203,11 @@ export default async function ProductPage({
 
           <div className="lg:col-span-5">
             <h1 className="t-h2">{product.name[lang]}</h1>
-            <p className="t-label t-muted mt-3">{product.summary[lang]}</p>
+            {/* Строки под названием может не быть: в админке краткого описания
+                нет как поля, см. `splitText` в lib/admik-catalog.ts. */}
+            {product.summary[lang] ? (
+              <p className="t-label t-muted mt-3">{product.summary[lang]}</p>
+            ) : null}
 
             <ul className="t-label mt-6 flex flex-col gap-2 border-t border-[var(--color-rule)] pt-6">
               <li className="flex justify-between gap-4">
@@ -202,12 +245,17 @@ export default async function ProductPage({
             <h2 className="t-h2 lg:col-span-4">{t.product.about}</h2>
 
             <div className="lg:col-span-7 lg:col-start-6">
-              <details className="acc" open>
-                <summary className="t-h3">{t.product.description}</summary>
-                <div className="acc-body">
-                  <p className="t-lead t-muted">{product.description[lang]}</p>
-                </div>
-              </details>
+              {/* Описания в админке может не быть. Пустой блок «Описание»
+                  читается как сбой, а заглушка «— ОПИСАНИЕ —» — это текст,
+                  которого бренд не писал. Поэтому блока просто нет. */}
+              {product.description[lang] ? (
+                <details className="acc" open>
+                  <summary className="t-h3">{t.product.description}</summary>
+                  <div className="acc-body">
+                    <p className="t-lead t-muted">{product.description[lang]}</p>
+                  </div>
+                </details>
+              ) : null}
 
               <details className="acc">
                 <summary className="t-h3">{t.product.specs}</summary>

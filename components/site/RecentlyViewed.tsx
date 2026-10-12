@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'react'
 import { CONTENT } from '@/lib/content'
 import type { Locale } from '@/lib/i18n'
-import { PRODUCTS, bySlug } from '@/lib/catalog'
+import { bySlug } from '@/lib/catalog'
+import { useCatalog } from '@/components/CatalogProvider'
 import { ProductCard } from '@/components/site/ProductCard'
 
 const KEY = 'glass.recent.v1'
@@ -21,6 +22,7 @@ const LIMIT = 8
  */
 export function RecentlyViewed({ slug, lang }: { slug: string; lang: Locale }) {
   const t = CONTENT[lang]
+  const { products } = useCatalog()
   const [slugs, setSlugs] = useState<string[]>([])
 
   useEffect(() => {
@@ -39,13 +41,15 @@ export function RecentlyViewed({ slug, lang }: { slug: string; lang: Locale }) {
     // монтирования нечем. Каскада, от которого защищает правило, нет — одна
     // запись на одно монтирование.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setSlugs(seen.filter((s) => s !== slug && bySlug(s)).slice(0, 4))
+    setSlugs(seen.filter((s) => s !== slug && bySlug(products, s)).slice(0, 4))
     try {
       localStorage.setItem(KEY, JSON.stringify([slug, ...seen.filter((s) => s !== slug)].slice(0, LIMIT)))
     } catch {
       /* приватный режим — история просто не сохранится */
     }
-  }, [slug])
+    // Каталог в зависимостях: исчезнет товар из админки — исчезнет и строка
+    // истории. Перезапуск эффекта безвреден, он лишь перечитывает то же место.
+  }, [slug, products])
 
   if (!slugs.length) return null
 
@@ -55,7 +59,7 @@ export function RecentlyViewed({ slug, lang }: { slug: string; lang: Locale }) {
         <h2 className="t-h2">{t.product.recent}</h2>
         <div className="mt-8 grid grid-cols-12 gap-x-[var(--col-gap)] gap-y-10">
           {slugs.map((s) => {
-            const p = PRODUCTS.find((x) => x.slug === s)
+            const p = bySlug(products, s)
             return p ? (
               <div key={p.id} className="col-span-6 lg:col-span-3">
                 <ProductCard product={p} lang={lang} />

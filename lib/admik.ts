@@ -23,11 +23,12 @@
  *   ADMIK_API_KEY        — ключ из STOREFRONT_API_KEY админки (/opt/admin/.env);
  *   ADMIK_ORIGIN         — https://glassowm.com (уже задана для остальных ручек);
  *   ADMIK_PAYMENT_METHOD — способ оплаты заказа, по умолчанию `cod`;
+ *   ADMIK_CATALOG_TTL    — на сколько секунд кэшируется каталог (см. admik-catalog);
  *   NEXT_PUBLIC_SITE_URL — публичный адрес витрины, нужен для возврата из оплаты.
  * В репозитории значений нет и быть не должно: ключ живёт только в окружении.
  */
 
-import { PRODUCTS } from './catalog'
+import type { Product } from './catalog'
 import type { ApiErrorCode, CheckoutItem, DeliveryChoice } from './checkout'
 
 // Ключ не должен попасть в браузерный бандл. Пакета `server-only` в
@@ -133,7 +134,20 @@ function mapError(status: number, code: string | undefined, path: string): ApiEr
  */
 export async function admik<T>(
   path: string,
-  init?: { method?: 'GET' | 'POST'; body?: unknown; headers?: Record<string, string> },
+  init?: {
+    method?: 'GET' | 'POST'
+    body?: unknown
+    headers?: Record<string, string>
+    /**
+     * Сколько секунд ответ можно отдавать из кэша Next. Задаётся только для
+     * каталога: он один на всех посетителей и меняется не на каждый клик.
+     * Без этого поля запрос не кэшируется вовсе — так и нужно расчёту
+     * корзины, статусу заказа и адресам СДЭК.
+     */
+    revalidate?: number
+    /** Метка кэша — чтобы сбросить каталог целиком одним `revalidateTag`. */
+    tags?: string[]
+  },
 ): Promise<AdmikResult<T>> {
   const cfg = config()
   if (!cfg) return { ok: false, status: 501, code: 'not-configured' }
@@ -155,8 +169,12 @@ export async function admik<T>(
       headers,
       body: init?.body === undefined ? undefined : JSON.stringify(init.body),
       // Расчёт корзины и статус заказа кэшировать нельзя: остаток и статус
-      // меняются, а ответ на чужую корзину в кэше — это чужие данные.
-      cache: 'no-store',
+      // меняются, а ответ на чужую корзину в кэше — это чужие данные. Каталог
+      // наоборот: он общий и просит кэша — тогда и только тогда приходит
+      // `revalidate`.
+      ...(init?.revalidate === undefined
+        ? { cache: 'no-store' as const }
+        : { next: { revalidate: init.revalidate, tags: init.tags } }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     })
   } catch (e) {
@@ -245,14 +263,18 @@ export type ResolveResult =
  * его можно. Во всех остальных случаях позиция считается недоступной: продать
  * покупателю не то, что он выбрал, хуже, чем сказать, что позиции нет.
  */
-export async function resolveItems(items: CheckoutItem[]): Promise<ResolveResult> {
+export async function resolveItems(
+  items: CheckoutItem[],
+  /** Каталог витрины — тот же, что показан покупателю (см. `getCatalog`). */
+  catalog: Product[],
+): Promise<ResolveResult> {
   const resolved = await Promise.all(
     items.map(async (item) => {
       const found = await productRef(item.slug)
       if (!found.ok) return { slug: item.slug, line: null, code: found.code }
 
       const ref = found.ref
-      const local = PRODUCTS.find((p) => p.slug === item.slug)
+      const local = catalog.find((p) => p.slug === item.slug)
       const bySku = ref.variants.find((v) => v.sku && v.sku === item.sku)
       if (bySku) return { slug: item.slug, line: { variantId: bySku.id, qty: item.qty }, code: null }
 
@@ -321,14 +343,14 @@ export async function readJson(request: Request): Promise<Record<string, unknown
 
 const MAX_ITEMS = 50
 
-export function parseItems(raw: unknown): CheckoutItem[] | null {
+export function parseItems(raw: unknown, catalog: Product[]): CheckoutItem[] | null {
   if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_ITEMS) return null
   const items: CheckoutItem[] = []
   for (const r of raw) {
     const slug = typeof (r as CheckoutItem)?.slug === 'string' ? (r as CheckoutItem).slug : ''
     const sku = typeof (r as CheckoutItem)?.sku === 'string' ? (r as CheckoutItem).sku : ''
     const qty = Math.trunc(Number((r as CheckoutItem)?.qty))
-    const known = PRODUCTS.find((p) => p.slug === slug)
+    const known = catalog.find((p) => p.slug === slug)
     if (!known || !Number.isFinite(qty) || qty < 1 || qty > 99) return null
     items.push({ slug, sku, qty })
   }

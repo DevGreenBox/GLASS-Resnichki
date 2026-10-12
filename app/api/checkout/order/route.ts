@@ -29,8 +29,9 @@ import {
   resolveItems,
   str,
 } from '@/lib/admik'
+import { getCatalog } from '@/lib/admik-catalog'
 import { validEmail, validName, validPhone, type OrderCreated } from '@/lib/checkout'
-import { LOCALES } from '@/lib/i18n'
+import { DEFAULT_LOCALE, LOCALES } from '@/lib/i18n'
 
 type AdmikOrder = {
   number?: unknown
@@ -64,7 +65,13 @@ export async function POST(request: Request): Promise<Response> {
   const body = await readJson(request)
   if (!body) return errJson('bad-request', 400)
 
-  const items = parseItems(body.items)
+  /* Позиции сверяем с тем же каталогом, который показан покупателю: он
+     приходит из админки и лежит в кэше, поэтому проверка не стоит запроса.
+     Каталог не прочитан — оформлять нечего, и это не ошибка покупателя. */
+  const { products, ok } = await getCatalog(DEFAULT_LOCALE)
+  if (!ok) return errJson('upstream', 502)
+
+  const items = parseItems(body.items, products)
   if (!items) return errJson('bad-request', 400)
 
   // Контакты проверяем теми же правилами, что и браузер: проверка в браузере —
@@ -91,7 +98,7 @@ export async function POST(request: Request): Promise<Response> {
   const lang = LOCALES.find((l) => l === body.lang) ?? LOCALES[0]
   const idempotencyKey = request.headers.get('idempotency-key')?.trim().slice(0, 200)
 
-  const refs = await resolveItems(items)
+  const refs = await resolveItems(items, products)
   if (!refs.ok) return errJson(refs.code, refs.code === 'unavailable' ? 422 : 502, refs.slugs)
 
   const method = paymentMethod()

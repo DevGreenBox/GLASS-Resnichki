@@ -106,6 +106,11 @@ pnpm build && pnpm start
 `lib/i18n.ts` → `RATES` (курсы валют), `components/site/CartView.tsx` →
 `shippingCost` (стоимость доставки), `lib/content.ts` → `BLANKS` (контакты).
 
+> Устарело про товары: с 12.10.2026 каталог приходит из админки Admik
+> (`lib/admik-catalog.ts`, Storefront API). В `lib/catalog.ts` остались только
+> типы, рубрики и соответствие slug → локальная съёмка; данных товаров там нет.
+> Переменные окружения витрины — в шапке `lib/admik.ts`.
+
 ---
 
 ## Правки после разбора (25 августа 2026)

@@ -4,7 +4,9 @@ import { Noto_Kufi_Arabic } from 'next/font/google'
 import { notFound } from 'next/navigation'
 import { CONTENT } from '@/lib/content'
 import { DIR, LOCALES, isLocale } from '@/lib/i18n'
+import { getCatalog } from '@/lib/admik-catalog'
 import { Reveal } from '@/components/Reveal'
+import { CatalogProvider } from '@/components/CatalogProvider'
 import { StoreProvider } from '@/components/StoreProvider'
 import { RegionGate } from '@/components/site/RegionGate'
 import '../globals.css'
@@ -105,6 +107,12 @@ export default async function RootLayout({
   const { lang } = await params
   if (!isLocale(lang)) notFound()
 
+  /* Каталог берётся здесь, а не на каждой странице: шапка ищет по нему,
+     корзина и избранное сверяют с ним свои строки, и живут они в макете. На
+     одной отрисовке это один сбор каталога (`cache`), а между отрисовками —
+     кэш запросов, поэтому страница не ходит в админку на каждый переход. */
+  const catalog = await getCatalog(lang)
+
   return (
     <html
       lang={lang}
@@ -137,10 +145,12 @@ export default async function RootLayout({
           FINISH: unreviewed and undocumented is unfinished; this build ends with
           the finish review, the verdict, and DESIGN.md
         */}
-        <StoreProvider locale={lang}>
-          {children}
-          <RegionGate lang={lang} />
-        </StoreProvider>
+        <CatalogProvider products={catalog.products} ok={catalog.ok}>
+          <StoreProvider locale={lang}>
+            {children}
+            <RegionGate lang={lang} />
+          </StoreProvider>
+        </CatalogProvider>
         <Reveal />
       </body>
     </html>

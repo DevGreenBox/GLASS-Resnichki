@@ -2,9 +2,10 @@ import Link from 'next/link'
 import Image from 'next/image'
 import { BLANKS, CONTENT } from '@/lib/content'
 import type { Locale } from '@/lib/i18n'
-import { PRODUCTS, bySlug } from '@/lib/catalog'
+import { bySlug, type Product } from '@/lib/catalog'
 import { LOOKS, lookQuery } from '@/lib/looks'
 import { AddToCart } from '@/components/site/AddToCart'
+import { PhotoBlank } from '@/components/site/PhotoBlank'
 import { LashFinder } from '@/components/site/LashFinder'
 import { Clip } from '@/components/site/Clip'
 import { KitButton } from '@/components/site/KitButton'
@@ -49,9 +50,13 @@ function Slot({ label, className = '' }: { label: string; className?: string }) 
    Сразу после эмоционального входа — то, что продаётся: одна позиция крупно,
    название, описание, цена, действие. Здесь покупатель впервые понимает,
    что за товар перед ним. */
-export function FeatureBlock({ lang }: { lang: Locale }) {
+export function FeatureBlock({ lang, products }: { lang: Locale; products: Product[] }) {
   const t = CONTENT[lang]
-  const product = bySlug('modern-bride') ?? PRODUCTS[0]
+  /* Витрина выбрала показывать здесь MODERN BRIDE; нет её в каталоге админки —
+     берём первый по порядку. Пуст весь каталог (админка не ответила) — блока
+     нет: рамка с пустым названием и ценой читалась бы как поломка. */
+  const product = bySlug(products, 'modern-bride') ?? products[0]
+  if (!product) return null
   const href = `/${lang}/product/${product.slug}`
 
   return (
@@ -60,14 +65,22 @@ export function FeatureBlock({ lang }: { lang: Locale }) {
         {/* Квадрат, а не 4:3: съёмка бренда квадратная, и в широкой плитке
             коробка повисала в пустоте с двух сторон. */}
         <div className="lg:col-span-6">
-          <Link href={href} className="tile rise block aspect-square">
-            <Image
-              src={product.images[0]}
-              alt={product.name[lang]}
-              width={1200}
-              height={1200}
-              sizes="(max-width: 1024px) 100vw, 50vw"
-            />
+          <Link href={href} className="rise block aspect-square">
+            {/* Фотографии может не быть ни в админке, ни в съёмке бренда —
+                тогда честная заглушка вместо битого кадра. */}
+            {product.images[0] ? (
+              <span className="tile block h-full w-full">
+                <Image
+                  src={product.images[0]}
+                  alt={product.name[lang]}
+                  width={1200}
+                  height={1200}
+                  sizes="(max-width: 1024px) 100vw, 50vw"
+                />
+              </span>
+            ) : (
+              <PhotoBlank note={t.product.photoBlank} />
+            )}
           </Link>
         </div>
 
@@ -82,7 +95,9 @@ export function FeatureBlock({ lang }: { lang: Locale }) {
               {product.name[lang]}
             </Link>
           </h2>
-          <p className="t-lead t-muted mt-5">{product.description[lang]}</p>
+          {product.description[lang] ? (
+            <p className="t-lead t-muted mt-5">{product.description[lang]}</p>
+          ) : null}
           <div className="mt-8">
             <AddToCart product={product} lang={lang} href={href} />
           </div>
@@ -302,7 +317,14 @@ export function BeforeAfterBlock({ lang }: { lang: Locale }) {
 
    Раскладка горизонтальная: на телефоне лента прокручивается вбок, и это
    единственное место страницы, где движение задаёт покупатель, а не сайт. */
-const COLLECTION_SLUGS = [
+/**
+ * Какие линейки стоят в ряду и в каком порядке — выбор витрины, а не данные
+ * о товаре: у этих шести есть кадр закрытой коробки. Сами товары приходят из
+ * админки, и позиция, которой там больше нет, из ряда просто исчезает.
+ * Полный список коллекционных линеек для шапки — `COLLECTION_SLUGS`
+ * в lib/catalog.ts.
+ */
+const FEATURED_COLLECTIONS = [
   'modern-bride',
   'luxurious-bride',
   'celebrity-look',
@@ -311,7 +333,7 @@ const COLLECTION_SLUGS = [
   'morning-of-the-bride',
 ]
 
-export function CollectionsBlock({ lang }: { lang: Locale }) {
+export function CollectionsBlock({ lang, products }: { lang: Locale; products: Product[] }) {
   const t = CONTENT[lang]
 
   return (
@@ -324,20 +346,26 @@ export function CollectionsBlock({ lang }: { lang: Locale }) {
       {/* Плитка квадратная: съёмка коробок квадратная, и в 16/11 у коробки
           срезался верх с логотипом. */}
       <ol className="rail mt-10">
-        {COLLECTION_SLUGS.map((slug, i) => {
-          const p = bySlug(slug)
+        {FEATURED_COLLECTIONS.map((slug, i) => {
+          const p = bySlug(products, slug)
           if (!p) return null
           return (
             <li key={slug} className="rail-item">
               <Link href={`/${lang}/product/${slug}`} className="group block">
-                <span className="tile rise block aspect-square">
-                  <Image
-                    src={p.images[0]}
-                    alt={p.name[lang]}
-                    width={1200}
-                    height={1200}
-                    sizes="(max-width: 1024px) 78vw, 24vw"
-                  />
+                <span className="rise block aspect-square">
+                  {p.images[0] ? (
+                    <span className="tile block h-full w-full">
+                      <Image
+                        src={p.images[0]}
+                        alt={p.name[lang]}
+                        width={1200}
+                        height={1200}
+                        sizes="(max-width: 1024px) 78vw, 24vw"
+                      />
+                    </span>
+                  ) : (
+                    <PhotoBlank note={t.product.photoBlank} />
+                  )}
                 </span>
                 <span className="mt-4 flex items-baseline gap-3">
                   <span className="t-label t-muted">{String(i + 1).padStart(2, '0')}</span>
@@ -378,7 +406,7 @@ export function CollectionsBlock({ lang }: { lang: Locale }) {
    одно и то же лицо дважды на странице читается как нехватка материала.
    Фон у него тёмный и сходится с плоскостью блока — кадр не выглядит
    вырезанным прямоугольником на чёрном. */
-export function CategoriesBlock({ lang }: { lang: Locale }) {
+export function CategoriesBlock({ lang, products }: { lang: Locale; products: Product[] }) {
   const t = CONTENT[lang]
   const cats = [
     { key: 'lashes', label: t.nav.lashes },
@@ -397,7 +425,7 @@ export function CategoriesBlock({ lang }: { lang: Locale }) {
         <h2 className="t-label t-muted">{t.home.categoriesTitle}</h2>
         <ul className="mt-6">
           {cats.map((c) => {
-            const count = PRODUCTS.filter((p) => p.category === c.key).length
+            const count = products.filter((p) => p.category === c.key).length
             return (
               <li key={c.key}>
                 <Link

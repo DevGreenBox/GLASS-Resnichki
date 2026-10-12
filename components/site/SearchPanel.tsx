@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { CONTENT } from '@/lib/content'
 import { IconSearch } from '@/components/site/Icon'
 import type { Locale } from '@/lib/i18n'
+import { useCatalog } from '@/components/CatalogProvider'
 import { searchProducts } from '@/lib/search'
 import { SuggestRow } from '@/components/site/SuggestRow'
 
@@ -30,6 +31,7 @@ const LIST_ID = 'search-suggest'
 
 export function SearchPanel({ lang, label = false }: { lang: Locale; label?: boolean }) {
   const t = CONTENT[lang]
+  const { products } = useCatalog()
   const router = useRouter()
   const dlg = useRef<HTMLDialogElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -47,7 +49,10 @@ export function SearchPanel({ lang, label = false }: { lang: Locale; label?: boo
     return () => clearTimeout(id)
   }, [term, query])
 
-  const results = useMemo(() => searchProducts(query, lang, LIMIT), [query, lang])
+  const results = useMemo(
+    () => searchProducts(products, query, lang, LIMIT),
+    [products, query, lang],
+  )
 
   const typed = term.trim() !== ''
   const pending = term !== query

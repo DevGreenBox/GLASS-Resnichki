@@ -5,12 +5,14 @@ import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { CONTENT } from '@/lib/content'
 import { RATES, plural, type Locale, formatLength } from '@/lib/i18n'
-import { PRODUCTS, type Category, type Variant } from '@/lib/catalog'
+import { CATEGORIES, type Variant } from '@/lib/catalog'
+import { useCatalog } from '@/components/CatalogProvider'
 import { useStore } from '@/components/StoreProvider'
 import { ProductCard } from '@/components/site/ProductCard'
 import { SuggestRow } from '@/components/site/SuggestRow'
 import { Select } from '@/components/site/Select'
 import { BackToList } from '@/components/site/BackToList'
+import { CatalogOffline } from '@/components/site/CatalogOffline'
 import { searchProducts, matchProduct } from '@/lib/search'
 
 /**
@@ -37,22 +39,12 @@ import { searchProducts, matchProduct } from '@/lib/search'
  * каждый фильтр, и анимация превратилась бы в мигание.
  */
 
-const CATEGORIES = ['lashes', 'care', 'tools'] as const satisfies readonly Category[]
 const SORTS = ['popular', 'price-asc', 'price-desc', 'new'] as const
 type Sort = (typeof SORTS)[number]
 
-/* Опции считаются из товаров: появится новый SKU — появится и вариант фильтра. */
+/** Значения по порядку, без повторов: «11 мм» раньше «14 мм», а не по алфавиту. */
 const uniq = (xs: string[]) =>
   [...new Set(xs)].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
-// «—» в данных значит «длина не указана» — в списке выбора это мусор.
-const LENGTHS = uniq(PRODUCTS.flatMap((p) => p.variants.map((v) => v.length))).filter(
-  (l) => l !== '—',
-)
-const CURLS = uniq(PRODUCTS.flatMap((p) => p.variants.map((v) => v.curl))).filter(
-  (c) => c !== '—',
-)
-const PRICE_MIN = Math.min(...PRODUCTS.map((p) => p.price))
-const PRICE_MAX = Math.max(...PRODUCTS.map((p) => p.price))
 
 /** Крестик снятия фильтра. Рисуется, а не набирается: символ × сидит на
  *  высоте строчных и уезжает вниз относительно прописного текста рядом. */
@@ -70,8 +62,31 @@ export function CatalogView({ lang }: { lang: Locale }) {
   const pathname = usePathname()
   const sp = useSearchParams()
   const qs = sp.toString()
+  const { products, ok } = useCatalog()
   const { currency } = useStore()
   const sheet = useRef<HTMLDialogElement>(null)
+
+  /* Значения фильтров и границы цены считаются из того, что сейчас в каталоге
+     админки: появился артикул с новой длиной — появился и вариант фильтра,
+     исчез последний товар с изгибом D — исчез и выбор. Фильтр, предлагающий
+     значение, под которое ничего нет, хуже отсутствующего: он обещает выдачу
+     и приводит к нулю. «—» значит «в админке не указано» — в выбор не идёт.
+
+     Пересчёт только при смене каталога: внутри страницы он один. */
+  const lengthOptions = useMemo(
+    () => uniq(products.flatMap((p) => p.variants.map((v) => v.length))).filter((l) => l !== '—'),
+    [products],
+  )
+  const curlOptions = useMemo(
+    () => uniq(products.flatMap((p) => p.variants.map((v) => v.curl))).filter((c) => c !== '—'),
+    [products],
+  )
+  const bounds = useMemo(() => {
+    const prices = products.map((p) => p.price).filter((v) => v > 0)
+    return prices.length
+      ? { min: Math.min(...prices), max: Math.max(...prices) }
+      : { min: 0, max: 0 }
+  }, [products])
 
   /* ─── Чтение состояния из URL ─────────────────────────────────────────── */
   const category = sp.get('category') ?? 'all'
@@ -143,7 +158,10 @@ export function CatalogView({ lang }: { lang: Locale }) {
 
   /* Не больше шести строк — дальше это уже сетка ниже, а не подсказка. */
   const [focused, setFocused] = useState(false)
-  const suggest = useMemo(() => (focused ? searchProducts(term, lang, 6) : []), [focused, term, lang])
+  const suggest = useMemo(
+    () => (focused ? searchProducts(products, term, lang, 6) : []),
+    [focused, term, lang, products],
+  )
 
   /* ─── Отбор и сортировка ──────────────────────────────────────────────
      Длина, изгиб и наличие проверяются на одном варианте, а не по товару
@@ -156,7 +174,7 @@ export function CatalogView({ lang }: { lang: Locale }) {
       (curls.length === 0 || curls.includes(v.curl)) &&
       (!onlyStock || v.inStock)
 
-    const list = PRODUCTS.filter(
+    const list = products.filter(
       (p) =>
         (category === 'all' || p.category === category) &&
         (pmin === 0 || p.price >= pmin) &&
@@ -181,7 +199,7 @@ export function CatalogView({ lang }: { lang: Locale }) {
     // Списки length/curl — новые массивы на каждый рендер, поэтому в
     // зависимостях стоит строка запроса: она меняется ровно тогда же.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lang, qs])
+  }, [lang, qs, products])
 
   /* ─── Цена в выбранной валюте ─────────────────────────────────────────
      В URL диапазон всегда в рублях — базовой валюте прайса, иначе ссылка
@@ -242,10 +260,11 @@ export function CatalogView({ lang }: { lang: Locale }) {
       {/* Длина и изгиб — числа, и выбирать их удобнее строкой значений, чем
           столбиком чекбоксов: в панели шириной 30rem они встают в три ряда
           вместо девяти строк. */}
+      {lengthOptions.length ? (
       <fieldset>
         <legend className="t-label">{t.catalog.length}</legend>
         <div className="mt-3 flex flex-wrap gap-2">
-          {LENGTHS.map((l) => (
+          {lengthOptions.map((l) => (
             <button
               key={l}
               type="button"
@@ -258,11 +277,13 @@ export function CatalogView({ lang }: { lang: Locale }) {
           ))}
         </div>
       </fieldset>
+      ) : null}
 
+      {curlOptions.length ? (
       <fieldset>
         <legend className="t-label">{t.catalog.curl}</legend>
         <div className="mt-3 flex flex-wrap gap-2">
-          {CURLS.map((c) => (
+          {curlOptions.map((c) => (
             <button
               key={c}
               type="button"
@@ -275,12 +296,13 @@ export function CatalogView({ lang }: { lang: Locale }) {
           ))}
         </div>
       </fieldset>
+      ) : null}
 
-      {/* Пока прайса нет, у всех товаров цена 0, и диапазон ничего не
-          отбирает. Показывать поле, которое заведомо ничего не делает, хуже,
-          чем не показывать: оно обещает работу. Появятся цены — граница
-          разойдётся, и фильтр вернётся сам. */}
-      {PRICE_MAX > PRICE_MIN ? (
+      {/* Границы совпали (один товар в каталоге или цен нет вовсе) — диапазон
+          ничего не отбирает. Показывать поле, которое заведомо ничего не
+          делает, хуже, чем не показывать: оно обещает работу. Разойдутся
+          границы — фильтр вернётся сам. */}
+      {bounds.max > bounds.min ? (
       <fieldset>
         <legend className="t-label">{`${t.catalog.price}, ${currency}`}</legend>
         {/* Значение уходит в URL по потере фокуса, а не на каждую цифру:
@@ -288,8 +310,8 @@ export function CatalogView({ lang }: { lang: Locale }) {
         <div className="mt-3 flex items-end gap-4">
           {(
             [
-              ['pmin', t.catalog.from, pmin, PRICE_MIN],
-              ['pmax', t.catalog.to, pmax, PRICE_MAX],
+              ['pmin', t.catalog.from, pmin, bounds.min],
+              ['pmax', t.catalog.to, pmax, bounds.max],
             ] as const
           ).map(([key, label, value, bound]) => (
             <label key={key} className="flex-1">
@@ -461,6 +483,10 @@ export function CatalogView({ lang }: { lang: Locale }) {
               </div>
             ))}
           </div>
+        ) : !ok ? (
+          /* Каталог не прочитан — это не «ничего не нашлось»: сбрасывать
+             фильтры бесполезно, и кнопки сброса здесь нет. */
+          <CatalogOffline lang={lang} />
         ) : (
           <div className="border-t border-[var(--color-rule)] py-20 text-center">
             <p className="t-h3">{t.catalog.empty}</p>

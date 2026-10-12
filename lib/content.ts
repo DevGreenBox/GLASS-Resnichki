@@ -194,6 +194,9 @@ type Dict = {
     removeFilter: string
     /** Ряд входов в категории под заголовком раздела. */
     sections: string
+    /** Админка не ответила: каталога нет, и это надо сказать словами. */
+    offline: string
+    offlineHint: string
   }
   product: {
     add: string
@@ -645,6 +648,8 @@ const ru: Dict = {
     active: 'Выбрано',
     removeFilter: 'Убрать фильтр',
     sections: 'Разделы каталога',
+    offline: 'Каталог сейчас недоступен',
+    offlineHint: 'Товары не загрузились. Обновите страницу через минуту — или напишите нам, если это повторится.',
   },
   product: {
     add: 'В корзину',
@@ -1086,6 +1091,8 @@ const en: Dict = {
     active: 'Selected',
     removeFilter: 'Remove filter',
     sections: 'Catalog sections',
+    offline: 'The catalogue is unavailable right now',
+    offlineHint: 'The products did not load. Please refresh in a minute — or write to us if it happens again.',
   },
   product: {
     add: 'Add to cart',
@@ -1527,6 +1534,8 @@ const ar: Dict = {
     active: 'المحدد',
     removeFilter: 'إزالة الفلتر',
     sections: 'أقسام الكتالوج',
+    offline: 'الكتالوج غير متاح حالياً',
+    offlineHint: 'لم تُحمَّل المنتجات. حدِّث الصفحة بعد دقيقة — أو راسلنا إذا تكرر ذلك.',
   },
   product: {
     add: 'أضف إلى السلة',

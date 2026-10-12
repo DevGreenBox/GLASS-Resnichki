@@ -2,7 +2,7 @@ import { Suspense } from 'react'
 import Link from 'next/link'
 import { BRAND, CONTENT } from '@/lib/content'
 import { plural, type Locale } from '@/lib/i18n'
-import { PRODUCTS, type Category } from '@/lib/catalog'
+import type { Category, Product } from '@/lib/catalog'
 import { SectionLinks } from '@/components/site/SectionLinks'
 import { SectionNav } from '@/components/site/SectionNav'
 
@@ -16,7 +16,8 @@ import { SectionNav } from '@/components/site/SectionNav'
  *
  * Счётчик — не украшение: до него единственным способом узнать размер
  * каталога было долистать сетку до конца. Число берётся из тех же данных,
- * что и сетка, и склоняется правилами языка, а не подстановкой окончания.
+ * что и сетка (каталог админки, пропсом от страницы), и склоняется правилами
+ * языка, а не подстановкой окончания.
  *
  * Ряд разделов — это фильтр по категории, вынесенный из панели наверх.
  * Категория — единственный фильтр, которым пользуются почти все, и прятать
@@ -25,19 +26,19 @@ import { SectionNav } from '@/components/site/SectionNav'
 const SECTIONS = ['all', 'lashes', 'care', 'tools'] as const
 export type Section = (typeof SECTIONS)[number]
 
-export function sectionCount(section: Section): number {
+export function sectionCount(products: Product[], section: Section): number {
   return section === 'all'
-    ? PRODUCTS.length
-    : PRODUCTS.filter((p) => p.category === (section as Category)).length
+    ? products.length
+    : products.filter((p) => p.category === (section as Category)).length
 }
 
-export function CatalogHero({ lang }: { lang: Locale }) {
+export function CatalogHero({ lang, products }: { lang: Locale; products: Product[] }) {
   const t = CONTENT[lang]
 
   const sections = SECTIONS.map((key) => ({
     key,
     label: key === 'all' ? t.home.all : t.nav[key],
-    count: sectionCount(key),
+    count: sectionCount(products, key),
   }))
 
   return (
@@ -65,7 +66,7 @@ export function CatalogHero({ lang }: { lang: Locale }) {
           <p className="t-lead lg:col-span-4 lg:col-start-9">
             <span className="t-muted">{t.catalog.lead}</span>
             <span className="mt-1 block tabular-nums">
-              {plural(PRODUCTS.length, lang, t.catalog.items)}
+              {plural(products.length, lang, t.catalog.items)}
             </span>
           </p>
         </div>

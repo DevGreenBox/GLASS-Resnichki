@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { CONTENT } from '@/lib/content'
 import { plural, type Locale } from '@/lib/i18n'
-import { PRODUCTS } from '@/lib/catalog'
+import { useCatalog } from '@/components/CatalogProvider'
 import { useStore } from '@/components/StoreProvider'
 import { ProductCard } from '@/components/site/ProductCard'
 
@@ -27,8 +27,9 @@ import { ProductCard } from '@/components/site/ProductCard'
  */
 export function FavoritesView({ lang }: { lang: Locale }) {
   const t = CONTENT[lang]
+  const { products, ok } = useCatalog()
   const { favorites, ready } = useStore()
-  const items = PRODUCTS.filter((p) => favorites.includes(p.id))
+  const items = products.filter((p) => favorites.includes(p.id))
 
   return (
     <section className="sec">
@@ -62,8 +63,14 @@ export function FavoritesView({ lang }: { lang: Locale }) {
           </>
         ) : (
           <div className="mt-10 border-t border-[var(--color-rule)] py-20 text-center">
-            <p className="t-h3">{t.favorites.empty}</p>
-            <p className="t-label t-muted mx-auto mt-4 max-w-xs">{t.favorites.emptyHint}</p>
+            {/* Отметки есть, а каталога нет — развернуть их в товары нечем, и
+                «ничего не отложено» было бы неправдой. Сами отметки целы. */}
+            <p className="t-h3">
+              {!ok && favorites.length > 0 ? t.catalog.offline : t.favorites.empty}
+            </p>
+            <p className="t-label t-muted mx-auto mt-4 max-w-xs">
+              {!ok && favorites.length > 0 ? t.catalog.offlineHint : t.favorites.emptyHint}
+            </p>
             <Link href={`/${lang}/catalog`} className="btn btn-wide mt-8">
               {t.cart.toShop}
             </Link>

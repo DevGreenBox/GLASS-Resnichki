@@ -2,6 +2,7 @@ import Image from 'next/image'
 import { AnchorLink } from '@/components/site/AnchorLink'
 import { CONTENT } from '@/lib/content'
 import { plural, type Locale } from '@/lib/i18n'
+import type { Product } from '@/lib/catalog'
 import { LOOKS, lookCount, lookQuery } from '@/lib/looks'
 
 /**
@@ -21,7 +22,7 @@ import { LOOKS, lookCount, lookQuery } from '@/lib/looks'
  * защищает от вранья при смене ассортимента: исчезнут товары нужной длины —
  * под коллекцией честно встанет ноль, а не пустая сетка после нажатия.
  */
-export function CollectionsRow({ lang }: { lang: Locale }) {
+export function CollectionsRow({ lang, products }: { lang: Locale; products: Product[] }) {
   const t = CONTENT[lang]
 
   return (
@@ -33,7 +34,7 @@ export function CollectionsRow({ lang }: { lang: Locale }) {
           {t.blocks.looks.map((look, i) => {
             const source = LOOKS[i]
             if (!source) return null
-            const count = lookCount(source)
+            const count = lookCount(products, source)
 
             return (
               <li key={look.name} className="col-span-6 lg:col-span-3">
