@@ -171,10 +171,12 @@ export async function savePosts(input: unknown): Promise<BlogPost[]> {
 
 const ADMIK_URL = process.env.ADMIK_BLOG_URL
 /*
-  Admik пускает витрину по разрешённому Origin, а серверный `fetch` его не
-  ставит — приходится подставлять руками. Домен тот же, что в SEO-слое:
-  список разрешённых в админке собран из домена магазина.
+  Admik пускает витрину только по ключу: вход по Origin закрыт 22.10.2026 —
+  этот заголовок подделывается одним curl. Ключ тот же, что у оформления
+  заказа (`ADMIK_API_KEY`). Origin оставлен: по нему админка ставит
+  CORS-заголовки ответа.
 */
+const ADMIK_KEY = process.env.ADMIK_API_KEY?.trim() || null
 const ADMIK_ORIGIN =
   process.env.ADMIK_ORIGIN || process.env.NEXT_PUBLIC_SITE_URL || 'https://glassowm.com'
 /*
@@ -237,7 +239,11 @@ export async function getBlogPosts(): Promise<BlogPost[]> {
     const abort = new AbortController()
     const timer = setTimeout(() => abort.abort(), 2500)
     const res = await fetch(ADMIK_URL, {
-      headers: { Origin: ADMIK_ORIGIN, Accept: 'application/json' },
+      headers: {
+        Origin: ADMIK_ORIGIN,
+        Accept: 'application/json',
+        ...(ADMIK_KEY ? { 'X-Storefront-Key': ADMIK_KEY } : {}),
+      },
       cache: 'no-store',
       signal: abort.signal,
     })

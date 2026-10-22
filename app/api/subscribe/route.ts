@@ -26,9 +26,11 @@ export async function POST(request: Request) {
   const endpoint = process.env.SUBSCRIBE_URL
   if (!endpoint) return Response.json({ error: 'not-configured' }, { status: 501 })
 
+  // Админка пускает только по ключу; вход Caddy на :3010 передаёт его как есть.
+  const key = process.env.ADMIK_API_KEY?.trim()
   const res = await fetch(endpoint, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...(key ? { 'X-Storefront-Key': key } : {}) },
     body: JSON.stringify({ email }),
   })
   return Response.json({ ok: res.ok }, { status: res.ok ? 200 : 502 })
