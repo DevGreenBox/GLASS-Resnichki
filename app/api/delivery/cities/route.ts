@@ -1,5 +1,6 @@
 /**
- * Автокомплит города СДЭК: `GET /api/delivery/cities?q=` → `/delivery/cdek/cities`.
+ * Автокомплит города СДЭК: `GET /api/delivery/cities?q=&country=` →
+ * `/delivery/cdek/cities`.
  *
  * Нужен не столько для удобства, сколько для точности: вместе с названием
  * приходит код города, по которому считаются и стоимость доставки, и список
@@ -14,12 +15,21 @@ export const dynamic = 'force-dynamic'
 type AdmikCity = { code?: unknown; name?: unknown; region?: unknown }
 
 export async function GET(request: Request): Promise<Response> {
-  const q = (new URL(request.url).searchParams.get('q') ?? '').trim().slice(0, 100)
+  const params = new URL(request.url).searchParams
+  const q = (params.get('q') ?? '').trim().slice(0, 100)
   // Админка сама отвечает пустым списком на запрос короче двух символов —
   // не ходим к ней вовсе, чтобы каждая буква в поле не тратила запрос.
   if (q.length < 2) return okJson([] satisfies CdekCity[])
 
-  const res = await admik<AdmikCity[]>(`/delivery/cdek/cities?q=${encodeURIComponent(q)}&limit=12`)
+  // Страна покупателя сужает поиск: СДЭК знает города по всему миру, и без
+  // страны «Минск» белоруса оказывается посёлком в России. Коды стран витрины —
+  // ISO2, те же, что у СДЭК. Мусор не передаём: админка возьмёт Россию.
+  const country = (params.get('country') ?? '').trim().toUpperCase()
+  const countryParam = /^[A-Z]{2}$/.test(country) ? `&country_code=${country}` : ''
+
+  const res = await admik<AdmikCity[]>(
+    `/delivery/cdek/cities?q=${encodeURIComponent(q)}&limit=12${countryParam}`,
+  )
   if (!res.ok) return failJson(res)
 
   const cities: CdekCity[] = (Array.isArray(res.data) ? res.data : [])

@@ -105,13 +105,24 @@ export function CheckoutView({ lang }: { lang: Locale }) {
     `suggestions`/`points` ниже: состояние не гасится, а просто не относится к
     делу, пока не пришёл свежий ответ.
   */
-  const [cityHints, setCityHints] = useState<{ q: string; items: CdekCity[] }>({ q: '', items: [] })
+  const [cityHints, setCityHints] = useState<{ q: string; country: string; items: CdekCity[] }>({
+    q: '',
+    country: '',
+    items: [],
+  })
   const [pvzData, setPvzData] = useState<{ city: number; points: CdekPvz[]; failed: boolean } | null>(
     null,
   )
 
   const cityQuery = cityInput.trim()
-  const suggestions = city.code === null && cityHints.q === cityQuery ? cityHints.items : []
+  // Подсказки ищутся в стране покупателя: «Минск» у белоруса — столица, а не
+  // посёлок под Красноярском. Вне зоны СДЭК страну не передаём — там поиск
+  // прежний, по России.
+  const hintCountry = cdek ? country : ''
+  const suggestions =
+    city.code === null && cityHints.q === cityQuery && cityHints.country === hintCountry
+      ? cityHints.items
+      : []
   const pvzFresh = city.code !== null && pvzData?.city === city.code ? pvzData : null
   const points = delivery === 'pvz' ? (pvzFresh?.points ?? []) : []
   const pvzLoading = delivery === 'pvz' && city.code !== null && pvzFresh === null
@@ -210,10 +221,12 @@ export function CheckoutView({ lang }: { lang: Locale }) {
     // Город уже выбран из списка или введено слишком мало — спрашивать нечего.
     if (city.code !== null || cityQuery.length < 2) return
     const ctrl = new AbortController()
+    const params = new URLSearchParams({ q: cityQuery })
+    if (hintCountry) params.set('country', hintCountry)
     const id = setTimeout(() => {
-      fetch(`/api/delivery/cities?q=${encodeURIComponent(cityQuery)}`, { signal: ctrl.signal })
+      fetch(`/api/delivery/cities?${params}`, { signal: ctrl.signal })
         .then(async (res) => (res.ok ? ((await res.json()) as { data: CdekCity[] }).data : []))
-        .then((items) => setCityHints({ q: cityQuery, items }))
+        .then((items) => setCityHints({ q: cityQuery, country: hintCountry, items }))
         .catch(() => {
           /* подсказки — удобство, а не условие заказа: город можно ввести руками */
         })
@@ -222,7 +235,7 @@ export function CheckoutView({ lang }: { lang: Locale }) {
       clearTimeout(id)
       ctrl.abort()
     }
-  }, [cityQuery, city.code])
+  }, [cityQuery, city.code, hintCountry])
 
   /* ─── Пункты выдачи ──────────────────────────────────────────────────── */
 
