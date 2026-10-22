@@ -2,7 +2,8 @@ import Link from 'next/link'
 import Image from 'next/image'
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
-import { BRAND, CONTENT, MAKER, SELLER } from '@/lib/content'
+import { BRAND, CONTENT, MAKER, fillSeller, type Seller } from '@/lib/content'
+import { getSeller } from '@/lib/admik-seller'
 import { LOCALES, isLocale, type Locale } from '@/lib/i18n'
 import { Header } from '@/components/site/Header'
 import { Footer } from '@/components/site/Footer'
@@ -92,6 +93,9 @@ export default async function InfoPage({
   if (!isLocale(lang) || !isInfoSlug(slug)) notFound()
   const t = CONTENT[lang]
   const page = t.info[slug]
+  /* Продавец из админки: он нужен контактам и политике, а подвал всё равно
+     запрашивает его на каждой странице — второе обращение берёт из кэша. */
+  const seller = await getSeller()
   /* Доставка — единственная страница с таблицей во всю ширину сетки, и
      заголовок с первой строкой у неё тоже идут во всю ширину: над таблицей,
      а не сбоку от неё. */
@@ -216,7 +220,7 @@ export default async function InfoPage({
                         : 'mt-8 flex flex-col gap-5'
                     }
                   >
-                    {page.body.map((par) => (
+                    {page.body.map((par) => fillSeller(par, seller)).map((par) => (
                       <p
                         key={par}
                         className={`t-lead t-muted ${
@@ -231,7 +235,7 @@ export default async function InfoPage({
                   </div>
                 ) : null}
 
-                {slug === 'contacts' ? <ContactList lang={lang} /> : null}
+                {slug === 'contacts' ? <ContactList lang={lang} seller={seller} /> : null}
 
                 {/* Действие в конце — то, к которому страница ведёт, а не
                     одинаковое «в каталог» на всех пяти. С возврата уходят
@@ -379,18 +383,21 @@ function DeliveryTable({ lang }: { lang: Locale }) {
   )
 }
 
-/** Контакты — единственная страница со списком полей, а не с абзацами. */
-function ContactList({ lang }: { lang: Locale }) {
+/**
+ * Контакты — единственная страница со списком полей, а не с абзацами.
+ * Поле, которое в админке пустое, не показывается вовсе.
+ */
+function ContactList({ lang, seller }: { lang: Locale; seller: Seller }) {
   const t = CONTENT[lang]
   const rows = [
-    { label: t.info.contacts.phone, value: SELLER.phone },
-    { label: 'E-mail', value: SELLER.email },
-    { label: t.info.contacts.address, value: SELLER.address },
+    { label: t.info.contacts.phone, value: seller.phone },
+    { label: 'E-mail', value: seller.email },
+    { label: t.info.contacts.address, value: seller.address },
     /* Изготовитель — юридическое имя производителя товара; продавец ниже
        отдельной строкой, это разные лица и путать их нельзя. */
     { label: t.product.specMaker, value: MAKER },
-    { label: t.footer.offer, value: SELLER.legal },
-  ]
+    { label: t.footer.offer, value: seller.legal },
+  ].filter((r) => r.value)
   return (
     <dl className="mt-8">
       {rows.map((r) => (

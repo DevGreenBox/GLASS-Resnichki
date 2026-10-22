@@ -1,5 +1,6 @@
 import Link from 'next/link'
-import { BRAND, BRAND_SUB, CONTENT, SELLER, SOCIAL } from '@/lib/content'
+import { BRAND, BRAND_SUB, CONTENT, SOCIAL } from '@/lib/content'
+import { getSeller } from '@/lib/admik-seller'
 import type { Locale } from '@/lib/i18n'
 import { CHOSEN_UI } from '@/lib/chosen'
 import { COLLAB_UI } from '@/lib/collab'
@@ -40,8 +41,9 @@ import { IconArrowUp, IconInstagram } from '@/components/site/Icon'
  * «Конфиденциальность», ни «Доставка и оплата» — они налезали на соседнюю
  * колонку. По две в ряд колонки встают с 640, где на каждую приходится 260 px.
  */
-export function Footer({ lang }: { lang: Locale }) {
+export async function Footer({ lang }: { lang: Locale }) {
   const t = CONTENT[lang]
+  const seller = await getSeller()
 
   const cols = [
     {
@@ -124,14 +126,20 @@ export function Footer({ lang }: { lang: Locale }) {
           <div className="min-w-0 lg:col-span-3">
             <p className="t-h2">{BRAND}</p>
             <p className="t-label t-muted pt-1">{BRAND_SUB}</p>
-            {/* Телефон и почта продавца. Ссылка на страницу контактов не
-                дублируется: она стоит в колонке «Помощь». */}
-            <p className="t-label t-muted pt-6">
-              <a href={`tel:${SELLER.phone.replace(/[^+\d]/g, '')}`}>{SELLER.phone}</a>
-            </p>
-            <p className="t-label t-muted">
-              <a href={`mailto:${SELLER.email}`}>{SELLER.email}</a>
-            </p>
+            {/* Телефон и почта продавца — из админки. Ссылка на страницу
+                контактов не дублируется: она стоит в колонке «Помощь». */}
+            <div className="pt-6">
+              {seller.phone ? (
+                <p className="t-label t-muted">
+                  <a href={`tel:${seller.phone.replace(/[^+\d]/g, '')}`}>{seller.phone}</a>
+                </p>
+              ) : null}
+              {seller.email ? (
+                <p className="t-label t-muted">
+                  <a href={`mailto:${seller.email}`}>{seller.email}</a>
+                </p>
+              ) : null}
+            </div>
           </div>
 
           {cols.map((col) => (

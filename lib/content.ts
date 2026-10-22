@@ -35,20 +35,50 @@ export const PRICE_BLANK: Record<string, string> = {
   ar: '— السعر —',
 }
 
+/** Продавец, как его показывает витрина. `null` — поле в админке пустое. */
+export type Seller = {
+  phone: string | null
+  email: string | null
+  address: string | null
+  /** Одной строкой, как в оферте: «ИП …, ОГРНИП …, ИНН …». */
+  legal: string | null
+  /** Юридический адрес — им подписан оператор персональных данных. */
+  legalAddress: string | null
+}
+
 /**
- * Реквизиты продавца. Получены от клиента 05.10.2026 и до 12.10.2026 жили только
- * в собранных страницах на сервере: их подставлял `patch-contacts.sh` поверх
- * заглушек, потому что сессия, которая их вносила, считала, что исходников
- * витрины не существует. Исходники есть — это они; правка возвращена сюда,
- * иначе первая же пересборка снова выкатила бы на бой «— ТЕЛЕФОН —».
+ * Реквизиты продавца — запасные. Живой источник — админка («Реквизиты и
+ * контакты», `lib/admik-seller.ts`): владелица правит их там. Эти значения
+ * показываются, только когда админка не ответила, поэтому здесь последние
+ * известные, а не первые полученные.
+ *
+ * Получены от клиента 05.10.2026 и до 12.10.2026 жили только в собранных
+ * страницах на сервере: их подставлял `patch-contacts.sh` поверх заглушек.
+ * 22.10.2026 владелица сменила почту в админке, а сайт показывал старую —
+ * отсюда переезд источника в админку.
  * Юридические данные не переводятся: один набор на все локали.
  */
-export const SELLER = {
+export const SELLER: Seller = {
   phone: '+7 965 509-20-49',
-  email: 'Vitalieva-svetlana@yandex.ru',
+  email: 'info@glassowm.com',
   address: '350087, Краснодарский край, г. Краснодар, ул. 1-го Мая, д. 532/1, кв. 3',
   legal: 'ИП Лелари Светлана Витальевна, ОГРНИП 322237500131236, ИНН 667102570247',
-} as const
+  legalAddress:
+    '350087, Российская Федерация, Краснодарский край, г. Краснодар, ул. 1-го Мая, д. 532/1, кв. 3',
+}
+
+/**
+ * Подставляет продавца в текст с метками `{legal}`, `{legalAddress}`, `{email}`.
+ * Тексты собираются при загрузке модуля, а продавец приходит из админки при
+ * отрисовке страницы — поэтому в тексте метка, а не значение. Пустое поле
+ * печатается заглушкой: дыру должно быть видно.
+ */
+export function fillSeller(text: string, s: Seller): string {
+  return text
+    .replaceAll('{legal}', s.legal ?? BLANKS.inn)
+    .replaceAll('{legalAddress}', s.legalAddress ?? s.address ?? BLANKS.address)
+    .replaceAll('{email}', s.email ?? BLANKS.email)
+}
 
 export const BLANKS = {
   phone: '— ТЕЛЕФОН —',
@@ -608,7 +638,7 @@ const ru: Dict = {
       lead: 'Что сайт хранит и зачем.',
       body: [
         'Корзина, избранное, валюта и страна хранятся только в браузере покупателя и на сервер не уходят.',
-        `Оператор персональных данных — ${SELLER.legal}, ${SELLER.address}. Персональные данные (имя, телефон, адрес электронной почты, адрес доставки) обрабатываются для оформления и доставки заказа, ответа на обращение и информирования о статусе заказа — на основании согласия покупателя. Данные не передаются третьим лицам, кроме служб доставки в объёме, необходимом для вручения заказа. Согласие отзывается в любой момент письмом на ${SELLER.email}; после отзыва данные удаляются, если нет иных законных оснований для их хранения.`,
+        `Оператор персональных данных — {legal}, {legalAddress}. Персональные данные (имя, телефон, адрес электронной почты, адрес доставки) обрабатываются для оформления и доставки заказа, ответа на обращение и информирования о статусе заказа — на основании согласия покупателя. Данные не передаются третьим лицам, кроме служб доставки в объёме, необходимом для вручения заказа. Согласие отзывается в любой момент письмом на {email}; после отзыва данные удаляются, если нет иных законных оснований для их хранения.`,
       ],
     },
   },
@@ -1051,7 +1081,7 @@ const en: Dict = {
       lead: 'What the site stores and why.',
       body: [
         'Cart, saved items, currency and country stay in the browser and never reach a server.',
-        `The data controller is ${SELLER.legal}, ${SELLER.address}. Personal data (name, phone, email and delivery address) is processed to place and deliver an order, to answer enquiries and to inform about order status — on the basis of the buyer’s consent. The data is not passed to third parties, apart from delivery services to the extent needed to hand over the order. Consent may be withdrawn at any time by writing to ${SELLER.email}; after withdrawal the data is deleted unless there is another lawful ground to keep it.`,
+        `The data controller is {legal}, {legalAddress}. Personal data (name, phone, email and delivery address) is processed to place and deliver an order, to answer enquiries and to inform about order status — on the basis of the buyer’s consent. The data is not passed to third parties, apart from delivery services to the extent needed to hand over the order. Consent may be withdrawn at any time by writing to {email}; after withdrawal the data is deleted unless there is another lawful ground to keep it.`,
       ],
     },
   },
@@ -1494,7 +1524,7 @@ const ar: Dict = {
       lead: 'ما يحفظه الموقع ولماذا.',
       body: [
         'تبقى السلة والمفضلة والعملة والدولة داخل المتصفّح ولا تصل إلى أي خادم.',
-        `المسؤول عن البيانات الشخصية: ${SELLER.legal} — ${SELLER.address}. تُعالَج البيانات الشخصية (الاسم ورقم الهاتف والبريد الإلكتروني وعنوان التسليم) لتنفيذ الطلب وتسليمه، وللرد على الاستفسارات، ولإبلاغ المشتري بحالة الطلب، وذلك بناءً على موافقته. ولا تُنقل البيانات إلى أطراف ثالثة، باستثناء شركات التوصيل وبالقدر اللازم لتسليم الطلب. يمكن سحب الموافقة في أي وقت برسالة إلى ${SELLER.email}، وتُحذف البيانات بعد السحب ما لم يوجد أساس قانوني آخر لحفظها.`,
+        `المسؤول عن البيانات الشخصية: {legal} — {legalAddress}. تُعالَج البيانات الشخصية (الاسم ورقم الهاتف والبريد الإلكتروني وعنوان التسليم) لتنفيذ الطلب وتسليمه، وللرد على الاستفسارات، ولإبلاغ المشتري بحالة الطلب، وذلك بناءً على موافقته. ولا تُنقل البيانات إلى أطراف ثالثة، باستثناء شركات التوصيل وبالقدر اللازم لتسليم الطلب. يمكن سحب الموافقة في أي وقت برسالة إلى {email}، وتُحذف البيانات بعد السحب ما لم يوجد أساس قانوني آخر لحفظها.`,
       ],
     },
   },
