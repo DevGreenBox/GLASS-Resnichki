@@ -5,6 +5,7 @@ import { CONTENT } from '@/lib/content'
 import { isLocale } from '@/lib/i18n'
 import { Header } from '@/components/site/Header'
 import { Footer } from '@/components/site/Footer'
+import { DonePayment } from '@/components/site/DonePayment'
 
 /**
  * «Заказ принят».
@@ -54,6 +55,9 @@ export default async function CheckoutDonePage({
             <span className="t-h3 block pt-1">{number}</span>
           </p>
         ) : null}
+
+        {/* Итог онлайн-оплаты: сюда банк возвращает покупателя после формы. */}
+        {number ? <DonePayment lang={lang} number={number} /> : null}
 
         <p className="t-lead mt-8 max-w-xl">{d.lead}</p>
         <p className="t-label t-muted mt-4 max-w-xl">{d.note}</p>

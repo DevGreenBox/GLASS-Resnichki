@@ -46,7 +46,7 @@ import {
 type Delivery = DeliveryType
 type City = { name: string; code: number | null }
 
-export function CheckoutView({ lang }: { lang: Locale }) {
+export function CheckoutView({ lang, online = false }: { lang: Locale; online?: boolean }) {
   const t = CONTENT[lang]
   const c = t.checkout
   const router = useRouter()
@@ -601,9 +601,10 @@ export function CheckoutView({ lang }: { lang: Locale }) {
           <fieldset className="mt-12 border-t border-[var(--color-rule)] pt-8">
             <legend className="t-h3">{c.payment}</legend>
             {/* Способ оплаты выбирает магазин настройкой, а не покупатель:
-                эквайринга пока нет, и выпадающий список из одного пункта
-                обещал бы выбор, которого нет. */}
-            <p className="t-nav mt-4">{c.paymentCod}</p>
+                выпадающий список из одного пункта обещал бы выбор, которого
+                нет. Онлайн — покупатель уходит на страницу банка. */}
+            <p className="t-nav mt-4">{online ? c.paymentOnline : c.paymentCod}</p>
+            {online ? <p className="t-label t-muted mt-2 max-w-xl">{c.paymentOnlineNote}</p> : null}
           </fieldset>
         </div>
 
@@ -741,7 +742,7 @@ export function CheckoutView({ lang }: { lang: Locale }) {
             ) : null}
 
             <button type="submit" className="btn mt-6 w-full" disabled={sending}>
-              {sending ? c.sending : c.submit}
+              {sending ? c.sending : online ? c.submitPay : c.submit}
             </button>
 
             {/* Отказ сервера и его причина — словами и вслух: на монохромной

@@ -325,6 +325,10 @@ type Dict = {
     payment: string
     paymentCod: string
     paymentOnline: string
+    /** Пояснение под способом оплаты, когда магазин принимает оплату онлайн. */
+    paymentOnlineNote: string
+    /** Кнопка оформления, когда после неё — страница банка. */
+    submitPay: string
     summary: string
     gift: string
     recalc: string
@@ -370,6 +374,18 @@ type Dict = {
       notFound: string
       noToken: string
       retry: string
+    }
+    /** Онлайн-оплата: итог после банка и повторная попытка. */
+    pay: {
+      pay: string
+      paying: string
+      paid: string
+      pending: string
+      pendingLong: string
+      failed: string
+      unpaid: string
+      errConflict: string
+      errPay: string
     }
   }
   search: {
@@ -771,7 +787,10 @@ const ru: Dict = {
     commentHint: 'Необязательно. Что важно знать сборщику или курьеру.',
     payment: 'Оплата',
     paymentCod: 'При получении — курьеру или в пункте выдачи',
-    paymentOnline: 'Картой на сайте',
+    paymentOnline: 'Банковской картой онлайн',
+    paymentOnlineNote:
+      'После подтверждения откроется защищённая страница Т-Банка. Оплата в рублях; данные карты вводятся на стороне банка и магазину не передаются.',
+    submitPay: 'Перейти к оплате',
     summary: 'Ваш заказ',
     gift: 'Подарок',
     recalc: 'Считаем…',
@@ -814,6 +833,18 @@ const ru: Dict = {
       notFound: 'Заказ не найден. Проверьте номер или откройте ссылку из письма — в ней есть ключ доступа.',
       noToken: 'Этот заказ оформлен в другом браузере. Откройте ссылку из письма о заказе.',
       retry: 'Попробовать ещё раз',
+    },
+    pay: {
+      pay: 'Оплатить заказ',
+      paying: 'Открываем оплату…',
+      paid: 'Заказ оплачен. Спасибо!',
+      pending: 'Ждём подтверждения оплаты от банка…',
+      pendingLong:
+        'Банк ещё не прислал подтверждение. Если деньги списались, статус обновится сам — загляните сюда через пару минут.',
+      failed: 'Оплата не прошла. Заказ сохранён — попробуйте ещё раз.',
+      unpaid: 'Заказ ждёт оплаты.',
+      errConflict: 'Заказ уже оплачен или оплата идёт прямо сейчас. Обновите страницу через минуту.',
+      errPay: 'Не удалось открыть оплату. Попробуйте ещё раз или напишите нам — заказ сохранён.',
     },
   },
   search: {
@@ -1214,7 +1245,10 @@ const en: Dict = {
     commentHint: 'Optional. Anything the packer or the courier should know.',
     payment: 'Payment',
     paymentCod: 'On delivery — to the courier or at the pickup point',
-    paymentOnline: 'By card on the site',
+    paymentOnline: 'Online by bank card',
+    paymentOnlineNote:
+      'After you confirm, a secure T-Bank page opens. Payment is in roubles; card details are entered on the bank side and never reach the shop.',
+    submitPay: 'Proceed to payment',
     summary: 'Your order',
     gift: 'Gift',
     recalc: 'Calculating…',
@@ -1257,6 +1291,18 @@ const en: Dict = {
       notFound: 'Order not found. Check the number or open the link from the email — it carries the access key.',
       noToken: 'This order was placed in another browser. Open the link from the order email.',
       retry: 'Try again',
+    },
+    pay: {
+      pay: 'Pay for the order',
+      paying: 'Opening payment…',
+      paid: 'The order is paid. Thank you!',
+      pending: 'Waiting for the bank to confirm the payment…',
+      pendingLong:
+        'The bank has not confirmed yet. If the money was charged, the status will update by itself — check back in a couple of minutes.',
+      failed: 'The payment did not go through. Your order is saved — please try again.',
+      unpaid: 'The order is awaiting payment.',
+      errConflict: 'The order is already paid or a payment is in progress. Refresh the page in a minute.',
+      errPay: 'Could not open the payment. Try again or write to us — your order is saved.',
     },
   },
   search: {
@@ -1657,7 +1703,10 @@ const ar: Dict = {
     commentHint: 'اختياري. ما يهمّ مُعِدّ الطلب أو المندوب معرفته.',
     payment: 'الدفع',
     paymentCod: 'عند الاستلام — للمندوب أو في نقطة الاستلام',
-    paymentOnline: 'بالبطاقة على الموقع',
+    paymentOnline: 'بالبطاقة المصرفية عبر الإنترنت',
+    paymentOnlineNote:
+      'بعد التأكيد تُفتح صفحة آمنة لبنك T-Bank. الدفع بالروبل، وتُدخل بيانات البطاقة لدى البنك ولا تصل إلى المتجر.',
+    submitPay: 'الانتقال إلى الدفع',
     summary: 'طلبك',
     gift: 'هدية',
     recalc: 'جارٍ الحساب…',
@@ -1700,6 +1749,18 @@ const ar: Dict = {
       notFound: 'لم يُعثر على الطلب. تحقّق من الرقم أو افتح الرابط من البريد — فيه مفتاح الوصول.',
       noToken: 'هذا الطلب أُنشئ في متصفّح آخر. افتح الرابط من بريد الطلب.',
       retry: 'إعادة المحاولة',
+    },
+    pay: {
+      pay: 'ادفع ثمن الطلب',
+      paying: 'جارٍ فتح صفحة الدفع…',
+      paid: 'تم دفع الطلب. شكرًا لك!',
+      pending: 'ننتظر تأكيد الدفع من البنك…',
+      pendingLong:
+        'لم يؤكد البنك بعد. إذا خُصم المبلغ فستتحدث الحالة تلقائيًا — عد إلى هنا بعد دقيقتين.',
+      failed: 'لم يتم الدفع. طلبك محفوظ — حاول مرة أخرى.',
+      unpaid: 'الطلب بانتظار الدفع.',
+      errConflict: 'الطلب مدفوع بالفعل أو أن الدفع جارٍ الآن. حدّث الصفحة بعد دقيقة.',
+      errPay: 'تعذّر فتح صفحة الدفع. حاول مرة أخرى أو راسلنا — طلبك محفوظ.',
     },
   },
   search: {

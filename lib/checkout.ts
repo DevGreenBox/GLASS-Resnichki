@@ -98,6 +98,9 @@ export type OrderCreated = {
 
 export type OrderState = {
   number: string
+  /** Коды статусов — для решений (показывать ли «Оплатить»), подписи — для глаз. */
+  status: string
+  paymentStatus: string
   /** Готовые подписи статусов приходят из админки — она источник правды. */
   statusLabel: string
   paymentStatusLabel: string
@@ -137,6 +140,8 @@ export type ApiErrorCode =
   /** Позиции витрины нет в каталоге админки. */
   | 'unavailable'
   | 'not-found'
+  /** Заказ уже оплачен или оплата по нему идёт прямо сейчас — новой ссылки не будет. */
+  | 'conflict'
   /** Админка не ответила: сеть, таймаут, 5xx. */
   | 'upstream'
 
@@ -173,4 +178,20 @@ export function validEmail(v: string): boolean {
 export function validPhone(v: string): boolean {
   const digits = v.replace(/\D/g, '')
   return digits.length >= 10 && digits.length <= 15
+}
+
+/* ─── Оплата ───────────────────────────────────────────────────────────── */
+
+/**
+ * Можно ли предложить покупателю «Оплатить».
+ *
+ * Зеркало `isOrderPayable` админки плюс способ оплаты: заказ «при получении»
+ * онлайн не оплачивают. `authorized` — деньги уже у банка (одностадийная оплата
+ * проходит его за секунды), вторая ссылка там не нужна. Решает всё равно
+ * админка: витрина лишь не показывает кнопку, которая заведомо откажет.
+ */
+export function isPayable(order: Pick<OrderState, 'status' | 'paymentStatus' | 'paymentMethod'>): boolean {
+  if (order.paymentMethod !== 'card' && order.paymentMethod !== 'sbp') return false
+  if (order.status === 'cancelled' || order.status === 'refunded') return false
+  return order.paymentStatus === 'pending' || order.paymentStatus === 'failed'
 }

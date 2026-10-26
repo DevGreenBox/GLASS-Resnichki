@@ -17,6 +17,8 @@ export const dynamic = 'force-dynamic'
 
 type AdmikOrderState = {
   number?: unknown
+  status?: unknown
+  paymentStatus?: unknown
   statusLabel?: unknown
   paymentStatusLabel?: unknown
   deliveryStatusLabel?: unknown
@@ -51,6 +53,8 @@ export async function GET(
   const raw = res.data ?? {}
   const state: OrderState = {
     number: text(raw.number) || number,
+    status: text(raw.status),
+    paymentStatus: text(raw.paymentStatus),
     statusLabel: text(raw.statusLabel),
     paymentStatusLabel: text(raw.paymentStatusLabel),
     deliveryStatusLabel: text(raw.deliveryStatusLabel),

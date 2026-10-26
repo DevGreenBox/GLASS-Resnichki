@@ -24,6 +24,7 @@ import {
   okJson,
   parseDelivery,
   parseItems,
+  paymentInitBody,
   paymentMethod,
   readJson,
   resolveItems,
@@ -43,23 +44,6 @@ type AdmikOrder = {
 }
 
 type AdmikPayment = { paymentUrl?: unknown }
-
-/**
- * Публичный адрес витрины для ссылки возврата из эквайринга.
- *
- * `request.url` за прокси несёт внутренний адрес (`http://127.0.0.1:3000`) —
- * на него браузер покупателя не вернётся. Поэтому сначала переменная
- * окружения с боевым доменом, и только потом адрес запроса.
- */
-function siteUrl(request: Request): string | null {
-  const env = (process.env.NEXT_PUBLIC_SITE_URL ?? process.env.SITE_URL ?? '').trim()
-  if (env) return env.replace(/\/+$/, '')
-  try {
-    return new URL(request.url).origin
-  } catch {
-    return null
-  }
-}
 
 export async function POST(request: Request): Promise<Response> {
   const body = await readJson(request)
@@ -135,18 +119,15 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   if (isOnlinePayment(method)) {
-    const site = siteUrl(request)
+    // На повтор оформления (тот же Idempotency-Key, админка вернула прежний
+    // заказ) админка отдаёт ту же живую ссылку, а не создаёт второй платёж.
     const pay = await admik<AdmikPayment>('/payments/tbank/init', {
       method: 'POST',
-      body: {
-        orderNumber: number,
-        accessToken,
-        ...(site ? { returnUrl: `${site}/${lang}/checkout/done?number=${encodeURIComponent(number)}` } : {}),
-      },
+      body: paymentInitBody(request, lang, number, accessToken),
     })
     // Заказ уже создан, и отменять его из-за неудавшейся инициации оплаты
-    // нельзя. Витрина покажет «заказ принят» без ссылки на оплату — магазин
-    // свяжется с покупателем, а в журнале останется причина.
+    // нельзя. Витрина покажет «заказ принят» с кнопкой «Оплатить» — покупатель
+    // повторит сам, а в журнале останется причина.
     if (pay.ok && typeof pay.data?.paymentUrl === 'string') {
       created.paymentUrl = pay.data.paymentUrl
     } else if (!pay.ok) {

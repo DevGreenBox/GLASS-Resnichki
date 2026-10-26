@@ -8,7 +8,8 @@ import { INTL_LOCALE, formatAmount, formatPrice, type Locale } from '@/lib/i18n'
 import { useStore } from '@/components/StoreProvider'
 import { orderToken, saveOrder } from '@/lib/orders-store'
 import type { ApiErrorCode, OrderState } from '@/lib/checkout'
-import { isApiError } from '@/lib/checkout'
+import { isApiError, isPayable } from '@/lib/checkout'
+import { PayButton } from '@/components/site/PayButton'
 
 /**
  * Статус заказа.
@@ -38,7 +39,10 @@ export function OrderStatusView({ lang, number }: { lang: Locale; number: string
   const { currency } = useStore()
   const router = useRouter()
   const pathname = usePathname()
-  const fromLink = useSearchParams().get('token')
+  const params = useSearchParams()
+  const fromLink = params.get('token')
+  // Сюда банк возвращает покупателя, когда оплата не прошла (FailURL).
+  const payFailed = params.get('payment') === 'failed'
   const [state, setState] = useState<State>({ kind: 'loading' })
   const [attempt, setAttempt] = useState(0)
 
@@ -136,6 +140,19 @@ export function OrderStatusView({ lang, number }: { lang: Locale; number: string
                 <Cell label={s.placed} value={formatDate(state.order.createdAt, lang)} />
               ) : null}
             </dl>
+
+            {/* Онлайн-оплата не прошла или не начиналась — заказ сохранён, и
+                его можно оплатить отсюда, не оформляя заново. */}
+            {isPayable(state.order) ? (
+              <div className="mt-10 border-t border-[var(--color-rule)] pt-8">
+                <p className="t-lead max-w-xl" role={payFailed ? 'alert' : undefined}>
+                  {payFailed || state.order.paymentStatus === 'failed'
+                    ? t.checkout.pay.failed
+                    : t.checkout.pay.unpaid}
+                </p>
+                <PayButton lang={lang} number={number} onConflict={() => setAttempt((n) => n + 1)} />
+              </div>
+            ) : null}
 
             <h2 className="t-h3 mt-12 border-t border-[var(--color-rule)] pt-8">{s.items}</h2>
             <ul className="mt-4 flex flex-col">

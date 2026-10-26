@@ -64,6 +64,59 @@ export function isOnlinePayment(method: PaymentMethod): boolean {
   return method === 'card' || method === 'sbp'
 }
 
+/**
+ * Публичный адрес витрины для ссылок возврата из эквайринга.
+ *
+ * `request.url` за прокси несёт внутренний адрес (`http://127.0.0.1:3000`) —
+ * на него браузер покупателя не вернётся. Поэтому сначала переменная
+ * окружения с боевым доменом, и только потом адрес запроса.
+ */
+export function siteUrl(request: Request): string | null {
+  const env = (process.env.NEXT_PUBLIC_SITE_URL ?? process.env.SITE_URL ?? '').trim()
+  if (env) return env.replace(/\/+$/, '')
+  try {
+    return new URL(request.url).origin
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Куда банк вернёт покупателя после оплаты ЭТОГО заказа: при успехе — на
+ * «заказ принят» (там виден итог оплаты), при неуспехе — на страницу заказа с
+ * пометкой, где можно оплатить ещё раз. Админка пропустит только свой домен.
+ */
+export function paymentReturn(
+  request: Request,
+  lang: string,
+  number: string,
+): { successUrl: string; failUrl: string } | null {
+  const site = siteUrl(request)
+  if (!site) return null
+  const n = encodeURIComponent(number)
+  return {
+    successUrl: `${site}/${lang}/checkout/done?number=${n}`,
+    failUrl: `${site}/${lang}/orders/${n}?payment=failed`,
+  }
+}
+
+/** Тело запроса ссылки на оплату в админку (`POST /payments/tbank/init`). */
+export function paymentInitBody(
+  request: Request,
+  lang: string,
+  number: string,
+  accessToken: string,
+): Record<string, string> {
+  const back = paymentReturn(request, lang, number)
+  return {
+    orderNumber: number,
+    accessToken,
+    language: lang,
+    // returnUrl — прежнее имя successUrl: его понимает и админка до 26.10.2026.
+    ...(back ? { successUrl: back.successUrl, failUrl: back.failUrl, returnUrl: back.successUrl } : {}),
+  }
+}
+
 type Config = { base: string; key: string | null; origin: string }
 
 /**

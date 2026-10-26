@@ -1,0 +1,48 @@
+/**
+ * Ссылка на оплату заказа: `POST /api/orders/:number/pay` → `POST /payments/tbank/init`.
+ *
+ * Нужна странице заказа и «заказ принят»: покупатель закрыл форму банка, карту
+ * отклонили или ссылка не пришла при оформлении — заказ сохранён, и его можно
+ * оплатить ещё раз. Админка сама решает, отдать ли прежнюю живую ссылку или
+ * создать новый платёж, и откажет, если заказ уже оплачен.
+ *
+ * Ключ заказа — заголовком `X-Order-Token`, как у статуса заказа: в адресе он
+ * осел бы в журналах и в Referer. Сумму витрина не передаёт — её считает
+ * админка по заказу в базе.
+ */
+
+import { admik, errJson, failJson, okJson, paymentInitBody, readJson } from '@/lib/admik'
+import { LOCALES } from '@/lib/i18n'
+
+export const dynamic = 'force-dynamic'
+
+type AdmikPayment = { paymentUrl?: unknown }
+
+export async function POST(
+  request: Request,
+  ctx: { params: Promise<{ number: string }> },
+): Promise<Response> {
+  const { number } = await ctx.params
+  const token = request.headers.get('x-order-token')?.trim()
+  // Без ключа админка всё равно ответит «не найдено» — не ходим к ней зря.
+  if (!token) return errJson('not-found', 404)
+
+  const body = (await readJson(request)) ?? {}
+  const lang = LOCALES.find((l) => l === body.lang) ?? LOCALES[0]
+
+  const res = await admik<AdmikPayment>('/payments/tbank/init', {
+    method: 'POST',
+    body: paymentInitBody(request, lang, number, token),
+  })
+  if (!res.ok) {
+    // 409 у этой ручки админки — «уже оплачен» или «оплата идёт», а не нехватка
+    // остатка, как у оформления.
+    if (res.status === 409) return errJson('conflict', 409)
+    return failJson(res)
+  }
+  if (typeof res.data?.paymentUrl !== 'string') {
+    console.error(`[pay] заказ ${number}: админка ответила без ссылки на оплату`)
+    return errJson('upstream', 502)
+  }
+  return okJson({ paymentUrl: res.data.paymentUrl })
+}

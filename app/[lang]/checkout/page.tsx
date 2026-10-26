@@ -5,6 +5,15 @@ import { isLocale } from '@/lib/i18n'
 import { Header } from '@/components/site/Header'
 import { Footer } from '@/components/site/Footer'
 import { CheckoutView } from '@/components/site/CheckoutView'
+import { isOnlinePayment, paymentMethod } from '@/lib/admik'
+
+/*
+  Способ оплаты задаёт окружение сервера (ADMIK_PAYMENT_METHOD), а у [lang]
+  есть generateStaticParams — без этого страница собралась бы статикой, и
+  способ оплаты вшился бы тем, что был в окружении СБОРКИ. Переключение на
+  оплату картой тогда требовало бы пересборки, а не перезапуска.
+*/
+export const dynamic = 'force-dynamic'
 
 /**
  * Оформление заказа.
@@ -34,7 +43,7 @@ export default async function CheckoutPage({ params }: { params: Promise<{ lang:
     <>
       <Header lang={lang} />
       <main id="main" tabIndex={-1}>
-        <CheckoutView lang={lang} />
+        <CheckoutView lang={lang} online={isOnlinePayment(paymentMethod())} />
       </main>
       <Footer lang={lang} />
     </>
