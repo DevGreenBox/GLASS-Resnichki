@@ -80,6 +80,24 @@ export function fillSeller(text: string, s: Seller): string {
     .replaceAll('{email}', s.email ?? BLANKS.email)
 }
 
+/** Способ онлайн-оплаты, как его видит покупатель: название и строка под ним. */
+export type ProviderText = { title: string; note: string }
+
+/**
+ * Название и пояснение способа оплаты по коду провайдера админки.
+ *
+ * Новый провайдер может появиться в админке раньше, чем его название здесь, —
+ * тогда покупатель видит нейтральное «Онлайн-оплата», а не код вроде
+ * `yookassa`. Проверка `hasOwn`, а не просто поиск по ключу: код по форме
+ * может оказаться и `constructor`, и тогда из словаря достался бы не текст.
+ */
+export function providerText(lang: Locale, code: string): ProviderText {
+  const c = CONTENT[lang].checkout
+  return Object.hasOwn(c.providers, code)
+    ? c.providers[code as keyof typeof c.providers]
+    : c.providerOther
+}
+
 export const BLANKS = {
   phone: '— ТЕЛЕФОН —',
   email: '— EMAIL —',
@@ -324,9 +342,25 @@ type Dict = {
     commentHint: string
     payment: string
     paymentCod: string
+    /** Онлайн-оплата, когда список способов из админки неизвестен. */
     paymentOnline: string
-    /** Пояснение под способом оплаты, когда магазин принимает оплату онлайн. */
+    /** Пояснение под ней — без имени сервиса: какой откроется, решит админка. */
     paymentOnlineNote: string
+    /**
+     * Под способами оплаты из админки: общее для всех — валюта и где остаются
+     * платёжные данные. Ставится и следом за пояснением способа, поэтому
+     * начинается не со слова «Оплата» и не говорит «данные карты»: при СБП
+     * карты нет, покупатель подтверждает перевод в приложении банка.
+     */
+    paymentNote: string
+    /**
+     * Способы онлайн-оплаты по коду провайдера админки. Код, которого здесь нет,
+     * показывается как `providerOther` — см. `providerText`. Обещать можно
+     * только то, что включено у магазина: у Продамуса это карты российских
+     * банков и СБП, не «карта любого банка мира».
+     */
+    providers: { tbank: ProviderText; prodamus: ProviderText }
+    providerOther: ProviderText
     /** Кнопка оформления, когда после неё — страница банка. */
     submitPay: string
     summary: string
@@ -384,8 +418,12 @@ type Dict = {
       pendingLong: string
       failed: string
       unpaid: string
+      /** Подпись выбора способа у кнопки «Оплатить». */
+      method: string
       errConflict: string
       errPay: string
+      /** Выбранным способом ссылку не выдали (422) — а другой способ есть. */
+      errMethod: string
     }
   }
   search: {
@@ -789,7 +827,16 @@ const ru: Dict = {
     paymentCod: 'При получении — курьеру или в пункте выдачи',
     paymentOnline: 'Банковской картой онлайн',
     paymentOnlineNote:
-      'После подтверждения откроется защищённая страница Т-Банка. Оплата в рублях; данные карты вводятся на стороне банка и магазину не передаются.',
+      'После подтверждения откроется защищённая платёжная страница. Списание в рублях; платёжные данные остаются у платёжного сервиса и вашего банка — магазин их не получает.',
+    paymentNote: 'Списание в рублях. Платёжные данные остаются у платёжного сервиса и вашего банка — магазин их не получает.',
+    providers: {
+      tbank: { title: 'Банковской картой', note: 'Оплата на защищённой странице Т-Банка' },
+      prodamus: {
+        title: 'Картой или по СБП',
+        note: 'Оплата через сервис Prodamus: карта российского банка или СБП',
+      },
+    },
+    providerOther: { title: 'Онлайн-оплата', note: 'Оплата на защищённой платёжной странице' },
     submitPay: 'Перейти к оплате',
     summary: 'Ваш заказ',
     gift: 'Подарок',
@@ -843,8 +890,10 @@ const ru: Dict = {
         'Банк ещё не прислал подтверждение. Если деньги списались, статус обновится сам — загляните сюда через пару минут.',
       failed: 'Оплата не прошла. Заказ сохранён — попробуйте ещё раз.',
       unpaid: 'Заказ ждёт оплаты.',
+      method: 'Способ оплаты',
       errConflict: 'Заказ уже оплачен или оплата идёт прямо сейчас. Обновите страницу через минуту.',
       errPay: 'Не удалось открыть оплату. Попробуйте ещё раз или напишите нам — заказ сохранён.',
+      errMethod: 'Этим способом оплату открыть не удалось. Выберите другой или напишите нам — заказ сохранён.',
     },
   },
   search: {
@@ -1247,7 +1296,16 @@ const en: Dict = {
     paymentCod: 'On delivery — to the courier or at the pickup point',
     paymentOnline: 'Online by bank card',
     paymentOnlineNote:
-      'After you confirm, a secure T-Bank page opens. Payment is in roubles; card details are entered on the bank side and never reach the shop.',
+      'After you confirm, a secure payment page opens. Charged in roubles; your payment details stay with the payment provider and your bank — the shop never receives them.',
+    paymentNote: 'Charged in roubles. Your payment details stay with the payment provider and your bank — the shop never receives them.',
+    providers: {
+      tbank: { title: 'By bank card', note: 'Paid on a secure T-Bank page' },
+      prodamus: {
+        title: 'Card or SBP',
+        note: 'Paid via Prodamus: a card issued by a Russian bank, or SBP (Russia’s Faster Payments System)',
+      },
+    },
+    providerOther: { title: 'Online payment', note: 'Paid on a secure payment page' },
     submitPay: 'Proceed to payment',
     summary: 'Your order',
     gift: 'Gift',
@@ -1301,8 +1359,10 @@ const en: Dict = {
         'The bank has not confirmed yet. If the money was charged, the status will update by itself — check back in a couple of minutes.',
       failed: 'The payment did not go through. Your order is saved — please try again.',
       unpaid: 'The order is awaiting payment.',
+      method: 'Payment method',
       errConflict: 'The order is already paid or a payment is in progress. Refresh the page in a minute.',
       errPay: 'Could not open the payment. Try again or write to us — your order is saved.',
+      errMethod: 'This method could not open the payment. Choose another one or write to us — your order is saved.',
     },
   },
   search: {
@@ -1705,7 +1765,16 @@ const ar: Dict = {
     paymentCod: 'عند الاستلام — للمندوب أو في نقطة الاستلام',
     paymentOnline: 'بالبطاقة المصرفية عبر الإنترنت',
     paymentOnlineNote:
-      'بعد التأكيد تُفتح صفحة آمنة لبنك T-Bank. الدفع بالروبل، وتُدخل بيانات البطاقة لدى البنك ولا تصل إلى المتجر.',
+      'بعد التأكيد تُفتح صفحة دفع آمنة. يُخصم المبلغ بالروبل، وتبقى بيانات الدفع لدى مزوّد خدمة الدفع ومصرفك ولا يتلقّاها المتجر.',
+    paymentNote: 'يُخصم المبلغ بالروبل. تبقى بيانات الدفع لدى مزوّد خدمة الدفع ومصرفك ولا يتلقّاها المتجر.',
+    providers: {
+      tbank: { title: 'بالبطاقة المصرفية', note: 'الدفع عبر صفحة آمنة لبنك T-Bank' },
+      prodamus: {
+        title: 'بالبطاقة أو عبر SBP',
+        note: 'الدفع عبر خدمة Prodamus: بطاقة صادرة عن بنك روسي أو نظام الدفع السريع الروسي SBP',
+      },
+    },
+    providerOther: { title: 'الدفع الإلكتروني', note: 'الدفع عبر صفحة دفع آمنة' },
     submitPay: 'الانتقال إلى الدفع',
     summary: 'طلبك',
     gift: 'هدية',
@@ -1759,8 +1828,10 @@ const ar: Dict = {
         'لم يؤكد البنك بعد. إذا خُصم المبلغ فستتحدث الحالة تلقائيًا — عد إلى هنا بعد دقيقتين.',
       failed: 'لم يتم الدفع. طلبك محفوظ — حاول مرة أخرى.',
       unpaid: 'الطلب بانتظار الدفع.',
+      method: 'طريقة الدفع',
       errConflict: 'الطلب مدفوع بالفعل أو أن الدفع جارٍ الآن. حدّث الصفحة بعد دقيقة.',
       errPay: 'تعذّر فتح صفحة الدفع. حاول مرة أخرى أو راسلنا — طلبك محفوظ.',
+      errMethod: 'تعذّر فتح الدفع بهذه الطريقة. اختر طريقة أخرى أو راسلنا — طلبك محفوظ.',
     },
   },
   search: {

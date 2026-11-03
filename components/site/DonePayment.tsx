@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { CONTENT } from '@/lib/content'
 import type { Locale } from '@/lib/i18n'
 import { orderToken } from '@/lib/orders-store'
-import { isPayable, type OrderState } from '@/lib/checkout'
+import { NO_PROVIDERS, isPayable, type OrderState, type PaymentProviders } from '@/lib/checkout'
 import { PayButton } from '@/components/site/PayButton'
 
 /** Сколько раз перечитать заказ, пока банк не подтвердил оплату, и с каким шагом. */
@@ -22,7 +22,16 @@ const POLL_MS = 3000
  *
  * Заказ «при получении» здесь ничего не показывает: платить онлайн нечего.
  */
-export function DonePayment({ lang, number }: { lang: Locale; number: string }) {
+export function DonePayment({
+  lang,
+  number,
+  providers = NO_PROVIDERS,
+}: {
+  lang: Locale
+  number: string
+  /** Способы онлайн-оплаты магазина — для выбора у кнопки «Оплатить». */
+  providers?: PaymentProviders
+}) {
   const p = CONTENT[lang].checkout.pay
   const [order, setOrder] = useState<OrderState | null>(null)
   const [polls, setPolls] = useState(0)
@@ -67,12 +76,19 @@ export function DonePayment({ lang, number }: { lang: Locale; number: string }) 
   else text = p.pendingLong
 
   return (
-    <div className="mt-8 max-w-xl" aria-live="polite">
-      <p className={order.paymentStatus === 'paid' ? 't-h3' : 't-lead'}>{text}</p>
+    <div className="mt-8 max-w-xl">
+      {/* Вслух — только итог оплаты: он меняется сам, пока страница опрашивает
+          заказ. Выбор способа и кнопка в живую область не входят, иначе
+          диктор зачитывал бы всю радиогруппу при каждом её появлении. */}
+      <p className={order.paymentStatus === 'paid' ? 't-h3' : 't-lead'} aria-live="polite">
+        {text}
+      </p>
       {isPayable(order) && !waiting ? (
         <PayButton
           lang={lang}
           number={number}
+          providers={providers}
+          current={order.paymentProvider ?? null}
           onConflict={() => {
             setPolls(0)
             setReload((n) => n + 1)

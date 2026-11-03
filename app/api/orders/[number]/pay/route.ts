@@ -1,22 +1,28 @@
 /**
- * Ссылка на оплату заказа: `POST /api/orders/:number/pay` → `POST /payments/tbank/init`.
+ * Ссылка на оплату заказа: `POST /api/orders/:number/pay` → `initPayment`:
+ * `POST /payments/init`, когда админка называет способы оплаты, иначе старая
+ * `POST /payments/tbank/init` (почему не откат по 404 — см. lib/admik.ts).
  *
  * Нужна странице заказа и «заказ принят»: покупатель закрыл форму банка, карту
  * отклонили или ссылка не пришла при оформлении — заказ сохранён, и его можно
  * оплатить ещё раз. Админка сама решает, отдать ли прежнюю живую ссылку или
  * создать новый платёж, и откажет, если заказ уже оплачен.
  *
+ * Способ оплаты можно сменить: `provider` в теле (`tbank`, `prodamus`) — тот,
+ * что покупатель отметил у кнопки. Карту отклонили в одном банке — заказ
+ * оплачивают другим способом, не оформляя заново. Без поля админка продолжит
+ * тем способом, которым заказ уже начинали оплачивать.
+ *
  * Ключ заказа — заголовком `X-Order-Token`, как у статуса заказа: в адресе он
  * осел бы в журналах и в Referer. Сумму витрина не передаёт — её считает
  * админка по заказу в базе.
  */
 
-import { admik, errJson, failJson, okJson, paymentInitBody, readJson } from '@/lib/admik'
+import { errJson, failJson, initPayment, okJson, parseProvider, readJson } from '@/lib/admik'
+import { getPaymentProviders } from '@/lib/admik-payments'
 import { LOCALES } from '@/lib/i18n'
 
 export const dynamic = 'force-dynamic'
-
-type AdmikPayment = { paymentUrl?: unknown }
 
 export async function POST(
   request: Request,
@@ -30,13 +36,14 @@ export async function POST(
   const body = (await readJson(request)) ?? {}
   const lang = LOCALES.find((l) => l === body.lang) ?? LOCALES[0]
 
-  const res = await admik<AdmikPayment>('/payments/tbank/init', {
-    method: 'POST',
-    body: paymentInitBody(request, lang, number, token),
-  })
+  const { providers } = await getPaymentProviders()
+  const res = await initPayment(request, lang, number, token, providers, parseProvider(body.provider))
   if (!res.ok) {
-    // 409 у этой ручки админки — «уже оплачен» или «оплата идёт», а не нехватка
-    // остатка, как у оформления.
+    // 409 у этой ручки админки — «уже оплачен», «оплата идёт» или «заказ
+    // изменился», а не нехватка остатка, как у оформления. 422 — способ
+    // магазин не предлагает, ссылку выдать не удалось или админка выдала её
+    // не тем способом: это `invalid`, и кнопка, когда способов несколько,
+    // предложит выбрать другой.
     if (res.status === 409) return errJson('conflict', 409)
     return failJson(res)
   }

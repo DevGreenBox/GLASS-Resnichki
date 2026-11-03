@@ -30,7 +30,7 @@
  */
 
 import type { Product } from './catalog'
-import type { ApiErrorCode, CheckoutItem, DeliveryChoice } from './checkout'
+import { isProviderCode, type ApiErrorCode, type CheckoutItem, type DeliveryChoice } from './checkout'
 
 // Ключ не должен попасть в браузерный бандл. Пакета `server-only` в
 // зависимостях нет, поэтому страховка своя: модуль падает громко, если его
@@ -45,11 +45,13 @@ const TIMEOUT_MS = 12_000
 /**
  * Способ оплаты, с которым уходят заказы.
  *
- * Эквайринга у бренда пока нет, поэтому по умолчанию `cod` — оплата при
- * получении. Переключение на онлайн-оплату — это одна переменная окружения:
- * `ADMIK_PAYMENT_METHOD=card`. Тогда ручка заказа после создания сама попросит
- * у админки платёжную ссылку (`/payments/tbank/init`) и витрина уведёт на неё
- * покупателя. Список значений — перечисление `PAYMENT_METHODS` админки.
+ * По умолчанию `cod` — оплата при получении. Переключение на онлайн-оплату —
+ * это одна переменная окружения: `ADMIK_PAYMENT_METHOD=card`. Тогда ручка
+ * заказа после создания сама попросит у админки платёжную ссылку
+ * (`initPayment` ниже) и витрина уведёт на неё покупателя. Каким сервисом
+ * платить (Т-Банк, Продамус), окружение не задаёт: список способов отдаёт
+ * админка, а выбирает покупатель. Список значений — перечисление
+ * `PAYMENT_METHODS` админки.
  */
 export const PAYMENT_METHODS = ['cod', 'card', 'sbp', 'cdek_pay', 'invoice'] as const
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number]
@@ -100,7 +102,7 @@ export function paymentReturn(
   }
 }
 
-/** Тело запроса ссылки на оплату в админку (`POST /payments/tbank/init`). */
+/** Тело запроса ссылки на оплату в админку (`POST /payments/init`). */
 export function paymentInitBody(
   request: Request,
   lang: string,
@@ -194,14 +196,21 @@ export async function admik<T>(
     headers?: Record<string, string>
     /**
      * Сколько секунд ответ можно отдавать из кэша Next. Задаётся только для
-     * каталога и реквизитов продавца: они одни на всех посетителей и
-     * меняются не на каждый клик.
+     * каталога, реквизитов продавца и списка способов оплаты: они одни на
+     * всех посетителей и меняются не на каждый клик.
      * Без этого поля запрос не кэшируется вовсе — так и нужно расчёту
      * корзины, статусу заказа и адресам СДЭК.
      */
     revalidate?: number
     /** Метка кэша — чтобы сбросить каталог целиком одним `revalidateTag`. */
     tags?: string[]
+    /**
+     * Своё ожидание, в миллисекундах, вместо общего `TIMEOUT_MS`. Для запросов,
+     * без которых страница всё равно рисуется (список способов оплаты): ждать
+     * их двенадцать секунд значит держать покупателя перед пустым экраном
+     * ради выбора, который можно и не показать.
+     */
+    timeoutMs?: number
   },
 ): Promise<AdmikResult<T>> {
   const cfg = config()
@@ -230,7 +239,7 @@ export async function admik<T>(
       ...(init?.revalidate === undefined
         ? { cache: 'no-store' as const }
         : { next: { revalidate: init.revalidate, tags: init.tags } }),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(init?.timeoutMs ?? TIMEOUT_MS),
     })
   } catch (e) {
     // Сеть, таймаут, упавший контейнер админки. Подробность — в журнал,
@@ -245,6 +254,74 @@ export async function admik<T>(
     return { ok: false, status: res.status, code: mapError(res.status, payload?.error?.code, path) }
   }
   return { ok: true, status: res.status, data: (payload?.data ?? null) as T }
+}
+
+/* ─── Ссылка на оплату ────────────────────────────────────────────────────── */
+
+/** Код провайдера из тела запроса браузера: не по форме — как будто его нет. */
+export function parseProvider(raw: unknown): string | undefined {
+  return isProviderCode(raw) ? raw : undefined
+}
+
+export type AdmikPayment = { provider?: unknown; paymentUrl?: unknown }
+
+/**
+ * Ссылка на оплату заказа — выбранным способом, если он был.
+ *
+ * РУЧКА — ПО ВОЗМОЖНОСТЯМ АДМИНКИ, а не по ответу. `offered` — способы, которые
+ * админка назвала в `GET /payments/providers` (lib/admik-payments).
+ *   • Список пуст: ручки списка нет (админка старее выбора способа), модуль
+ *     оплаты выключен или админка не ответила. Тогда — `/payments/tbank/init`,
+ *     ровно как до выбора, без `provider`. Пробовать `/payments/init` и
+ *     откатываться по 404 нельзя: в старой админке эта ручка есть, но другая —
+ *     отвечает 200, молча выкидывает адреса возврата, язык и `provider` и
+ *     отдаёт «уже оплачен» как 422 вместо 409.
+ *   • Список есть: `/payments/init`, и `provider` — когда покупатель выбирал.
+ *     Без него админка продолжит способом, которым заказ уже начинали
+ *     оплачивать, иначе возьмёт способ магазина по умолчанию.
+ *
+ * ПОДМЕНЫ НЕ БЫВАЕТ. Покупатель выбрал Продамус — ссылку Т-Банка он получить
+ * не должен ни при каком раскладе. Поэтому:
+ *   • способ выбран, а списка нет (кэш холодный и админка не ответила) —
+ *     старую ручку Т-Банка зовём только для самого Т-Банка;
+ *   • админка ответила ссылкой другого способа или не назвала способ вовсе —
+ *     ссылку не отдаём. Так бывает, если список в кэше пережил откат админки
+ *     или выключение способа (см. lib/admik-payments).
+ * Оба отказа — `invalid` (422): кнопка «Оплатить» предложит другой способ.
+ *
+ * Сумму витрина не передаёт ни туда, ни туда — её считает админка по заказу.
+ */
+export async function initPayment(
+  request: Request,
+  lang: string,
+  number: string,
+  accessToken: string,
+  offered: string[],
+  provider?: string,
+): Promise<AdmikResult<AdmikPayment>> {
+  const body = paymentInitBody(request, lang, number, accessToken)
+
+  if (!offered.length) {
+    if (provider && provider !== 'tbank') {
+      console.error(
+        `[pay] заказ ${number}: выбран ${provider}, но список способов админки не прочитан — ссылку Т-Банка вместо него не выдаём`,
+      )
+      return { ok: false, status: 422, code: 'invalid' }
+    }
+    return admik<AdmikPayment>('/payments/tbank/init', { method: 'POST', body })
+  }
+
+  const res = await admik<AdmikPayment>('/payments/init', {
+    method: 'POST',
+    body: provider ? { ...body, provider } : body,
+  })
+  if (res.ok && provider && res.data?.provider !== provider) {
+    console.error(
+      `[pay] заказ ${number}: просили ${provider}, админка выдала ссылку способом ${typeof res.data?.provider === 'string' ? res.data.provider : '—'} — ссылку не отдаём`,
+    )
+    return { ok: false, status: 422, code: 'invalid' }
+  }
+  return res
 }
 
 /* ─── Деньги ───────────────────────────────────────────────────────────────

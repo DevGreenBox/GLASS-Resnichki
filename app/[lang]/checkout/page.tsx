@@ -6,12 +6,19 @@ import { Header } from '@/components/site/Header'
 import { Footer } from '@/components/site/Footer'
 import { CheckoutView } from '@/components/site/CheckoutView'
 import { isOnlinePayment, paymentMethod } from '@/lib/admik'
+import { getPaymentProviders } from '@/lib/admik-payments'
+import { NO_PROVIDERS } from '@/lib/checkout'
 
 /*
   Способ оплаты задаёт окружение сервера (ADMIK_PAYMENT_METHOD), а у [lang]
   есть generateStaticParams — без этого страница собралась бы статикой, и
   способ оплаты вшился бы тем, что был в окружении СБОРКИ. Переключение на
   оплату картой тогда требовало бы пересборки, а не перезапуска.
+
+  Список способов онлайн-оплаты (Т-Банк, Продамус) — из админки, под минутным
+  кэшем (lib/admik-payments): `revalidate` у запроса действует и на
+  динамической странице, поэтому, пока админка отдаёт список, открытие
+  оформления не стоит ей запроса.
 */
 export const dynamic = 'force-dynamic'
 
@@ -39,11 +46,14 @@ export async function generateMetadata({
 export default async function CheckoutPage({ params }: { params: Promise<{ lang: string }> }) {
   const { lang } = await params
   if (!isLocale(lang)) notFound()
+  const online = isOnlinePayment(paymentMethod())
+  // При оплате на месте выбирать нечего — и спрашивать админку незачем.
+  const providers = online ? await getPaymentProviders() : NO_PROVIDERS
   return (
     <>
       <Header lang={lang} />
       <main id="main" tabIndex={-1}>
-        <CheckoutView lang={lang} online={isOnlinePayment(paymentMethod())} />
+        <CheckoutView lang={lang} online={online} providers={providers} />
       </main>
       <Footer lang={lang} />
     </>

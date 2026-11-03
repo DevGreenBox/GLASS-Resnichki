@@ -7,8 +7,8 @@ import { CONTENT } from '@/lib/content'
 import { INTL_LOCALE, formatAmount, formatPrice, type Locale } from '@/lib/i18n'
 import { useStore } from '@/components/StoreProvider'
 import { orderToken, saveOrder } from '@/lib/orders-store'
-import type { ApiErrorCode, OrderState } from '@/lib/checkout'
-import { isApiError, isPayable } from '@/lib/checkout'
+import type { ApiErrorCode, OrderState, PaymentProviders } from '@/lib/checkout'
+import { NO_PROVIDERS, isApiError, isPayable } from '@/lib/checkout'
 import { PayButton } from '@/components/site/PayButton'
 
 /**
@@ -33,7 +33,16 @@ type State =
   /** `hadToken` отличает «чужой заказ» от «нет ключа»: текст нужен разный. */
   | { kind: 'error'; code: ApiErrorCode; hadToken: boolean }
 
-export function OrderStatusView({ lang, number }: { lang: Locale; number: string }) {
+export function OrderStatusView({
+  lang,
+  number,
+  providers = NO_PROVIDERS,
+}: {
+  lang: Locale
+  number: string
+  /** Способы онлайн-оплаты магазина — для выбора у кнопки «Оплатить». */
+  providers?: PaymentProviders
+}) {
   const t = CONTENT[lang]
   const s = t.checkout.status
   const { currency } = useStore()
@@ -150,7 +159,13 @@ export function OrderStatusView({ lang, number }: { lang: Locale; number: string
                     ? t.checkout.pay.failed
                     : t.checkout.pay.unpaid}
                 </p>
-                <PayButton lang={lang} number={number} onConflict={() => setAttempt((n) => n + 1)} />
+                <PayButton
+                  lang={lang}
+                  number={number}
+                  providers={providers}
+                  current={state.order.paymentProvider ?? null}
+                  onConflict={() => setAttempt((n) => n + 1)}
+                />
               </div>
             ) : null}
 

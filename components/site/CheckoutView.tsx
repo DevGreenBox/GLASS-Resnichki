@@ -4,13 +4,17 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useMemo, useState } from 'react'
-import { CONTENT } from '@/lib/content'
+import { CONTENT, providerText } from '@/lib/content'
 import { COUNTRIES, formatAmount, formatLength, formatPrice, type Locale } from '@/lib/i18n'
 import { PRODUCTS } from '@/lib/catalog'
 import { useStore } from '@/components/StoreProvider'
+import { Choice } from '@/components/site/Choice'
+import { PaymentChoice } from '@/components/site/PaymentChoice'
 import { PhotoBlank } from '@/components/site/PhotoBlank'
 import { saveOrder } from '@/lib/orders-store'
 import {
+  NO_PROVIDERS,
+  canChooseProvider,
   isApiError,
   validEmail,
   validName,
@@ -22,6 +26,7 @@ import {
   type DeliveryChoice,
   type DeliveryType,
   type OrderCreated,
+  type PaymentProviders,
   type Quote,
 } from '@/lib/checkout'
 
@@ -46,7 +51,16 @@ import {
 type Delivery = DeliveryType
 type City = { name: string; code: number | null }
 
-export function CheckoutView({ lang, online = false }: { lang: Locale; online?: boolean }) {
+export function CheckoutView({
+  lang,
+  online = false,
+  providers = NO_PROVIDERS,
+}: {
+  lang: Locale
+  online?: boolean
+  /** Способы онлайн-оплаты из админки; читаются, только когда `online`. */
+  providers?: PaymentProviders
+}) {
   const t = CONTENT[lang]
   const c = t.checkout
   const router = useRouter()
@@ -131,6 +145,14 @@ export function CheckoutView({ lang, online = false }: { lang: Locale; online?: 
   // корзину на каждый введённый символ и отвечал «такого кода нет» на половине.
   const [promoInput, setPromoInput] = useState(promo ?? '')
   const [appliedPromo, setAppliedPromo] = useState(promo ?? '')
+
+  // Способ онлайн-оплаты. Выбор показывается, когда магазин предлагает два и
+  // больше; отмечен заранее тот, что админка назвала способом по умолчанию.
+  // Без выбора способ в заказ не уходит — его решает админка.
+  const choosePay = online && canChooseProvider(providers)
+  const [provider, setProvider] = useState(providers.default ?? providers.providers[0] ?? '')
+  const onlyPay =
+    online && providers.providers.length === 1 ? providerText(lang, providers.providers[0]) : null
 
   /* ─── Серверный расчёт ────────────────────────────────────────────────── */
 
@@ -343,6 +365,7 @@ export function CheckoutView({ lang, online = false }: { lang: Locale; online?: 
           },
           ...(appliedPromo ? { promoCode: appliedPromo } : {}),
           ...(comment.trim() ? { comment: comment.trim() } : {}),
+          ...(choosePay && provider ? { paymentProvider: provider } : {}),
           lang,
         }),
       })
@@ -600,11 +623,38 @@ export function CheckoutView({ lang, online = false }: { lang: Locale; online?: 
           {/* ─── Оплата ─── */}
           <fieldset className="mt-12 border-t border-[var(--color-rule)] pt-8">
             <legend className="t-h3">{c.payment}</legend>
-            {/* Способ оплаты выбирает магазин настройкой, а не покупатель:
-                выпадающий список из одного пункта обещал бы выбор, которого
-                нет. Онлайн — покупатель уходит на страницу банка. */}
-            <p className="t-nav mt-4">{online ? c.paymentOnline : c.paymentCod}</p>
-            {online ? <p className="t-label t-muted mt-2 max-w-xl">{c.paymentOnlineNote}</p> : null}
+            {/* Онлайн или при получении — решает магазин настройкой. Чем платить
+                онлайн, выбирает покупатель, но только когда есть из чего:
+                радиокнопка из одного пункта обещала бы выбор, которого нет, —
+                тогда способ просто назван. Списка нет вовсе (старая админка,
+                модуль оплаты выключен) — пишем, как до выбора, без имени
+                сервиса: какой откроется, решит админка. */}
+            {choosePay ? (
+              <>
+                <PaymentChoice
+                  lang={lang}
+                  name="co-pay"
+                  providers={providers.providers}
+                  value={provider}
+                  onChange={setProvider}
+                  className="mt-6"
+                  // Пока заказ уходит, способ уже в теле запроса: переключатель
+                  // врал бы о том, куда уведут покупателя.
+                  disabled={sending}
+                />
+                <p className="t-label t-muted mt-4 max-w-xl">{c.paymentNote}</p>
+              </>
+            ) : onlyPay ? (
+              <>
+                <p className="t-nav mt-4">{onlyPay.title}</p>
+                <p className="t-label t-muted mt-2 max-w-xl">{`${onlyPay.note}. ${c.paymentNote}`}</p>
+              </>
+            ) : (
+              <>
+                <p className="t-nav mt-4">{online ? c.paymentOnline : c.paymentCod}</p>
+                {online ? <p className="t-label t-muted mt-2 max-w-xl">{c.paymentOnlineNote}</p> : null}
+              </>
+            )}
           </fieldset>
         </div>
 
@@ -828,43 +878,6 @@ function Field({
         </p>
       ) : null}
     </div>
-  )
-}
-
-/** Строка выбора: способ доставки или пункт выдачи. Как в корзине. */
-function Choice({
-  name,
-  id,
-  checked,
-  onChange,
-  title,
-  note,
-}: {
-  name: string
-  id?: string
-  checked: boolean
-  onChange: () => void
-  title: string
-  note?: string
-}) {
-  return (
-    <label
-      className="flex cursor-pointer items-start justify-between gap-4 border px-3 py-3"
-      style={{ borderColor: checked ? 'var(--color-ink)' : 'var(--color-rule)' }}
-    >
-      <span className="flex items-start gap-3">
-        <input
-          type="radio"
-          id={id}
-          name={name}
-          checked={checked}
-          onChange={onChange}
-          className="mt-1 accent-[var(--color-ink)]"
-        />
-        <span className="t-nav">{title}</span>
-      </span>
-      {note ? <span className="t-label t-muted shrink-0">{note}</span> : null}
-    </label>
   )
 }
 

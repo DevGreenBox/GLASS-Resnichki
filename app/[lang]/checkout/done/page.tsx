@@ -6,6 +6,9 @@ import { isLocale } from '@/lib/i18n'
 import { Header } from '@/components/site/Header'
 import { Footer } from '@/components/site/Footer'
 import { DonePayment } from '@/components/site/DonePayment'
+import { isOnlinePayment, paymentMethod } from '@/lib/admik'
+import { getPaymentProviders } from '@/lib/admik-payments'
+import { NO_PROVIDERS } from '@/lib/checkout'
 
 /**
  * «Заказ принят».
@@ -15,7 +18,9 @@ import { DonePayment } from '@/components/site/DonePayment'
  * этой страницы ключу не место — она открыта в истории браузера и попадает в
  * журналы, а заказ по ключу открывается без всякой проверки.
  *
- * Страница серверная: ничего, кроме номера, ей не нужно.
+ * Страница серверная: кроме номера, ей нужен только список способов
+ * онлайн-оплаты — для выбора у кнопки «Оплатить», если оплата не прошла. При
+ * оплате на месте его не спрашиваем: кнопки «Оплатить» там не бывает.
  */
 export async function generateMetadata({
   params,
@@ -40,6 +45,8 @@ export default async function CheckoutDonePage({
   const { lang } = await params
   if (!isLocale(lang)) notFound()
   const { number } = await searchParams
+  const providers =
+    number && isOnlinePayment(paymentMethod()) ? await getPaymentProviders() : NO_PROVIDERS
   const t = CONTENT[lang]
   const d = t.checkout.done
 
@@ -57,7 +64,7 @@ export default async function CheckoutDonePage({
         ) : null}
 
         {/* Итог онлайн-оплаты: сюда банк возвращает покупателя после формы. */}
-        {number ? <DonePayment lang={lang} number={number} /> : null}
+        {number ? <DonePayment lang={lang} number={number} providers={providers} /> : null}
 
         <p className="t-lead mt-8 max-w-xl">{d.lead}</p>
         <p className="t-label t-muted mt-4 max-w-xl">{d.note}</p>

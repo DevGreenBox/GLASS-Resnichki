@@ -7,12 +7,17 @@
  * из вкладки дают один заказ, а не три. Своего ключа не придумываем: ключ,
  * созданный на сервере, был бы новым на каждом запросе — то есть бесполезным.
  *
- * Оплата. Способ задаёт магазин переменной окружения, а не покупатель:
- * по умолчанию `cod` — при получении. Когда подключат эквайринг
- * (`ADMIK_PAYMENT_METHOD=card`), эта же ручка после создания заказа попросит у
- * админки платёжную ссылку и вернёт её витрине — та уведёт покупателя на
- * оплату. Сумму для оплаты считает админка по заказу в БД, витрина её не
- * передаёт.
+ * Оплата. Онлайн или при получении — решает магазин переменной окружения
+ * (`ADMIK_PAYMENT_METHOD`, по умолчанию `cod`). При онлайн-оплате (`card`)
+ * эта же ручка после создания заказа попросит у админки платёжную ссылку
+ * (`initPayment`) и вернёт её витрине — та уведёт покупателя на оплату.
+ * Ручку ссылки выбирает список способов админки: его нет — старая
+ * `/payments/tbank/init`, как до выбора; есть — `/payments/init`. Чем платить,
+ * когда способов несколько (Т-Банк, Продамус), выбирает покупатель: код
+ * приходит полем `paymentProvider` и уходит в админку как `provider`. Здесь он
+ * проверяется только по форме — предлагает ли магазин этот способ, знает
+ * админка, и чужой откажет 422. Нет поля — способ выбирает админка.
+ * Сумму для оплаты считает админка по заказу в БД, витрина её не передаёт.
  */
 
 import {
@@ -21,16 +26,18 @@ import {
   failJson,
   isOnlinePayment,
   money,
+  initPayment,
   okJson,
   parseDelivery,
   parseItems,
-  paymentInitBody,
+  parseProvider,
   paymentMethod,
   readJson,
   resolveItems,
   str,
 } from '@/lib/admik'
 import { getCatalog } from '@/lib/admik-catalog'
+import { getPaymentProviders } from '@/lib/admik-payments'
 import { validEmail, validName, validPhone, type OrderCreated } from '@/lib/checkout'
 import { DEFAULT_LOCALE, LOCALES } from '@/lib/i18n'
 
@@ -42,8 +49,6 @@ type AdmikOrder = {
   currency?: unknown
   accessToken?: unknown
 }
-
-type AdmikPayment = { paymentUrl?: unknown }
 
 export async function POST(request: Request): Promise<Response> {
   const body = await readJson(request)
@@ -80,6 +85,7 @@ export async function POST(request: Request): Promise<Response> {
   const promoCode = str(body.promoCode, 64)
   const comment = str(body.comment, 2000)
   const lang = LOCALES.find((l) => l === body.lang) ?? LOCALES[0]
+  const provider = parseProvider(body.paymentProvider)
   const idempotencyKey = request.headers.get('idempotency-key')?.trim().slice(0, 200)
 
   const refs = await resolveItems(items, products)
@@ -121,17 +127,17 @@ export async function POST(request: Request): Promise<Response> {
   if (isOnlinePayment(method)) {
     // На повтор оформления (тот же Idempotency-Key, админка вернула прежний
     // заказ) админка отдаёт ту же живую ссылку, а не создаёт второй платёж.
-    const pay = await admik<AdmikPayment>('/payments/tbank/init', {
-      method: 'POST',
-      body: paymentInitBody(request, lang, number, accessToken),
-    })
+    const { providers } = await getPaymentProviders()
+    const pay = await initPayment(request, lang, number, accessToken, providers, provider)
     // Заказ уже создан, и отменять его из-за неудавшейся инициации оплаты
     // нельзя. Витрина покажет «заказ принят» с кнопкой «Оплатить» — покупатель
     // повторит сам, а в журнале останется причина.
     if (pay.ok && typeof pay.data?.paymentUrl === 'string') {
       created.paymentUrl = pay.data.paymentUrl
     } else if (!pay.ok) {
-      console.error(`[checkout] заказ ${number} создан, но оплату инициировать не удалось (${pay.code})`)
+      console.error(
+        `[checkout] заказ ${number} создан, но оплату инициировать не удалось (${provider ?? 'способ по умолчанию'}: ${pay.status} ${pay.code})`,
+      )
     }
   }
 

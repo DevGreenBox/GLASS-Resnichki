@@ -6,6 +6,9 @@ import { isLocale } from '@/lib/i18n'
 import { Header } from '@/components/site/Header'
 import { Footer } from '@/components/site/Footer'
 import { OrderStatusView } from '@/components/site/OrderStatusView'
+import { isOnlinePayment, paymentMethod } from '@/lib/admik'
+import { getPaymentProviders } from '@/lib/admik-payments'
+import { NO_PROVIDERS } from '@/lib/checkout'
 
 /**
  * Статус заказа: `/<язык>/orders/<номер>`.
@@ -18,6 +21,11 @@ import { OrderStatusView } from '@/components/site/OrderStatusView'
  * Ключ доступа приходит параметром `?token=` и в метаданные не попадает: в
  * заголовке окна и в карточке ссылки стоит только номер. Читает его
  * клиентская часть — она же убирает его из адресной строки.
+ *
+ * Список способов онлайн-оплаты сервер берёт заранее (под минутным кэшем,
+ * lib/admik-payments): кнопка «Оплатить» даёт выбрать способ сразу, без
+ * второго запроса из браузера и без выбора, появляющегося через секунду.
+ * Магазин принимает оплату при получении — кнопки нет, и список не нужен.
  */
 export async function generateMetadata({
   params,
@@ -41,6 +49,7 @@ export default async function OrderPage({
 }) {
   const { lang, number } = await params
   if (!isLocale(lang)) notFound()
+  const providers = isOnlinePayment(paymentMethod()) ? await getPaymentProviders() : NO_PROVIDERS
 
   return (
     <>
@@ -49,7 +58,7 @@ export default async function OrderPage({
         {/* Границу ожидания требует сам Next: клиентская часть читает параметры
             адреса, и до гидратации их значение неизвестно. */}
         <Suspense fallback={<div className="wrap sec" style={{ minHeight: '40vh' }} />}>
-          <OrderStatusView lang={lang} number={number} />
+          <OrderStatusView lang={lang} number={number} providers={providers} />
         </Suspense>
       </main>
       <Footer lang={lang} />

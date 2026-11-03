@@ -11,7 +11,7 @@
  */
 
 import { admik, failJson, money, okJson } from '@/lib/admik'
-import type { OrderState } from '@/lib/checkout'
+import { isProviderCode, type OrderState } from '@/lib/checkout'
 
 export const dynamic = 'force-dynamic'
 
@@ -29,6 +29,7 @@ type AdmikOrderState = {
   currency?: unknown
   promoCode?: unknown
   paymentMethod?: unknown
+  paymentProvider?: unknown
   delivery?: { type?: unknown; city?: unknown; track?: unknown }
   items?: { name?: unknown; sku?: unknown; qty?: unknown; unitPrice?: unknown; lineTotal?: unknown; isGift?: unknown }[]
   createdAt?: unknown
@@ -65,6 +66,8 @@ export async function GET(
     currency: text(raw.currency) || 'RUB',
     promoCode: typeof raw.promoCode === 'string' ? raw.promoCode : null,
     paymentMethod: text(raw.paymentMethod),
+    // Кем начинали оплачивать — им же кнопка «Оплатить» предложит продолжить.
+    paymentProvider: isProviderCode(raw.paymentProvider) ? raw.paymentProvider : null,
     delivery: {
       type: text(raw.delivery?.type),
       city: typeof raw.delivery?.city === 'string' ? raw.delivery.city : null,

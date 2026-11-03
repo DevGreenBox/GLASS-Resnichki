@@ -82,6 +82,12 @@ export type OrderRequest = {
   comment?: string
   /** Язык витрины: от него зависит адрес, куда вернёт эквайринг. */
   lang: Locale
+  /**
+   * Способ онлайн-оплаты, который выбрал покупатель (`tbank`, `prodamus`).
+   * Уходит, только когда выбор был: при одном способе или без списка решает
+   * админка — её способ по умолчанию.
+   */
+  paymentProvider?: string
 }
 
 export type OrderCreated = {
@@ -112,6 +118,11 @@ export type OrderState = {
   currency: string
   promoCode: string | null
   paymentMethod: string
+  /**
+   * Кем заказ начинали оплачивать (`tbank`, `prodamus`); `null` — оплату ещё
+   * не начинали. Необязательно: админка до выбора способа поля не отдаёт.
+   */
+  paymentProvider?: string | null
   delivery: { type: string; city: string | null; track: string | null }
   items: QuoteLine[]
   createdAt: string
@@ -181,6 +192,30 @@ export function validPhone(v: string): boolean {
 }
 
 /* ─── Оплата ───────────────────────────────────────────────────────────── */
+
+/**
+ * Способы онлайн-оплаты, которые предлагает магазин: коды провайдеров в
+ * порядке показа и тот, что отмечен заранее. Пустой список — админка списка не
+ * дала (модуль выключен, админка старее выбора, не ответила): тогда выбора нет,
+ * и способ решает сама админка.
+ */
+export type PaymentProviders = { providers: string[]; default: string | null }
+
+export const NO_PROVIDERS: PaymentProviders = { providers: [], default: null }
+
+/**
+ * Код провайдера по форме, а не по списку: список знает админка, и она же
+ * откажет (422) в способе, которого магазин не предлагает. Витрине достаточно
+ * не пропустить к ней мусор — строку произвольной длины или с разметкой.
+ */
+export function isProviderCode(v: unknown): v is string {
+  return typeof v === 'string' && /^[a-z][a-z0-9_]{1,31}$/.test(v)
+}
+
+/** Выбирать есть из чего — только из двух способов и больше. */
+export function canChooseProvider(p: PaymentProviders): boolean {
+  return p.providers.length >= 2
+}
 
 /**
  * Можно ли предложить покупателю «Оплатить».
