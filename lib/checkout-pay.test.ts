@@ -34,8 +34,11 @@ import {
   reorderLines,
   retryAfterSeconds,
   shopContacts,
+  statusText,
   waitMinutes,
 } from './checkout-pay.ts'
+import { DELIVERY_STATUSES, ORDER_STATUSES, PAYMENT_STATUSES } from './checkout.ts'
+import { CONTENT } from './content.ts'
 
 describe('paymentFlag: признак в адресе', () => {
   it('failed — отказ банка, return — вернулся со страницы оплаты, error — ссылка не выдана', () => {
@@ -818,5 +821,60 @@ describe('newIdempotencyKey: ключ заказа в любом браузер�
     const b = newIdempotencyKey(null)
     assert.match(a, uuid)
     assert.notEqual(a, b)
+  })
+})
+
+/**
+ * Статусы на странице заказа (аудит B-08): админка отдаёт подписи только
+ * по-русски, и на /en и /ar покупатель читал «Новый», «Ожидает».
+ */
+describe('statusText: статус заказа на языке витрины по коду', () => {
+  const kinds = [
+    ['order', ORDER_STATUSES],
+    ['payment', PAYMENT_STATUSES],
+    ['delivery', DELIVERY_STATUSES],
+  ] as const
+
+  it('каждый код админки переведён на все три языка — русская подпись админки не нужна', () => {
+    for (const lang of ['ru', 'en', 'ar'] as const) {
+      for (const [kind, codes] of kinds) {
+        for (const code of codes) {
+          const text = statusText(CONTENT[lang].checkout.status.codes[kind], code, 'ПОДПИСЬ АДМИНКИ')
+          assert.ok(text && text !== 'ПОДПИСЬ АДМИНКИ', `${lang} ${kind} ${code}`)
+        }
+      }
+    }
+  })
+  it('en и ar — не кириллицей; ar — арабским письмом', () => {
+    for (const [kind, codes] of kinds) {
+      for (const code of codes) {
+        assert.doesNotMatch(statusText(CONTENT.en.checkout.status.codes[kind], code, ''), /[а-яё]/i, `en ${kind} ${code}`)
+        assert.match(statusText(CONTENT.ar.checkout.status.codes[kind], code, ''), /[\u0600-\u06ff]/, `ar ${kind} ${code}`)
+      }
+    }
+  })
+  it('по-английски и по-арабски — по коду, а не подписью админки', () => {
+    assert.equal(statusText(CONTENT.en.checkout.status.codes.order, 'shipped', 'Отгружен'), 'Shipped')
+    assert.equal(statusText(CONTENT.en.checkout.status.codes.payment, 'pending', 'Ожидает'), 'Awaiting payment')
+    assert.equal(statusText(CONTENT.en.checkout.status.codes.delivery, 'in_transit', 'В пути'), 'In transit')
+    assert.equal(statusText(CONTENT.ar.checkout.status.codes.order, 'new', 'Новый'), 'جديد')
+  })
+  it('по-русски — те же слова, что у админки (lib/orders/labels.ts): письмо и страница не спорят', () => {
+    const ru = CONTENT.ru.checkout.status.codes
+    assert.equal(ru.order.shipped, 'Отгружен')
+    assert.equal(ru.order.awaiting_payment, 'Ожидает оплаты')
+    assert.equal(ru.payment.failed, 'Ошибка')
+    assert.equal(ru.delivery.in_transit, 'В пути')
+  })
+  it('незнакомый код — подпись админки: новый статус появится раньше перевода', () => {
+    assert.equal(statusText(CONTENT.en.checkout.status.codes.order, 'on_hold', 'На удержании'), 'На удержании')
+  })
+  it('незнакомый код без подписи — сам код; ничего нет — пусто (ячейка покажет «—»)', () => {
+    assert.equal(statusText(CONTENT.ar.checkout.status.codes.delivery, 'lost', ''), 'lost')
+    assert.equal(statusText(CONTENT.ar.checkout.status.codes.delivery, '', ''), '')
+  })
+  it('код вроде constructor — не ключ словаря, а незнакомый код', () => {
+    assert.equal(statusText(CONTENT.ru.checkout.status.codes.order, 'constructor', 'Подпись'), 'Подпись')
+    assert.equal(statusText(CONTENT.ru.checkout.status.codes.order, 'toString', ''), 'toString')
   })
 })

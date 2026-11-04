@@ -8,6 +8,7 @@
 
 import type { Locale, PluralForms } from './i18n'
 import type { PromoReason } from './checkout-pay'
+import type { StatusNames } from './checkout'
 
 export const BRAND = 'GLASS'
 export const BRAND_SUB = 'OWM'
@@ -535,6 +536,12 @@ type Dict = {
        */
       refundDue: string
       refunded: string
+      /**
+       * Статусы заказа, оплаты и доставки по коду админки (аудит B-08): её
+       * подписи — только по-русски. По-русски здесь те же слова, что у неё
+       * (`lib/orders/labels.ts` админки): письмо и страница заказа не спорят.
+       */
+      codes: StatusNames
     }
     /** Онлайн-оплата: итог после банка и повторная попытка. */
     pay: {
@@ -1113,6 +1120,34 @@ const ru: Dict = {
       retry: 'Попробовать ещё раз',
       refundDue: 'Ожидает возврата',
       refunded: 'Возвращено',
+      codes: {
+        order: {
+          new: 'Новый',
+          awaiting_payment: 'Ожидает оплаты',
+          paid: 'Оплачен',
+          packed: 'Собран',
+          shipped: 'Отгружен',
+          delivered: 'Доставлен',
+          completed: 'Завершён',
+          cancelled: 'Отменён',
+          refunded: 'Возврат',
+        },
+        payment: {
+          pending: 'Ожидает',
+          authorized: 'Авторизована',
+          paid: 'Оплачена',
+          failed: 'Ошибка',
+          refunded: 'Возврат',
+        },
+        delivery: {
+          pending: 'Ожидает',
+          registered: 'Зарегистрирована',
+          in_transit: 'В пути',
+          delivered: 'Доставлена',
+          returned: 'Возврат',
+          cancelled: 'Отменена',
+        },
+      },
     },
     pay: {
       pay: 'Оплатить заказ',
@@ -1657,6 +1692,34 @@ const en: Dict = {
       retry: 'Try again',
       refundDue: 'Awaiting refund',
       refunded: 'Refunded',
+      codes: {
+        order: {
+          new: 'New',
+          awaiting_payment: 'Awaiting payment',
+          paid: 'Paid',
+          packed: 'Packed',
+          shipped: 'Shipped',
+          delivered: 'Delivered',
+          completed: 'Completed',
+          cancelled: 'Cancelled',
+          refunded: 'Returned',
+        },
+        payment: {
+          pending: 'Awaiting payment',
+          authorized: 'Authorised by the bank',
+          paid: 'Paid',
+          failed: 'Failed',
+          refunded: 'Refunded',
+        },
+        delivery: {
+          pending: 'Awaiting dispatch',
+          registered: 'Booked with the courier',
+          in_transit: 'In transit',
+          delivered: 'Delivered',
+          returned: 'Returned',
+          cancelled: 'Cancelled',
+        },
+      },
     },
     pay: {
       pay: 'Pay for the order',
@@ -2200,6 +2263,34 @@ const ar: Dict = {
       retry: 'إعادة المحاولة',
       refundDue: 'بانتظار الاسترداد',
       refunded: 'تم الاسترداد',
+      codes: {
+        order: {
+          new: 'جديد',
+          awaiting_payment: 'بانتظار الدفع',
+          paid: 'مدفوع',
+          packed: 'جاهز للشحن',
+          shipped: 'تم الشحن',
+          delivered: 'تم التسليم',
+          completed: 'مكتمل',
+          cancelled: 'ملغى',
+          refunded: 'مُرتجع',
+        },
+        payment: {
+          pending: 'بانتظار الدفع',
+          authorized: 'محجوز لدى البنك',
+          paid: 'مدفوع',
+          failed: 'لم ينجح',
+          refunded: 'تم الاسترداد',
+        },
+        delivery: {
+          pending: 'بانتظار الشحن',
+          registered: 'مسجَّل لدى شركة التوصيل',
+          in_transit: 'في الطريق',
+          delivered: 'تم التسليم',
+          returned: 'مُرتجع',
+          cancelled: 'ملغى',
+        },
+      },
     },
     pay: {
       pay: 'ادفع ثمن الطلب',

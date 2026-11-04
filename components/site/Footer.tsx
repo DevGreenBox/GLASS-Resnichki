@@ -125,16 +125,22 @@ export async function Footer({ lang }: { lang: Locale }) {
             <p className="t-h2">{BRAND}</p>
             <p className="t-label t-muted pt-1">{BRAND_SUB}</p>
             {/* Телефон и почта продавца — из админки. Ссылка на страницу
-                контактов не дублируется: она стоит в колонке «Помощь». */}
+                контактов не дублируется: она стоит в колонке «Помощь».
+                `dir="ltr"` изолирует направление: в арабской витрине номер
+                печатался задом наперёд — «000-00-00 900 7+». */}
             <div className="pt-6">
               {seller.phone ? (
                 <p className="t-label t-muted">
-                  <a href={`tel:${seller.phone.replace(/[^+\d]/g, '')}`}>{seller.phone}</a>
+                  <a href={`tel:${seller.phone.replace(/[^+\d]/g, '')}`} dir="ltr">
+                    {seller.phone}
+                  </a>
                 </p>
               ) : null}
               {seller.email ? (
                 <p className="t-label t-muted">
-                  <a href={`mailto:${seller.email}`}>{seller.email}</a>
+                  <a href={`mailto:${seller.email}`} dir="ltr">
+                    {seller.email}
+                  </a>
                 </p>
               ) : null}
             </div>

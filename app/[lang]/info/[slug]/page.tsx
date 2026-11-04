@@ -398,9 +398,11 @@ function DeliveryTable({ lang }: { lang: Locale }) {
  */
 function ContactList({ lang, seller }: { lang: Locale; seller: Seller }) {
   const t = CONTENT[lang]
+  /* Телефон и почта — слева направо в любой витрине (`ltr`): в арабской номер
+     без изоляции печатался задом наперёд — «000-00-00 900 7+». */
   const rows = [
-    { label: t.info.contacts.phone, value: seller.phone },
-    { label: 'E-mail', value: seller.email },
+    { label: t.info.contacts.phone, value: seller.phone, ltr: true },
+    { label: 'E-mail', value: seller.email, ltr: true },
     { label: t.info.contacts.address, value: seller.address },
     /* Изготовитель — юридическое имя производителя товара; продавец ниже
        отдельной строкой, это разные лица и путать их нельзя. */
@@ -415,7 +417,7 @@ function ContactList({ lang, seller }: { lang: Locale; seller: Seller }) {
           className="flex flex-wrap items-baseline justify-between gap-4 border-t border-[var(--color-rule)] py-4"
         >
           <dt className="t-label t-muted">{r.label}</dt>
-          <dd className="t-nav">{r.value}</dd>
+          <dd className="t-nav">{r.ltr ? <bdi dir="ltr">{r.value}</bdi> : r.value}</dd>
         </div>
       ))}
     </dl>

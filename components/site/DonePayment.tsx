@@ -223,9 +223,13 @@ export function DonePayment({
   return (
     <>
       <h1 className="t-h2">{cancelled ? d.cancelledTitle : d.title}</h1>
+      {/* Номер — в изоляции направления: в арабской витрине дефисы номера
+          иначе переставились бы справа налево. */}
       <p className="mt-8">
         <span className="t-label t-muted block">{d.number}</span>
-        <span className="t-h3 block pt-1">{number}</span>
+        <span className="t-h3 block pt-1">
+          <bdi dir="ltr">{number}</bdi>
+        </span>
       </p>
       {total ? (
         <div className="mt-6">

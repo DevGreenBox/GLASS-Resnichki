@@ -6,10 +6,19 @@ import { useEffect, useState } from 'react'
 import { CONTENT, type Seller } from '@/lib/content'
 import { INTL_LOCALE, chargeAmounts, formatAmount, type Locale } from '@/lib/i18n'
 import { useStore } from '@/components/StoreProvider'
-import { orderCountry, orderToken, saveOrder } from '@/lib/orders-store'
+import { orderCountry, orderLang, orderToken, saveOrder } from '@/lib/orders-store'
 import type { ApiErrorCode, CountryProviders, OrderState } from '@/lib/checkout'
 import { NO_COUNTRY_PROVIDERS, isApiError, isPayable } from '@/lib/checkout'
-import { cancelKind, orderPayNote, paymentCell, paymentFlag, pollStep, providersFor, shopContacts } from '@/lib/checkout-pay'
+import {
+  cancelKind,
+  orderPayNote,
+  paymentCell,
+  paymentFlag,
+  pollStep,
+  providersFor,
+  shopContacts,
+  statusText,
+} from '@/lib/checkout-pay'
 import { usePageRestore } from '@/lib/page-restore'
 import { OrderCancelled } from '@/components/site/OrderCancelled'
 import { PayButton } from '@/components/site/PayButton'
@@ -76,6 +85,14 @@ async function loadOrder(number: string, token: string | null, signal: AbortSign
  * из шапки: раньше у оплаченного заказа «менялась» сумма при её смене (аудит
  * B-03). Справочная сумма в валюте витрины («≈») — только пока заказ ждёт
  * оплаты: тогда же кнопка «Оплатить» называет сумму списания.
+ *
+ * Статусы — на языке витрины по коду (`statusText`): подписи админки только
+ * русские и остаются запасными (аудит B-08).
+ *
+ * Ссылка из письма ведёт на `/orders/<номер>` без языка, и сервер берёт язык
+ * браузера. Заказ оформляли в этом браузере на другом языке — страница
+ * переводит на него (`orderLang`). Заказ с другого устройства — языка в
+ * браузере нет, и в заказе админки его тоже нет: остаётся язык браузера.
  */
 type State =
   | { kind: 'loading' }
@@ -128,7 +145,18 @@ export function OrderStatusView({
       saveOrder(number, fromLink.trim())
       const rest = new URLSearchParams(window.location.search)
       rest.delete('token')
-      router.replace(rest.size ? `${pathname}?${rest}` : pathname, { scroll: false })
+      const query = rest.size ? `?${rest}` : ''
+      // Заказ оформляли в этом браузере на другом языке, а язык ссылки из
+      // письма выбрал сервер по браузеру — ведём на язык заказа. Ключ уже в
+      // хранилище, в адрес он не нужен. Переход полный, `location.replace`:
+      // у каждого языка свой корневой макет (`<html lang dir>`), и Next всё
+      // равно перезагрузил бы страницу.
+      const home = orderLang(number)
+      if (home && home !== lang) {
+        window.location.replace(`/${home}/orders/${encodeURIComponent(number)}${query}`)
+        return
+      }
+      router.replace(`${pathname}${query}`, { scroll: false })
     }
 
     // Запрос уходит и без ключа. Своей проверки «ключа нет — значит не
@@ -146,7 +174,7 @@ export function OrderStatusView({
         setState({ kind: 'error', code: 'upstream', hadToken: Boolean(token) })
       })
     return () => ctrl.abort()
-  }, [number, fromLink, pathname, router, attempt])
+  }, [number, fromLink, pathname, router, attempt, lang])
 
   // Способы — страны, с которой заказ оформляли в этом браузере; заказ из
   // письма на другом устройстве — без страны (lib/checkout-pay, `providersFor`).
@@ -207,7 +235,11 @@ export function OrderStatusView({
 
   return (
     <section className="wrap sec">
-      <h1 className="t-h2">{`${s.title} ${number}`}</h1>
+      {/* Номер — латиницей и цифрами: в арабской витрине без изоляции его
+          дефисы переставились бы справа налево. */}
+      <h1 className="t-h2">
+        {s.title} <bdi dir="ltr">{number}</bdi>
+      </h1>
 
       {state.kind === 'loading' ? (
         <p className="t-lead t-muted mt-8" aria-live="polite">
@@ -241,19 +273,31 @@ export function OrderStatusView({
       {state.kind === 'ok' ? (
         <div className="mt-10 grid gap-12 lg:grid-cols-12 lg:gap-[var(--col-gap)]">
           <div className="lg:col-span-7">
-            {/* Подписи статусов приходят из админки: она ведёт их список, и
-                своя карта статусов на витрине разошлась бы с ней молча. Кроме
-                «Оплаты» у отменённого или возвращённого заказа с деньгами
-                (`paymentCell`): там своя — «Ожидает возврата» или «Возвращено». */}
+            {/* Статусы — по коду, на языке витрины: подписи админки только
+                русские, и на /en и /ar покупатель читал «Новый», «Ожидает»
+                (аудит B-08). Код, которого витрина не знает, — подписью
+                админки. «Оплата» у отменённого или возвращённого заказа с
+                деньгами (`paymentCell`) — своя: «Ожидает возврата» или
+                «Возвращено». */}
             <dl className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
-              <Cell label={s.state} value={state.order.statusLabel} strong />
-              <Cell label={s.payment} value={payCell ? s[payCell] : state.order.paymentStatusLabel} />
-              <Cell label={s.shipping} value={state.order.deliveryStatusLabel} />
+              <Cell label={s.state} value={statusText(s.codes.order, state.order.status, state.order.statusLabel)} strong />
+              <Cell
+                label={s.payment}
+                value={
+                  payCell
+                    ? s[payCell]
+                    : statusText(s.codes.payment, state.order.paymentStatus, state.order.paymentStatusLabel)
+                }
+              />
+              <Cell
+                label={s.shipping}
+                value={statusText(s.codes.delivery, state.order.deliveryStatus, state.order.deliveryStatusLabel)}
+              />
               {state.order.delivery.city ? (
                 <Cell label={s.city} value={state.order.delivery.city} />
               ) : null}
               {state.order.delivery.track ? (
-                <Cell label={s.track} value={state.order.delivery.track} />
+                <Cell label={s.track} value={<bdi dir="ltr">{state.order.delivery.track}</bdi>} />
               ) : null}
               {state.order.createdAt ? (
                 <Cell label={s.placed} value={formatDate(state.order.createdAt, lang)} />
@@ -388,7 +432,7 @@ function formatDate(iso: string, lang: Locale): string {
   return new Intl.DateTimeFormat(INTL_LOCALE[lang], { dateStyle: 'long' }).format(date)
 }
 
-function Cell({ label, value, strong = false }: { label: string; value: string; strong?: boolean }) {
+function Cell({ label, value, strong = false }: { label: string; value: React.ReactNode; strong?: boolean }) {
   return (
     <div>
       <dt className="t-label t-muted">{label}</dt>

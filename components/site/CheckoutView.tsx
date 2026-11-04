@@ -681,8 +681,9 @@ export function CheckoutView({
       const order = (payload as { data: OrderCreated }).data
       // Токен — единственный ключ к статусу заказа, и выдаётся он один раз.
       // Страна — рядом: «Оплатить» на странице заказа возьмёт способы той же
-      // страны, что предлагались здесь.
-      saveOrder(order.number, order.accessToken, country)
+      // страны, что предлагались здесь. Язык — тоже: по ссылке из письма
+      // страница заказа откроется на нём, а не на языке браузера.
+      saveOrder(order.number, order.accessToken, country, lang)
       setPlaced(order.number)
       clear()
       // Только https (lib/checkout-pay, `paymentUrl`); иная ссылка — как не выданная.

@@ -6,7 +6,7 @@
 
 import { afterEach, describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { RECENT_MS, orderCountry, orderToken, pickRecent, recentOrders, saveOrder, type SavedOrder } from './orders-store.ts'
+import { RECENT_MS, orderCountry, orderLang, orderToken, pickRecent, recentOrders, saveOrder, type SavedOrder } from './orders-store.ts'
 
 /** Хранилище, к которому браузер не пускает: любое обращение бросает, как SecurityError. */
 function denyStorage() {
@@ -77,6 +77,37 @@ describe('orders-store', () => {
     fakeStorage()
     saveOrder('GLS-2026-000107', 'tok-107')
     assert.equal(orderCountry('GLS-2026-000107'), null)
+  })
+
+  it('язык оформления хранится рядом с ключом — ссылка из письма ведёт на него', () => {
+    const data = fakeStorage()
+    saveOrder('GLS-2026-000108', 'tok-108', 'AE', 'ar')
+    assert.equal(orderLang('GLS-2026-000108'), 'ar')
+    assert.match(data.get('glass.orders.v1') ?? '', /"lang":"ar"/)
+    assert.equal(orderLang('GLS-2026-000997'), null)
+  })
+
+  it('ссылка из письма приходит без языка — сохранённый язык заказа не теряется', () => {
+    fakeStorage()
+    saveOrder('GLS-2026-000109', 'tok-109', 'KZ', 'en')
+    saveOrder('GLS-2026-000109', 'tok-109')
+    assert.equal(orderLang('GLS-2026-000109'), 'en')
+    assert.equal(orderCountry('GLS-2026-000109'), 'KZ')
+  })
+
+  it('хранилище запрещено — язык до конца жизни вкладки держит память', () => {
+    denyStorage()
+    saveOrder('GLS-2026-000110', 'tok-110', 'RU', 'en')
+    saveOrder('GLS-2026-000110', 'tok-110')
+    assert.equal(orderLang('GLS-2026-000110'), 'en')
+  })
+
+  it('заказ без языка (оформлен до него) или с чужим языком в хранилище — языка нет', () => {
+    const data = fakeStorage()
+    saveOrder('GLS-2026-000111', 'tok-111', 'RU')
+    assert.equal(orderLang('GLS-2026-000111'), null)
+    data.set('glass.orders.v1', JSON.stringify([{ number: 'GLS-2026-000112', token: 'tok-112', at: 1, lang: 'de' }]))
+    assert.equal(orderLang('GLS-2026-000112'), null)
   })
 
   it('пустой номер или ключ не сохраняются', () => {

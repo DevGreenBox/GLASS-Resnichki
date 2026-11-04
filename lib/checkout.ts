@@ -117,12 +117,44 @@ export type OrderCreated = {
   paymentError?: true
 }
 
+/**
+ * Коды статусов заказа, оплаты и доставки — те же, что у админки
+ * (`lib/orders/types.ts`). По ним витрина пишет статус на языке покупателя
+ * (`checkout.status.codes` в lib/content, `statusText` в lib/checkout-pay).
+ */
+export const ORDER_STATUSES = [
+  'new',
+  'awaiting_payment',
+  'paid',
+  'packed',
+  'shipped',
+  'delivered',
+  'completed',
+  'cancelled',
+  'refunded',
+] as const
+export const PAYMENT_STATUSES = ['pending', 'authorized', 'paid', 'failed', 'refunded'] as const
+export const DELIVERY_STATUSES = ['pending', 'registered', 'in_transit', 'delivered', 'returned', 'cancelled'] as const
+
+/** Слова для кодов статусов на одном языке витрины. */
+export type StatusNames = {
+  order: Record<(typeof ORDER_STATUSES)[number], string>
+  payment: Record<(typeof PAYMENT_STATUSES)[number], string>
+  delivery: Record<(typeof DELIVERY_STATUSES)[number], string>
+}
+
 export type OrderState = {
   number: string
-  /** Коды статусов — для решений (показывать ли «Оплатить»), подписи — для глаз. */
+  /** Коды статусов — для решений (показывать ли «Оплатить») и для подписи на языке витрины. */
   status: string
   paymentStatus: string
-  /** Готовые подписи статусов приходят из админки — она источник правды. */
+  /** Пустая строка — админка код не отдала. */
+  deliveryStatus: string
+  /**
+   * Подписи статусов из админки — только по-русски. Витрина пишет статус по
+   * коду сама, на языке покупателя; подпись админки — запасная, для кода,
+   * которого витрина ещё не знает (аудит B-08).
+   */
   statusLabel: string
   paymentStatusLabel: string
   deliveryStatusLabel: string

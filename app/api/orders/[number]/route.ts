@@ -19,6 +19,7 @@ type AdmikOrderState = {
   number?: unknown
   status?: unknown
   paymentStatus?: unknown
+  deliveryStatus?: unknown
   statusLabel?: unknown
   paymentStatusLabel?: unknown
   deliveryStatusLabel?: unknown
@@ -56,6 +57,7 @@ export async function GET(
     number: text(raw.number) || number,
     status: text(raw.status),
     paymentStatus: text(raw.paymentStatus),
+    deliveryStatus: text(raw.deliveryStatus),
     statusLabel: text(raw.statusLabel),
     paymentStatusLabel: text(raw.paymentStatusLabel),
     deliveryStatusLabel: text(raw.deliveryStatusLabel),

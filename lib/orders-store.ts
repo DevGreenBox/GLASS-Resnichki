@@ -11,6 +11,8 @@
  * вернуться к заказу с того же устройства, ничего не вводя.
  */
 
+import type { Locale } from './i18n'
+
 const KEY = 'glass.orders.v1'
 /** Больше десяти последних заказов в браузере держать незачем. */
 const LIMIT = 10
@@ -24,7 +26,7 @@ const LIMIT = 10
  * Переходы внутри сайта вкладку не перезагружают, поэтому ключ доживает и до
  * «заказ принят» после оформления.
  */
-const memory = new Map<string, { token: string; at: number; country?: string }>()
+const memory = new Map<string, { token: string; at: number; country?: string; lang?: Locale }>()
 
 /**
  * `country` — страна, с которой заказ оформляли. Способы онлайн-оплаты у
@@ -33,8 +35,25 @@ const memory = new Map<string, { token: string; at: number; country?: string }>(
  * заказе админки страны нет, поэтому помнит её только браузер; заказ,
  * открытый ссылкой из письма на другом устройстве, платится без страны — по
  * правилу «остальных стран».
+ *
+ * `lang` — язык витрины, на котором заказ оформляли. Ссылка из письма ведёт
+ * на `/orders/<номер>` без языка, и сервер выбирает его по заголовку браузера;
+ * страница заказа по `lang` переводит покупателя на язык заказа (`orderLang`).
+ * Языка в заказе админки тоже нет — на другом устройстве остаётся язык браузера.
  */
-export type SavedOrder = { number: string; token: string; at: number; country?: string }
+export type SavedOrder = { number: string; token: string; at: number; country?: string; lang?: Locale }
+
+/**
+ * Языки витрины — для проверки того, что лежит в хранилище. Список свой, а
+ * не `LOCALES` из lib/i18n: файл исполняет `node --test` без сборки, и брать
+ * из соседнего модуля можно только типы. Расходиться спискам не даёт тип —
+ * без нового языка здесь `Record<Locale, true>` не соберётся.
+ */
+const LANGS: Record<Locale, true> = { ru: true, en: true, ar: true }
+
+function isLang(v: unknown): v is Locale {
+  return typeof v === 'string' && Object.hasOwn(LANGS, v)
+}
 
 function read(): SavedOrder[] {
   try {
@@ -52,14 +71,15 @@ function read(): SavedOrder[] {
   }
 }
 
-export function saveOrder(number: string, token: string, country?: string): void {
+export function saveOrder(number: string, token: string, country?: string, lang?: Locale): void {
   if (!number || !token) return
   const saved = read()
-  // Ссылка из письма приходит без страны: страну, сохранённую при оформлении,
+  // Ссылка из письма приходит без страны и языка: сохранённые при оформлении
   // повторное сохранение ключа не стирает.
   const before = saved.find((o) => o.number === number)
   const known = country || memory.get(number)?.country || before?.country
-  const place = known ? { country: known } : {}
+  const said = [lang, memory.get(number)?.lang, before?.lang].find(isLang)
+  const place = { ...(known ? { country: known } : {}), ...(said ? { lang: said } : {}) }
   // Время — первого знакомства браузера с заказом, а не последнего сохранения
   // ключа: открытая ссылка из письма не делает недельный заказ «только что
   // оформленным» в блоке на пустой корзине (`recentOrders`).
@@ -82,6 +102,12 @@ export function orderToken(number: string): string | null {
 export function orderCountry(number: string): string | null {
   const country = memory.get(number)?.country ?? read().find((o) => o.number === number)?.country
   return typeof country === 'string' && country ? country : null
+}
+
+/** Язык витрины, на котором заказ оформляли в этом браузере; нет или не наш — `null`. */
+export function orderLang(number: string): Locale | null {
+  const lang = memory.get(number)?.lang ?? read().find((o) => o.number === number)?.lang
+  return isLang(lang) ? lang : null
 }
 
 export function lastOrder(): SavedOrder | null {
