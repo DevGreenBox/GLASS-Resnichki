@@ -6,17 +6,27 @@ import { useEffect, useState } from 'react'
 import { CONTENT, PRICE_BLANK } from '@/lib/content'
 import { COUNTRIES, countryLabel, type Locale, formatLength } from '@/lib/i18n'
 import { useCatalog } from '@/components/CatalogProvider'
-import { promoDiscount, useStore } from '@/components/StoreProvider'
+import { useStore } from '@/components/StoreProvider'
 import { PhotoBlank } from '@/components/site/PhotoBlank'
 import { RecentOrders, useRecentOrders } from '@/components/site/RecentOrders'
 import { Select } from '@/components/site/Select'
 import { servedOnline } from '@/lib/checkout-delivery'
+import type { CheckoutItem, Quote } from '@/lib/checkout'
+import { promoView, samePromo, type PromoQuote } from '@/lib/checkout-pay'
 
 /**
  * Корзина.
  *
- * Считает на клиенте и мгновенно: количество и промокод меняют сумму без
- * перезагрузки — это требование брифа.
+ * Считает на клиенте и мгновенно: количество меняет сумму без перезагрузки —
+ * это требование брифа.
+ *
+ * Промокод — нет: своего списка кодов у витрины нет, действует ли код и какая
+ * по нему скидка, знает только админка. Применённый код корзина проверяет её
+ * расчётом (`/api/checkout/quote` без доставки) и пишет под полем то, что он
+ * ответил: «применён» и скидку, «принят — скидка появится, когда выберете
+ * доставку» или причину отказа (lib/checkout-pay, `promoView`). Раньше корзина
+ * знала два демонстрационных кода и сама давала по ним скидку, которой
+ * админка не признавала, а настоящий код из админки отвергала (аудит A-09).
  *
  * Доставку корзина не считает и не обещает. Её цену, бесплатный порог и способ
  * знает только админка, и считает она по городу из подсказки СДЭК, а город
@@ -29,6 +39,8 @@ import { servedOnline } from '@/lib/checkout-delivery'
 
 export function CartView({ lang }: { lang: Locale }) {
   const t = CONTENT[lang]
+  // Тексты промокода общие с оформлением: причины отказа, «Считаем…», сбой.
+  const co = t.checkout
   const { products, ok } = useCatalog()
   const { cart, setQty, remove, add, promo, applyPromo, clearPromo, price, country, setCountry, ready } =
     useStore()
@@ -37,7 +49,22 @@ export function CartView({ lang }: { lang: Locale }) {
   const [undo, setUndo] = useState<{ id: string; variant: string; qty: number } | null>(null)
   const [code, setCode] = useState('')
   const blank = PRICE_BLANK[lang]
+  // «Применить» на пустом поле: сказать словами, что применять нечего.
   const [promoError, setPromoError] = useState(false)
+  /*
+    Ответ расчёта админки на промокод — с телом запроса (`key`) и кодом, на
+    которые он ответ. Скидка верна только для той корзины, о которой
+    спрашивали; что сказать о самом коде, видно и по прежнему расчёту на этот
+    код, пока считается новый (`promoView`).
+  */
+  const [promoCheck, setPromoCheck] = useState<{
+    key: string
+    promo: string
+    quote: PromoQuote | null
+    failed: boolean
+  } | null>(null)
+  // Повтор проверки после сбоя: смена числа заново отправляет тот же запрос.
+  const [promoTry, setPromoTry] = useState(0)
   // Свежие заказы этого браузера — для пустой корзины: «Назад» из банка
   // приводит сюда уже без корзины, и путь к заказу должен быть на виду.
   const recent = useRecentOrders()
@@ -60,7 +87,69 @@ export function CartView({ lang }: { lang: Locale }) {
     .filter((l): l is NonNullable<typeof l> => l !== null)
 
   const subtotal = lines.reduce((s, l) => s + l.product.price * l.qty, 0)
-  const discount = Math.round(subtotal * promoDiscount(promo))
+
+  // Тело расчёта промокода — оно же его ключ: позиции и код, без доставки.
+  // Строка, а не объект: эффект ниже зависит от её значения.
+  const promoRequest =
+    promo && lines.length
+      ? JSON.stringify({
+          items: lines.map((l): CheckoutItem => ({ slug: l.product.slug, sku: l.variant, qty: l.qty })),
+          promoCode: promo,
+        })
+      : ''
+
+  useEffect(() => {
+    if (!promoRequest) return
+    const asked = (JSON.parse(promoRequest) as { promoCode: string }).promoCode
+    const ctrl = new AbortController()
+    // После паузы, как на оформлении: «+» три раза подряд — один расчёт.
+    const id = setTimeout(() => {
+      // Сбой — без прежнего ответа на другой код; на этот же — с ним.
+      const failed = () =>
+        setPromoCheck((prev) => ({
+          key: promoRequest,
+          promo: asked,
+          quote: prev && samePromo(prev.promo, asked) ? prev.quote : null,
+          failed: true,
+        }))
+      fetch('/api/checkout/quote', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: promoRequest,
+        signal: ctrl.signal,
+      })
+        .then(async (res) => {
+          const payload: unknown = await res.json().catch(() => null)
+          if (ctrl.signal.aborted) return
+          const data = res.ok ? (payload as { data?: Quote } | null)?.data : undefined
+          if (data) setPromoCheck({ key: promoRequest, promo: asked, quote: data, failed: false })
+          else failed()
+        })
+        .catch(() => {
+          // Отмена прежнего запроса — не сбой: его ответ уже не нужен.
+          if (!ctrl.signal.aborted) failed()
+        })
+    }, 350)
+    return () => {
+      clearTimeout(id)
+      ctrl.abort()
+    }
+  }, [promoRequest, promoTry])
+
+  // Расчёт на этот код — свежий или прежний; свежий — ровно на эту корзину.
+  // Расчёт на эту корзину не удался — так и говорим, прежний ответ не в счёт.
+  const promoFor = promo && promoCheck && samePromo(promoCheck.promo, promo) ? promoCheck : null
+  const promoFresh = promoFor !== null && promoFor.key === promoRequest
+  const promoFailed = promoFresh && promoFor.failed
+  const view = promoView({
+    applied: promo ?? '',
+    quote: promoFailed ? null : (promoFor?.quote ?? null),
+    failed: promoFailed,
+  })
+  // Скидку называет админка, и только на эту корзину. Пока она считается —
+  // «Считаем…» в строке скидки и в итоге, а не прежняя цифра.
+  const counting = view.kind === 'checking' || (view.kind === 'applied' && !promoFresh)
+  const discount = view.kind === 'applied' && !counting ? view.discount : 0
   const total = subtotal - discount
 
   /**
@@ -224,14 +313,18 @@ export function CartView({ lang }: { lang: Locale }) {
               options={COUNTRIES.map((c) => ({ value: c.code, label: countryLabel(c, lang) }))}
             />
 
-            {/* Промокод */}
+            {/* Промокод: любой код уходит в расчёт админки, она и отвечает,
+                действует ли он (см. `promoView`). Поле после «Применить»
+                пустеет, а код с ответом встаёт строкой под ним. */}
             <form
               className="mt-6"
               onSubmit={(e) => {
                 e.preventDefault()
-                const ok = applyPromo(code)
-                setPromoError(!ok)
-                if (ok) setCode('')
+                const empty = !code.trim()
+                setPromoError(empty)
+                if (empty) return
+                applyPromo(code)
+                setCode('')
               }}
             >
               <label className="t-label t-muted" htmlFor="promo">
@@ -262,10 +355,41 @@ export function CartView({ lang }: { lang: Locale }) {
                   {t.cart.promoBad}
                 </p>
               ) : null}
-              {promo ? (
-                <p className="t-label pt-2 flex items-center gap-2">
-                  <span className="badge badge-sale">{promo}</span>
-                  {t.cart.promoOk}
+              {view.kind !== 'none' ? (
+                <p className="t-label pt-2 flex flex-wrap items-center gap-x-2 gap-y-1" aria-live="polite">
+                  {/* Цветная плашка — только у применённого кода: у отвергнутого
+                      она читалась бы скидкой, которой нет. */}
+                  <span
+                    className={`badge${view.kind === 'applied' ? ' badge-sale' : ' border border-[var(--color-rule)]'}`}
+                  >
+                    {view.kind === 'applied' ? view.code : promo}
+                  </span>
+                  <span style={view.kind === 'refused' ? { color: 'var(--color-sale)' } : undefined}>
+                    {view.kind === 'applied'
+                      ? t.cart.promoOk
+                      : view.kind === 'later'
+                        ? t.cart.promoLater
+                        : view.kind === 'refused'
+                          ? view.reason
+                            ? co.promoReasons[view.reason]
+                            : co.errPromo
+                          : view.kind === 'failed'
+                            ? co.errQuote
+                            : co.recalc}
+                  </span>
+                  {view.kind === 'failed' ? (
+                    <button
+                      type="button"
+                      className="lnk"
+                      onClick={() => {
+                        // Пока считаем заново — «Считаем…», а не тот же сбой.
+                        setPromoCheck((prev) => prev && { ...prev, key: '', failed: false })
+                        setPromoTry((n) => n + 1)
+                      }}
+                    >
+                      {co.status.retry}
+                    </button>
+                  ) : null}
                   <button type="button" className="lnk t-muted" onClick={clearPromo}>
                     {t.cart.remove}
                   </button>
@@ -276,7 +400,9 @@ export function CartView({ lang }: { lang: Locale }) {
             {/* Суммы */}
             <dl className="mt-8 flex flex-col gap-2">
               <Row label={t.cart.subtotal} value={priceless ? blank : price(subtotal)} />
-              {discount && !priceless ? (
+              {priceless ? null : counting ? (
+                <Row label={t.cart.promo} value={co.recalc} />
+              ) : discount > 0 ? (
                 <Row label={t.cart.promo} value={`− ${price(discount)}`} accent />
               ) : null}
               <Row
@@ -289,7 +415,7 @@ export function CartView({ lang }: { lang: Locale }) {
             <div className="flex items-baseline justify-between">
               <span className="t-h3">{t.cart.totalNoShipping}</span>
               <span className="t-h3" aria-live="polite">
-                {priceless ? blank : price(total)}
+                {priceless ? blank : counting ? co.recalc : price(total)}
               </span>
             </div>
 

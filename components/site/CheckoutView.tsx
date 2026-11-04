@@ -47,8 +47,11 @@ import {
   newIdempotencyKey,
   paymentUrl,
   pickProvider,
+  promoPending,
+  promoView,
   providersFor,
   renewIdempotencyKey,
+  samePromo,
   type PromoReason,
 } from '@/lib/checkout-pay'
 import { usePageRestore } from '@/lib/page-restore'
@@ -99,8 +102,11 @@ import {
 
 type Delivery = DeliveryType
 
-/** Расчёт вместе с телом запроса, на который он ответ. */
-type QuoteState = { key: string; data: Quote } | null
+/**
+ * Расчёт вместе с телом запроса, на который он ответ, и промокодом из него:
+ * что сказать о коде, видно и по прежнему расчёту на тот же код.
+ */
+type QuoteState = { key: string; promo: string; data: Quote } | null
 
 /**
  * Прежний расчёт без права быть свежим: ключ пуст и ни с одним запросом не
@@ -242,11 +248,6 @@ export function CheckoutView({
   const pvzNow = pvzState({ cityCode: city.code, pvzCode, loaded: pvzData })
   const points = delivery === 'pvz' && (pvzNow === 'pick' || pvzNow === 'chosen') ? (pvzData?.points ?? []) : []
 
-  // Промокод применяется кнопкой, а не по каждой букве: иначе сервер считал бы
-  // корзину на каждый введённый символ и отвечал «такого кода нет» на половине.
-  const [promoInput, setPromoInput] = useState(promo ?? '')
-  const [appliedPromo, setAppliedPromo] = useState(promo ?? '')
-
   // Способ онлайн-оплаты. Список — страны покупателя (у России свой, у
   // остальных свой), и смена страны здесь же меняет его в той же отрисовке:
   // списки всех стран оформления пришли со страницей. Выбор показывается,
@@ -276,6 +277,35 @@ export function CheckoutView({
   const [sendError, setSendError] = useState<ApiErrorCode | null>(null)
   /** Почему админка не приняла промокод при отправке — если назвала причину. */
   const [sendPromo, setSendPromo] = useState<PromoReason | null>(null)
+
+  /*
+    Промокод применяется кнопкой, а не по каждой букве: иначе сервер считал бы
+    корзину на каждый введённый символ и отвечал «такого кода нет» на половине.
+
+    Применённый код — из хранилища корзины, а не своё состояние: он один в
+    корзине и здесь и приходит в расчёт сразу, как хранилище прочитано
+    (аудит A-09). Раньше он брался при первой отрисовке, когда хранилище ещё
+    не прочитано, и после перезагрузки оформления в расчёт не попадал.
+
+    Поле — своё: в нём набирают следующий код. Сменился применённый
+    (прочитано хранилище, «Применить», «Убрать», другая вкладка) — поле
+    показывает его, а отказ заказа по прежнему коду снимается: он был не про
+    этот. Подстройка в отрисовке, как у страны выше.
+  */
+  const appliedPromo = promo ?? ''
+  const [promoInput, setPromoInput] = useState(appliedPromo)
+  const [promoShown, setPromoShown] = useState(appliedPromo)
+  // «Оформить» нажато, а в поле не тот код, что применён (A-07): просим «Применить».
+  const [promoNudge, setPromoNudge] = useState(false)
+  if (promoShown !== appliedPromo) {
+    setPromoShown(appliedPromo)
+    setPromoInput(appliedPromo)
+    setPromoNudge(false)
+    if (sendError === 'promo') {
+      setSendError(null)
+      setSendPromo(null)
+    }
+  }
   // Свежие заказы этого браузера — для пустой корзины (см. ниже).
   const recent = useRecentOrders()
   // Повтор расчёта: смена числа заново отправляет тот же запрос. Раньше
@@ -345,7 +375,8 @@ export function CheckoutView({
           if (ctrl.signal.aborted) return
           const data = res.ok ? (payload as { data?: Quote } | null)?.data : undefined
           if (data) {
-            setQuoteState({ key: quoteRequest, data })
+            const asked = (JSON.parse(quoteRequest) as { promoCode?: string }).promoCode ?? ''
+            setQuoteState({ key: quoteRequest, promo: asked, data })
             setQuoteError(null)
             setBadSlugs([])
           } else {
@@ -458,6 +489,33 @@ export function CheckoutView({
   */
   const deliveryUnknown = line.kind === 'unknown'
   const blocked = fresh !== null && (!fresh.fulfillable || deliveryUnknown)
+
+  /*
+    Промокод под полем — по расчёту на этот же код (свежему или прежнему,
+    пока считается новый) или по отказу заказа, если админка не приняла заказ
+    из-за кода: расчёт идёт без почты и код «один на покупателя» пропускает,
+    а заказ — нет (lib/checkout-pay, `promoView`).
+
+    Отвергнутый код заказ не пропускает: причина — под полем и у кнопки,
+    рядом — «Убрать» (аудит A-08). Раньше на любой отказ писалось «Такого
+    промокода нет», кнопка оставалась живой, и заказ падал общим «проверьте
+    поля и промокод».
+  */
+  const promoQuote = quoteState && samePromo(quoteState.promo, appliedPromo) ? quoteState.data : null
+  const promoNow = promoView({
+    applied: appliedPromo,
+    quote: promoQuote,
+    failed: quoteError !== null,
+    refusal: sendError === 'promo' ? sendPromo : undefined,
+  })
+  const promoRefusedText =
+    promoNow.kind === 'refused'
+      ? promoNow.reason
+        ? `${c.promoReasons[promoNow.reason]} ${c.promoDrop}`
+        : c.errPromo
+      : ''
+  // В поле не тот код, что применён, — заказ ждёт «Применить» (A-07).
+  const promoWaiting = promoPending(promoInput, appliedPromo)
   // Расчёт на текущий выбор в пути: ни суммы, ни отказа. Кнопка оформления в
   // это время так и подписана — раньше нажатие молча проглатывалось.
   const calculating = fresh === null && quoteError === null
@@ -547,15 +605,33 @@ export function CheckoutView({
     if (!served) return
     setSubmitted(true)
     setQuiet({})
-    setSendError(null)
-    setSendPromo(null)
+    // Отказ по промокоду остаётся, пока код тот же: тот же код админка
+    // отвергнет снова. Снимают его «Убрать» и «Применить» с другим кодом.
+    if (sendError !== 'promo') {
+      setSendError(null)
+      setSendPromo(null)
+    }
     // Список подсказок закрывается: фокус уходит к первой ошибке, и висящий
     // список закрывал бы поля под «Городом».
     setListOpen(false)
+    // В поле набран не тот код, что применён: «нажмите „Применить“» — вместе
+    // с ошибками полей, чтобы второй отказ не ждал второго нажатия.
+    setPromoNudge(promoWaiting)
 
     const bad = Object.entries(fieldErrors).find(([, message]) => message)
     if (bad) {
       document.getElementById(`co-${bad[0]}`)?.focus()
+      return
+    }
+    // В заказ уходит только применённый код. Набранный, но не применённый
+    // молча не отправляем ни с прежним кодом, ни без него (аудит A-07).
+    if (promoWaiting) {
+      document.getElementById('co-promo')?.focus()
+      return
+    }
+    // Отвергнутый код заказ не пропустит: причина уже на экране, фокус — на «Убрать».
+    if (promoNow.kind === 'refused') {
+      document.getElementById('co-promo-drop')?.focus()
       return
     }
     // Нечего отправлять, пока сервер не подтвердил состав и суммы — именно
@@ -687,15 +763,19 @@ export function CheckoutView({
   // Расчёт не пришёл — это не отказ заказа: `errNetwork` говорит о повторной
   // отправке заказа, которой здесь не было.
   const quoteText = quoteError === 'upstream' ? c.errQuote : errorText(quoteError)
+  // Отвергнутый промокод — у кнопки после нажатия: почему заказ не уходит и
+  // что делать (A-08); до нажатия причина стоит под полем промокода.
   const notice = sendError
     ? errorText(sendError)
     : quoteError
       ? quoteText
-      : deliveryUnknown
-        ? c.deliveryUnknown
-        : blocked
-          ? c.errStock
-          : ''
+      : submitted && promoRefusedText
+        ? promoRefusedText
+        : deliveryUnknown
+          ? c.deliveryUnknown
+          : blocked
+            ? c.errStock
+            : ''
 
   // Вариант позиции словами: «11 мм · C». Тот же — в составе заказа и в письме менеджеру.
   const variantText = (l: (typeof rows)[number]) =>
@@ -722,16 +802,18 @@ export function CheckoutView({
     return `mailto:${contacts.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
   })()
 
-  // Промокод уходит в расчёт кнопкой «Применить» или Enter в поле.
+  // Промокод уходит в расчёт кнопкой «Применить» или Enter в поле. Хранится
+  // с корзиной — любой: действует ли он, ответит расчёт админки. Пустое поле
+  // снимает промокод. Регистр не трогаем (A-10, `promoInputCode`).
   const applyPromoInput = () => {
-    const code = promoInput.trim().toUpperCase()
-    // Решает всё равно сервер: он подтвердит код в расчёте.
-    setAppliedPromo(code)
-    // Корзина помнит промокод между страницами, но знает только свой
-    // демонстрационный список. Чужой код она не примет и промолчит — на
-    // оформление это не влияет, код уже ушёл в расчёт выше.
-    if (code) applyPromo(code)
-    else clearPromo()
+    applyPromo(promoInput)
+    setPromoNudge(false)
+  }
+  // «Убрать»: заказ оформится без кода. Кнопка с фокусом сейчас исчезнет —
+  // фокус в поле промокода.
+  const dropPromo = () => {
+    clearPromo()
+    document.getElementById('co-promo')?.focus()
   }
 
   return (
@@ -1163,22 +1245,47 @@ export function CheckoutView({
                     e.preventDefault()
                     applyPromoInput()
                   }}
+                  aria-invalid={promoNudge && promoWaiting}
+                  aria-describedby={promoNudge && promoWaiting ? 'co-promo-pending' : undefined}
                   className="t-nav min-w-0 flex-1 border border-[var(--color-rule)] bg-transparent px-3 py-3 uppercase"
                 />
                 <button type="button" className="btn px-5" onClick={applyPromoInput}>
                   {t.cart.promoApply}
                 </button>
               </div>
-              {quote && appliedPromo ? (
-                <p className="t-label pt-2">
-                  {quote.promo.applied ? (
-                    <span className="flex items-center gap-2">
-                      <span className="badge badge-sale">{quote.promo.code ?? appliedPromo}</span>
-                      {t.cart.promoOk}
-                    </span>
-                  ) : (
-                    <span style={{ color: 'var(--color-sale)' }}>{t.cart.promoBad}</span>
-                  )}
+              {promoNudge && promoWaiting ? (
+                <p id="co-promo-pending" className="t-label pt-2" style={{ color: 'var(--color-sale)' }}>
+                  {c.promoPending}
+                </p>
+              ) : null}
+              {/* Применённый код и что о нём ответила админка. Сбой расчёта
+                  здесь не повторяем: он написан у кнопки, с «Попробовать ещё
+                  раз». Цветная плашка — только у применённого кода. */}
+              {promoNow.kind !== 'none' && promoNow.kind !== 'failed' ? (
+                <p className="t-label pt-2 flex flex-wrap items-center gap-x-2 gap-y-1" aria-live="polite">
+                  <span
+                    className={`badge${promoNow.kind === 'applied' ? ' badge-sale' : ' border border-[var(--color-rule)]'}`}
+                  >
+                    {promoNow.kind === 'applied' ? promoNow.code : appliedPromo}
+                  </span>
+                  <span style={promoNow.kind === 'refused' ? { color: 'var(--color-sale)' } : undefined}>
+                    {promoNow.kind === 'applied'
+                      ? t.cart.promoOk
+                      : promoNow.kind === 'later'
+                        ? // Доставка в расчёте, а выгоды нет — «и так бесплатна»;
+                          // доставки в расчёте ещё нет — скидка появится с ней.
+                          fresh && choice
+                          ? c.promoNoGain
+                          : t.cart.promoLater
+                        : promoNow.kind === 'refused'
+                          ? promoNow.reason
+                            ? c.promoReasons[promoNow.reason]
+                            : c.errPromo
+                          : c.recalc}
+                  </span>
+                  <button id="co-promo-drop" type="button" className="lnk t-muted" onClick={dropPromo}>
+                    {t.cart.remove}
+                  </button>
                 </p>
               ) : null}
             </div>

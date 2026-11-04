@@ -5,9 +5,17 @@ import { COUNTRIES, type Currency, type Locale, formatPrice, pickCountry } from 
 import { useCatalog } from '@/components/CatalogProvider'
 import { PRICE_BLANK } from '@/lib/content'
 import { STORE_KEY, rereadStore, type StoreSignal } from '@/lib/store-sync'
+import { storedPromo } from '@/lib/checkout-pay'
 
 /**
  * Состояние витрины: корзина, избранное, валюта, страна, промокод.
+ *
+ * Промокод — тот, что покупатель применил кнопкой «Применить», любой: своего
+ * списка у витрины нет, действует ли код и какая по нему скидка — отвечает
+ * расчёт админки в корзине и на оформлении (lib/checkout-pay, `promoView`).
+ * Хранится вместе с корзиной: переживает перезагрузку оформления и переход
+ * между корзиной и оформлением (аудит A-09), а уходит вместе с ней — после
+ * заказа (`clear`).
  *
  * Всё держится в localStorage — так требует бриф для гостя. Точка синхронизации
  * с бэкендом после авторизации одна: `hydrate`.
@@ -24,6 +32,7 @@ type Store = {
   favorites: string[]
   currency: Currency
   country: string
+  /** Применённый промокод — как ввёл покупатель, без пробелов по краям; `null` — нет. */
   promo: string | null
   add: (id: string, variant: string, qty?: number) => void
   setQty: (id: string, variant: string, qty: number) => void
@@ -36,7 +45,8 @@ type Store = {
   regionAsked: boolean
   confirmRegion: (code: string) => void
   setCountry: (code: string) => void
-  applyPromo: (code: string) => boolean
+  /** Применить код; пустой — снять промокод. */
+  applyPromo: (code: string) => void
   clearPromo: () => void
   price: (rub: number) => string
   count: number
@@ -46,12 +56,6 @@ type Store = {
 }
 
 const Ctx = createContext<Store | null>(null)
-
-/** Демонстрационные промокоды. Реальные придут из бэкенда. */
-const PROMOS: Record<string, number> = { GLASS10: 0.1, OWM20: 0.2 }
-export function promoDiscount(code: string | null): number {
-  return code ? (PROMOS[code] ?? 0) : 0
-}
 
 export function StoreProvider({ locale, children }: { locale: Locale; children: React.ReactNode }) {
   /* Каталог нужен при чтении хранилища: строки, которым больше нечего
@@ -129,7 +133,7 @@ export function StoreProvider({ locale, children }: { locale: Locale; children: 
     )
     if (typeof s.currency === 'string') setCurrency(s.currency)
     if (typeof s.country === 'string') setCountryState(s.country)
-    setPromo(typeof s.promo === 'string' ? s.promo : null)
+    setPromo(storedPromo(s.promo))
     setRegionAsked(s.regionAsked !== false)
   })
 
@@ -263,10 +267,7 @@ export function StoreProvider({ locale, children }: { locale: Locale; children: 
   }, [])
 
   const applyPromo = useCallback((code: string) => {
-    const key = code.trim().toUpperCase()
-    if (!(key in PROMOS)) return false
-    setPromo(key)
-    return true
+    setPromo(storedPromo(code))
   }, [])
 
   const value = useMemo<Store>(

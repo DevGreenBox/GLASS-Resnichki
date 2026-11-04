@@ -154,8 +154,6 @@ type Dict = {
     editorialTitle: string
     editorialBody: string
     editorialCta: string
-    promoTitle: string
-    promoBody: string
     all: string
   }
   /**
@@ -312,6 +310,11 @@ type Dict = {
     promoApply: string
     promoOk: string
     promoBad: string
+    /**
+     * Код действует, а скидки в расчёте пока нет: «бесплатная доставка» админка
+     * применяет, только когда доставка выбрана и платная.
+     */
+    promoLater: string
     subtotal: string
     shipping: string
     shippingFree: string
@@ -458,6 +461,10 @@ type Dict = {
      */
     promoReasons: Record<PromoReason, string>
     promoDrop: string
+    /** Доставка выбрана, код действует, а скидки к заказу не дал (доставка и так бесплатна). */
+    promoNoGain: string
+    /** В поле не тот код, что применён, а «Применить» не нажато — заказ не уходит (A-07). */
+    promoPending: string
     /**
      * Пустая корзина или оформление, а в браузере есть свежий заказ (аудит
      * B-07): «Назад» из банка возвращает сюда уже без корзины. `{number}` —
@@ -592,7 +599,6 @@ type Dict = {
     emptyHint: string
   }
   badges: { hit: string; new: string; sale: string }
-  promo: { copy: string; copied: string }
   region: { title: string; note: string; confirm: string }
   actions: { quickAdd: string; undo: string; removed: string }
   footer: {
@@ -734,8 +740,6 @@ const ru: Dict = {
     editorialBody:
       'Пучки отсортированы по длине и изгибу. Рука не ищет.',
     editorialCta: 'О бренде',
-    promoTitle: 'Промокод',
-    promoBody: '−10% на заказ',
     all: 'Весь каталог',
   },
   blocks: {
@@ -945,6 +949,7 @@ const ru: Dict = {
     promoApply: 'Применить',
     promoOk: 'Промокод применён',
     promoBad: 'Такого промокода нет',
+    promoLater: 'Промокод принят — скидка появится, когда выберете доставку.',
     subtotal: 'Товары',
     shipping: 'Доставка',
     shippingFree: 'Бесплатно',
@@ -1037,7 +1042,7 @@ const ru: Dict = {
     errStockItems: 'Нет в наличии: {items}. Уберите позицию или уменьшите количество в корзине.',
     promoReasons: {
       not_found: 'Такого промокода нет.',
-      inactive: 'Промокод сейчас не действует.',
+      inactive: 'Такого промокода нет или он сейчас не действует.',
       not_started: 'Акция по этому промокоду ещё не началась.',
       expired: 'Срок действия промокода закончился.',
       below_min_total: 'Сумма заказа меньше минимальной для этого промокода.',
@@ -1047,6 +1052,8 @@ const ru: Dict = {
       invalid_kind: 'Этот промокод не подходит к заказу.',
     },
     promoDrop: 'Уберите его — заказ оформится без скидки.',
+    promoNoGain: 'Промокод действует, но к этому заказу скидки не даёт.',
+    promoPending: 'Промокод в поле изменён — нажмите «Применить».',
     recent: {
       title: 'Ваш заказ {number} оформлен',
       note: 'Если оплата не прошла, оплатить его можно на странице заказа — там же его статус.',
@@ -1132,7 +1139,6 @@ const ru: Dict = {
     suggestions: 'Подсказки',
   },
   badges: { hit: 'Хит', new: 'New', sale: 'Скидка' },
-  promo: { copy: 'Скопировать промокод', copied: 'Скопировано' },
   region: {
     title: 'Регион доставки',
     note: 'От него зависят валюта и способ доставки.',
@@ -1274,8 +1280,6 @@ const en: Dict = {
     editorialBody:
       'Clusters are sorted by length and curl. Your hand never searches.',
     editorialCta: 'About the brand',
-    promoTitle: 'Promo code',
-    promoBody: '−10% off the order',
     all: 'Everything',
   },
   blocks: {
@@ -1484,6 +1488,7 @@ const en: Dict = {
     promoApply: 'Apply',
     promoOk: 'Promo code applied',
     promoBad: 'No such promo code',
+    promoLater: 'Promo code accepted — the discount will appear once you choose delivery.',
     subtotal: 'Items',
     shipping: 'Shipping',
     shippingFree: 'Free',
@@ -1576,7 +1581,7 @@ const en: Dict = {
     errStockItems: 'Out of stock: {items}. Remove the item or lower the quantity in the cart.',
     promoReasons: {
       not_found: 'There is no such promo code.',
-      inactive: 'The promo code is not active right now.',
+      inactive: 'There is no such promo code, or it is not active right now.',
       not_started: 'The offer for this promo code has not started yet.',
       expired: 'The promo code has expired.',
       below_min_total: 'The order total is below the minimum for this promo code.',
@@ -1586,6 +1591,8 @@ const en: Dict = {
       invalid_kind: 'This promo code does not apply to the order.',
     },
     promoDrop: 'Remove it to place the order without the discount.',
+    promoNoGain: 'The promo code is valid but gives no discount on this order.',
+    promoPending: 'The promo code in the field has changed — press “Apply”.',
     recent: {
       title: 'Your order {number} is placed',
       note: 'If the payment did not go through, you can pay on the order page — its status is there too.',
@@ -1671,7 +1678,6 @@ const en: Dict = {
     suggestions: 'Suggestions',
   },
   badges: { hit: 'Hit', new: 'New', sale: 'Sale' },
-  promo: { copy: 'Copy promo code', copied: 'Copied' },
   region: {
     title: 'Delivery region',
     note: 'It sets the currency and the shipping method.',
@@ -1813,8 +1819,6 @@ const ar: Dict = {
     editorialBody:
       'العناقيد مرتّبة حسب الطول والتجعيد. لا تبحث اليد.',
     editorialCta: 'عن العلامة',
-    promoTitle: 'رمز الخصم',
-    promoBody: 'خصم 10% على الطلب',
     all: 'كل المنتجات',
   },
   blocks: {
@@ -2023,6 +2027,7 @@ const ar: Dict = {
     promoApply: 'تطبيق',
     promoOk: 'تم تطبيق الرمز',
     promoBad: 'هذا الرمز غير موجود',
+    promoLater: 'تم قبول رمز الخصم — سيظهر الخصم بعد اختيار طريقة التوصيل.',
     subtotal: 'المنتجات',
     shipping: 'الشحن',
     shippingFree: 'مجاني',
@@ -2115,7 +2120,7 @@ const ar: Dict = {
     errStockItems: 'غير متوفر: {items}. احذف المنتج أو قلّل الكمية في السلة.',
     promoReasons: {
       not_found: 'لا يوجد رمز خصم كهذا.',
-      inactive: 'رمز الخصم غير فعّال الآن.',
+      inactive: 'لا يوجد رمز خصم كهذا، أو أنه غير فعّال الآن.',
       not_started: 'لم يبدأ العرض الخاص بهذا الرمز بعد.',
       expired: 'انتهت صلاحية رمز الخصم.',
       below_min_total: 'مجموع الطلب أقل من الحد الأدنى لهذا الرمز.',
@@ -2125,6 +2130,8 @@ const ar: Dict = {
       invalid_kind: 'رمز الخصم هذا لا ينطبق على الطلب.',
     },
     promoDrop: 'احذفه ليُنشأ الطلب دون خصم.',
+    promoNoGain: 'رمز الخصم صالح، لكنه لا يمنح خصمًا على هذا الطلب.',
+    promoPending: 'تغيّر رمز الخصم في الحقل — اضغط «تطبيق».',
     recent: {
       title: 'طلبك {number} مُسجَّل',
       note: 'إذا لم يتم الدفع فيمكنك الدفع من صفحة الطلب — وفيها حالته أيضاً.',
@@ -2210,7 +2217,6 @@ const ar: Dict = {
     suggestions: 'الاقتراحات',
   },
   badges: { hit: 'الأكثر مبيعاً', new: 'جديد', sale: 'خصم' },
-  promo: { copy: 'نسخ رمز الخصم', copied: 'تم النسخ' },
   region: {
     title: 'منطقة الشحن',
     note: 'تحدّد العملة وطريقة الشحن.',

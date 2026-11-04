@@ -7,7 +7,6 @@ import { COLLAB_UI } from '@/lib/collab'
 import { AnchorLink } from '@/components/site/AnchorLink'
 import { Switchers } from '@/components/site/Switchers'
 import { Subscribe } from '@/components/site/Subscribe'
-import { PromoCode } from '@/components/site/PromoCode'
 import { IconArrowUp, IconInstagram } from '@/components/site/Icon'
 
 /**
@@ -16,8 +15,8 @@ import { IconArrowUp, IconInstagram } from '@/components/site/Icon'
  *
  * Три полосы, и порядок в них не декоративный.
  *
- * Первая — то, ради чего сюда доскроллили: подписка и промокод. Обе полезны
- * тому, кто дочитал до конца, и обе бесполезны в начале страницы. Заголовок
+ * Первая — то, ради чего сюда доскроллили: подписка. Она полезна тому, кто
+ * дочитал до конца, и бесполезна в начале страницы. Заголовок
  * слева, поле справа: раньше и то и другое стояло в одной левой колонке, форма
  * переносила кнопку на вторую строку даже на 1440, а правая половина полосы
  * оставалась пустой.
@@ -110,14 +109,13 @@ export async function Footer({ lang }: { lang: Locale }) {
             <p className="t-label t-muted max-w-sm pt-3">{t.footer.subscribeNote}</p>
           </div>
 
+          {/* Промокода под формой больше нет. Здесь стоял GLASS10 «−10% на
+              заказ», а в админке такого кода не было: корзина давала по нему
+              скидку, оформление отказывало (аудит E-20). Промокоды знает только
+              админка — рекламировать витрине нечего, пока магазин сам не
+              заведёт код и не попросит его показать. */}
           <div className="min-w-0 lg:col-span-6 lg:col-start-7">
             <Subscribe lang={lang} labelledBy="subscribe-title" />
-
-            {/* Промокод под формой и по правому краю: обе строки — про
-                выгоду, и обе адресованы тому, кто уже решил покупать. */}
-            <div className="pt-6 lg:flex lg:justify-end">
-              <PromoCode lang={lang} />
-            </div>
           </div>
         </div>
 

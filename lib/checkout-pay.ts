@@ -1,14 +1,16 @@
 /**
  * Онлайн-оплата на витрине: правила без React и без сети — что значит признак
  * возврата из эквайринга, как читать отказы админки, куда просить ссылку и
- * что писать покупателю на «заказ принят» и на странице заказа. Правило
- * проверяется тестом (`checkout-pay.test.ts`), а не глазами.
+ * что писать покупателю на «заказ принят» и на странице заказа; там же —
+ * промокод: какой код уходит в админку и что писать под полем по её ответу.
+ * Правило проверяется тестом (`checkout-pay.test.ts`, `checkout-promo.test.ts`),
+ * а не глазами.
  *
  * Импорты здесь только типовые: файл исполняет `node --test` без сборки, и
  * его же берут браузерные компоненты и серверные ручки.
  */
 
-import type { ApiErrorCode, CountryProviders, PaymentProviders } from './checkout'
+import type { ApiErrorCode, CountryProviders, PaymentProviders, Quote } from './checkout'
 
 /* ─── Признак в адресе ─────────────────────────────────────────────────── */
 
@@ -84,6 +86,104 @@ export const PROMO_REASONS = [
   'invalid_kind',
 ] as const
 export type PromoReason = (typeof PROMO_REASONS)[number]
+
+/* ─── Промокод ─────────────────────────────────────────────────────────── */
+
+/**
+ * Промокоды знает только админка. Своего списка у витрины нет: раньше корзина
+ * сверяла код с двумя демонстрационными (GLASS10, OWM20) и сама считала по
+ * ним скидку, а настоящий код из админки отвергала — и наоборот, «скидку»
+ * по демонстрационному админка при оформлении не признавала (аудит A-09,
+ * E-20). Теперь код проверяет расчёт админки (`/cart/quote`), и под полем
+ * пишется то, что он ответил.
+ */
+
+/** Длиннее кода в админке не бывает (`promoCodeSchema`: 1–64 знака после обрезки пробелов). */
+export const PROMO_MAX = 64
+
+/**
+ * Код, который уходит в админку: как ввёл покупатель, без пробелов по краям.
+ *
+ * Регистр не меняем (аудит A-10). Колонка `promo_codes.code` в админке —
+ * `citext`, и `summer15` она находит по `SUMMER15` сама. Перевод в верхний
+ * регистр на витрине ей не нужен, а код не латиницей мог и испортить: `citext`
+ * сравнивает через `lower()` по локали базы, а JS — по своим правилам.
+ */
+export function promoInputCode(raw: string): string {
+  return raw.trim().slice(0, PROMO_MAX)
+}
+
+/** Промокод из хранилища корзины: любой непустой код, а не только знакомый витрине. */
+export function storedPromo(raw: unknown): string | null {
+  return typeof raw === 'string' ? promoInputCode(raw) || null : null
+}
+
+/** Один ли это код — так, как сравнивает админка: без учёта регистра и пробелов по краям. */
+export function samePromo(a: string, b: string): boolean {
+  return a.trim().toLowerCase() === b.trim().toLowerCase()
+}
+
+/**
+ * В поле не тот код, что применён: набран новый или стёрт прежний, а
+ * «Применить» не нажато. Заказ в это время не отправляется — иначе он ушёл
+ * бы молча с прежним кодом или без только что набранного (аудит A-07).
+ */
+export function promoPending(input: string, applied: string): boolean {
+  return !samePromo(input, applied)
+}
+
+/** Причина отказа промокода из ответа админки; незнакомая — `null` (общий текст). */
+export function promoReasonOf(raw: unknown): PromoReason | null {
+  return PROMO_REASONS.find((r) => r === raw) ?? null
+}
+
+/** Что из расчёта админки нужно промокоду. */
+export type PromoQuote = Pick<Quote, 'promo' | 'discountTotal'>
+
+/**
+ * Что писать под полем промокода.
+ *
+ * - `applied` — админка применила код: её написание кода и её скидка.
+ * - `later` — код действует, но скидки в этом расчёте не дал. Так админка
+ *   отвечает на «бесплатную доставку», пока доставка не выбрана: применённым
+ *   она его считает, только когда доставка платная. Корзина города не знает —
+ *   «скидка появится, когда выберете доставку».
+ * - `refused` — отказ; `reason` — почему, `null` — причина не названа или
+ *   незнакома. Неизвестный код расчёт админки называет `inactive`, заказ —
+ *   `not_found`.
+ * - `checking` — расчёта на этот код ещё нет, `failed` — он не удался.
+ *
+ * `quote` — расчёт на этот же код: свежий или прежний, пока считается новый
+ * (иначе каждое «+» в корзине мигало бы «Считаем…» под полем). `refusal` —
+ * причина, по которой админка не приняла заказ с этим кодом (`promoReason`);
+ * `undefined` — такого отказа не было. Она важнее расчёта: расчёт идёт без
+ * почты покупателя, и код «один на покупателя» пропускает, а заказ — нет.
+ */
+export type PromoView =
+  | { kind: 'none' }
+  | { kind: 'checking' }
+  | { kind: 'failed' }
+  | { kind: 'applied'; code: string; discount: number }
+  | { kind: 'later' }
+  | { kind: 'refused'; reason: PromoReason | null }
+
+export function promoView(args: {
+  applied: string
+  quote: PromoQuote | null
+  failed: boolean
+  refusal?: PromoReason | null
+}): PromoView {
+  const { applied, quote } = args
+  if (!applied.trim()) return { kind: 'none' }
+  if (args.refusal !== undefined) return { kind: 'refused', reason: args.refusal }
+  if (quote) {
+    if (quote.promo.applied) {
+      return { kind: 'applied', code: quote.promo.code ?? applied, discount: quote.discountTotal }
+    }
+    return quote.promo.reason === null ? { kind: 'later' } : { kind: 'refused', reason: promoReasonOf(quote.promo.reason) }
+  }
+  return args.failed ? { kind: 'failed' } : { kind: 'checking' }
+}
 
 /** Позиция, из-за которой отказ: `index` — номер в `items` запроса, с нуля. */
 export type RefusalIssue = { index: number; code: string }

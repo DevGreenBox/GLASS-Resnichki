@@ -1,0 +1,179 @@
+/**
+ * Промокод в корзине и на оформлении: какой код уходит в админку, что хранится
+ * с корзиной, что писать под полем по ответу расчёта и когда не отправлять
+ * заказ (аудит A-07…A-10, E-20). Запуск: `pnpm test`.
+ */
+
+import { describe, it } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  PROMO_MAX,
+  PROMO_REASONS,
+  promoInputCode,
+  promoPending,
+  promoReasonOf,
+  promoView,
+  samePromo,
+  storedPromo,
+} from './checkout-pay.ts'
+import { CONTENT } from './content.ts'
+
+/** Ответ расчёта админки — только то, что читает промокод. */
+const quote = (promo: Partial<{ applied: boolean; code: string | null; reason: string | null }>, discountTotal = 0) => ({
+  discountTotal,
+  promo: { applied: false, code: null, reason: null, discount: discountTotal, ...promo },
+})
+
+describe('promoInputCode: какой код уходит в админку', () => {
+  it('без пробелов по краям', () => {
+    assert.equal(promoInputCode('  QA150 '), 'QA150')
+  })
+  it('A-10: регистр как ввёл покупатель — сравнивает админка (promo_codes.code — citext)', () => {
+    assert.equal(promoInputCode('qa150'), 'qa150')
+    assert.equal(promoInputCode('Весна15'), 'Весна15')
+  })
+  it('длиннее 64 знаков — обрезается: длиннее кода в админке не бывает', () => {
+    assert.equal(promoInputCode('A'.repeat(80)).length, PROMO_MAX)
+  })
+})
+
+describe('storedPromo: промокод в хранилище вместе с корзиной', () => {
+  it('A-09: хранится любой код, а не только демонстрационные', () => {
+    assert.equal(storedPromo('QA150'), 'QA150')
+    assert.equal(storedPromo('SUMMER15'), 'SUMMER15')
+  })
+  it('пустой, из пробелов, не строка — промокода нет', () => {
+    assert.equal(storedPromo(''), null)
+    assert.equal(storedPromo('   '), null)
+    assert.equal(storedPromo(null), null)
+    assert.equal(storedPromo(undefined), null)
+    assert.equal(storedPromo(42), null)
+  })
+  it('пробелы по краям из старой записи — снимаются', () => {
+    assert.equal(storedPromo(' QA150 '), 'QA150')
+  })
+})
+
+describe('samePromo и promoPending: набранный код против применённого', () => {
+  it('регистр и пробелы — тот же код', () => {
+    assert.equal(samePromo('qa150 ', 'QA150'), true)
+    assert.equal(samePromo('QA150', 'QA15'), false)
+  })
+  it('ничего не набрано и ничего не применено — ждать нечего', () => {
+    assert.equal(promoPending('', ''), false)
+    assert.equal(promoPending('  ', ''), false)
+  })
+  it('в поле применённый код — ждать нечего', () => {
+    assert.equal(promoPending(' qa150', 'QA150'), false)
+  })
+  it('набран, но не применён — заказ не уходит, пока не нажмут «Применить»', () => {
+    assert.equal(promoPending('QA150', ''), true)
+  })
+  it('A-07: применён один, в поле набран другой — тоже ждём «Применить»', () => {
+    assert.equal(promoPending('OWM20', 'QA150'), true)
+  })
+  it('код стёрт, а «Применить» не нажато — заказ не уходит молча с прежним', () => {
+    assert.equal(promoPending('', 'QA150'), true)
+  })
+})
+
+describe('promoReasonOf: причина отказа из ответа админки', () => {
+  it('причины из контракта — как есть', () => {
+    for (const r of PROMO_REASONS) assert.equal(promoReasonOf(r), r)
+  })
+  it('незнакомая строка, разметка, не строка — причины нет (общий текст)', () => {
+    assert.equal(promoReasonOf('new_reason'), null)
+    assert.equal(promoReasonOf('<b>'), null)
+    assert.equal(promoReasonOf(null), null)
+    assert.equal(promoReasonOf(1), null)
+  })
+})
+
+describe('promoView: что писать под полем промокода', () => {
+  it('кода нет — ничего, даже если расчёт есть', () => {
+    assert.deepEqual(promoView({ applied: '', quote: quote({}), failed: false }), { kind: 'none' })
+  })
+  it('код применён, расчёта ещё нет — проверяем', () => {
+    assert.deepEqual(promoView({ applied: 'QA150', quote: null, failed: false }), { kind: 'checking' })
+  })
+  it('расчёт не удался — так и сказать, а не «применён» или «нет такого»', () => {
+    assert.deepEqual(promoView({ applied: 'QA150', quote: null, failed: true }), { kind: 'failed' })
+  })
+  it('прежний расчёт на этот же код есть — показываем его, сбой нового не мигает', () => {
+    const view = promoView({ applied: 'QA150', quote: quote({ applied: true, code: 'QA150' }, 129), failed: true })
+    assert.equal(view.kind, 'applied')
+  })
+  it('админка применила — её код и её скидка', () => {
+    assert.deepEqual(promoView({ applied: 'qa150', quote: quote({ applied: true, code: 'QA150' }, 129), failed: false }), {
+      kind: 'applied',
+      code: 'QA150',
+      discount: 129,
+    })
+  })
+  it('применила, но кода не назвала — код покупателя', () => {
+    const view = promoView({ applied: 'QA150', quote: quote({ applied: true }, 129), failed: false })
+    assert.deepEqual(view, { kind: 'applied', code: 'QA150', discount: 129 })
+  })
+  it('код действует, а скидки в расчёте нет (бесплатная доставка до выбора города) — «принят, скидка позже»', () => {
+    assert.deepEqual(promoView({ applied: 'FREESHIP', quote: quote({ applied: false, reason: null }), failed: false }), {
+      kind: 'later',
+    })
+  })
+  it('A-08: отказ с причиной — причина', () => {
+    assert.deepEqual(promoView({ applied: 'OLD', quote: quote({ reason: 'expired' }), failed: false }), {
+      kind: 'refused',
+      reason: 'expired',
+    })
+  })
+  it('E-20: неизвестный код — расчёт админки отвечает `inactive`', () => {
+    assert.deepEqual(promoView({ applied: 'GLASS10', quote: quote({ reason: 'inactive' }), failed: false }), {
+      kind: 'refused',
+      reason: 'inactive',
+    })
+  })
+  it('отказ с незнакомой причиной — всё равно отказ, текст общий', () => {
+    assert.deepEqual(promoView({ applied: 'X', quote: quote({ reason: 'new_reason' }), failed: false }), {
+      kind: 'refused',
+      reason: null,
+    })
+  })
+  it('заказ отвергнут по промокоду — верх берёт причина заказа, а не «применён» расчёта', () => {
+    // Расчёт идёт без почты и код «на покупателя» пропускает; заказ с почтой — нет.
+    const view = promoView({
+      applied: 'QA150',
+      quote: quote({ applied: true, code: 'QA150' }, 129),
+      failed: false,
+      refusal: 'per_customer_limit_reached',
+    })
+    assert.deepEqual(view, { kind: 'refused', reason: 'per_customer_limit_reached' })
+  })
+  it('заказ отвергнут по промокоду без причины — отказ с общим текстом', () => {
+    assert.deepEqual(promoView({ applied: 'QA150', quote: null, failed: false, refusal: null }), {
+      kind: 'refused',
+      reason: null,
+    })
+  })
+})
+
+describe('тексты промокода на трёх языках', () => {
+  it('у каждой причины отказа есть текст', () => {
+    for (const lang of ['ru', 'en', 'ar'] as const) {
+      for (const r of PROMO_REASONS) assert.ok(CONTENT[lang].checkout.promoReasons[r].trim(), `${lang} ${r}`)
+    }
+  })
+  it('«принят, скидка позже», «скидки не даёт» и «нажмите „Применить“» — на каждом языке', () => {
+    for (const lang of ['ru', 'en', 'ar'] as const) {
+      const t = CONTENT[lang]
+      assert.ok(t.cart.promoLater.trim(), `${lang} promoLater`)
+      assert.ok(t.checkout.promoNoGain.trim(), `${lang} promoNoGain`)
+      assert.ok(t.checkout.promoPending.trim(), `${lang} promoPending`)
+    }
+  })
+  it('E-20: витрина не рекламирует промокод, которого нет в админке', () => {
+    const all = JSON.stringify(CONTENT)
+    assert.doesNotMatch(all, /GLASS10|OWM20/)
+    for (const lang of ['ru', 'en', 'ar'] as const) {
+      assert.equal('promoBody' in CONTENT[lang].home, false, lang)
+    }
+  })
+})
