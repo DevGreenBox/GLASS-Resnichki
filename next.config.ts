@@ -10,7 +10,36 @@ import type { NextConfig } from 'next'
 const ADMIK_MEDIA_URL =
   process.env.NEXT_PUBLIC_ADMIK_MEDIA_URL?.trim() || 'https://admin.glassowm.com/media/**'
 
+/**
+ * Заголовки безопасности на каждый ответ витрины (аудит E-19).
+ *
+ * - HSTS: после первого захода по https браузер год не ходит на домен и его
+ *   поддомены по http — первый запрос `http://` больше нельзя перехватить.
+ *   На `http://127.0.0.1` стенда браузер HSTS не применяет, мешать он не будет.
+ * - Запрет встраивания: витрину с корзиной и оплатой нельзя положить в чужой
+ *   фрейм (кликджекинг). Двумя заголовками: `frame-ancestors` — нынешний
+ *   способ, `X-Frame-Options` — для браузеров, которые CSP не знают.
+ *   CSP здесь только из `frame-ancestors`: правило на скрипты сломало бы
+ *   аналитику и встраивания, их надо разбирать отдельно.
+ * - `nosniff` и `Referrer-Policy` ставит и Caddy на проде, но заголовок —
+ *   свойство ответа, а не прокси: на стенде без Caddy он тоже должен быть.
+ */
+const SECURITY_HEADERS = [
+  { key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' },
+  { key: 'X-Frame-Options', value: 'DENY' },
+  { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
+  { key: 'X-Content-Type-Options', value: 'nosniff' },
+  { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+]
+
 const nextConfig: NextConfig = {
+  // `X-Powered-By: Next.js` наружу не нужен: он только подсказывает, что ломать.
+  poweredByHeader: false,
+
+  async headers() {
+    return [{ source: '/:path*', headers: SECURITY_HEADERS }]
+  },
+
   // В репозитории несколько lock-файлов, и Next выбирает корнем родительскую
   // папку. Указываем явно, иначе трассировка файлов уходит мимо проекта.
   outputFileTracingRoot: __dirname,
