@@ -423,7 +423,10 @@ function ReturnContacts({ lang, seller }: { lang: Locale; seller: Seller }) {
 function ContactList({ lang, seller }: { lang: Locale; seller: Seller }) {
   const t = CONTENT[lang]
   /* Телефон и почта — слева направо в любой витрине (`ltr`): в арабской номер
-     без изоляции печатался задом наперёд — «000-00-00 900 7+». */
+     без изоляции печатался задом наперёд — «000-00-00 900 7+». Остальные
+     значения — по-русски, и их направление тоже изолировано (`<bdi>`, то есть
+     dir="auto"), как у адресов пунктов выдачи: в арабской витрине индекс из
+     начала адреса уезжал в конец строки — «… Д. ,350087 / 532/1, КВ. 3». */
   const rows = [
     { label: t.info.contacts.phone, value: seller.phone, ltr: true },
     { label: 'E-mail', value: seller.email, ltr: true },
@@ -441,7 +444,7 @@ function ContactList({ lang, seller }: { lang: Locale; seller: Seller }) {
           className="flex flex-wrap items-baseline justify-between gap-4 border-t border-[var(--color-rule)] py-4"
         >
           <dt className="t-label t-muted">{r.label}</dt>
-          <dd className="t-nav">{r.ltr ? <bdi dir="ltr">{r.value}</bdi> : r.value}</dd>
+          <dd className="t-nav">{r.ltr ? <bdi dir="ltr">{r.value}</bdi> : <bdi>{r.value}</bdi>}</dd>
         </div>
       ))}
     </dl>

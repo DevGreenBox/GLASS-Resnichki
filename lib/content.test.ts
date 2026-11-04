@@ -51,6 +51,14 @@ describe('CONTENT: заглушек и пометок для заказчика 
     assert.deepEqual(Object.keys(BLANKS).filter((k) => ['data', 'term', 'review'].includes(k)), [])
   })
 
+  it('стоимость курьера — по городу, как её и считает оформление, а не «по адресу»', () => {
+    const courier = (lang: (typeof LOCALES)[number]) => CONTENT[lang].info.delivery.methods[0].cost
+    assert.match(courier('ru'), /по городу/)
+    assert.match(courier('en'), /city/)
+    assert.match(courier('ar'), /المدينة/)
+    for (const lang of LOCALES) assert.doesNotMatch(courier(lang), /адрес|address|العنوان/, lang)
+  })
+
   it('срок СДЭК в таблице доставки — словами, без выдуманных чисел', () => {
     for (const lang of LOCALES) {
       for (const m of CONTENT[lang].info.delivery.methods) {

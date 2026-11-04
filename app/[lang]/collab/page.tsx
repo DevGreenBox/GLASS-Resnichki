@@ -56,7 +56,11 @@ export default async function CollabPage({ params }: { params: Promise<{ lang: s
       <Header lang={lang} />
       <main id="main" tabIndex={-1}>
         <article className="sec">
-          <div className="wrap grid gap-10 lg:grid-cols-12 lg:gap-[var(--col-gap)]">
+          {/* До lg — одна колонка `grid-cols-1`, то есть minmax(0, 1fr), как в
+              корзине: без неё колонка росла по самому широкому содержимому, и
+              на арабской витрине в 390 px форма раздвигалась до 431 px, а
+              `overflow-x: hidden` у body срезал её левый край. */}
+          <div className="wrap grid grid-cols-1 gap-10 lg:grid-cols-12 lg:gap-[var(--col-gap)]">
             <div className="lg:col-span-6">
               <nav aria-label={t.catalog.breadcrumbs}>
                 <ol className="t-label t-muted flex flex-wrap items-center gap-2">

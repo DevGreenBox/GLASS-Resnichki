@@ -812,7 +812,7 @@ const ru: Dict = {
           name: 'СДЭК — курьером',
           zone: 'Россия, Беларусь, Казахстан, Армения, Кыргызстан',
           time: 'Зависит от города',
-          cost: 'На оформлении, по адресу',
+          cost: 'На оформлении, по городу',
         },
         {
           name: 'СДЭК — до пункта выдачи',
@@ -1326,7 +1326,7 @@ const en: Dict = {
           name: 'CDEK — courier',
           zone: 'Russia, Belarus, Kazakhstan, Armenia, Kyrgyzstan',
           time: 'Depends on the city',
-          cost: 'At checkout, from the address',
+          cost: 'At checkout, from the city',
         },
         {
           name: 'CDEK — pickup point',
@@ -1840,7 +1840,7 @@ const ar: Dict = {
           name: 'CDEK — مندوب',
           zone: 'روسيا وبيلاروس وكازاخستان وأرمينيا وقيرغيزستان',
           time: 'حسب المدينة',
-          cost: 'عند إتمام الطلب، حسب العنوان',
+          cost: 'عند إتمام الطلب، حسب المدينة',
         },
         {
           name: 'CDEK — نقطة استلام',
