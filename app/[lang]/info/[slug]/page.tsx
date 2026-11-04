@@ -2,9 +2,9 @@ import Link from 'next/link'
 import Image from 'next/image'
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
-import { BRAND, CONTENT, MAKER, fillSeller, type Seller } from '@/lib/content'
-import { getSeller } from '@/lib/admik-seller'
-import { LOCALES, isLocale, type Locale } from '@/lib/i18n'
+import { BRAND, CONTENT, MAKER, fillFree, fillSeller, type Seller } from '@/lib/content'
+import { getFreeDelivery, getSeller } from '@/lib/admik-seller'
+import { LOCALES, formatAmount, isLocale, type Locale } from '@/lib/i18n'
 import { Header } from '@/components/site/Header'
 import { Footer } from '@/components/site/Footer'
 
@@ -15,9 +15,11 @@ import { Footer } from '@/components/site/Footer'
  * возврата, попадал на витрину. Пять страниц собраны одним маршрутом: у них
  * общая раскладка и разный только текст, отдельные файлы были бы копиями.
  *
- * Там, где условия задаёт бренд (реквизиты, сертификаты, порог доставки),
+ * Там, где условия задаёт бренд (сертификаты, сроки, порядок возврата),
  * стоит `— ДАННЫЕ —`. Придумывать юридические формулировки за клиента нельзя:
- * дыру видно, и её закрывают одной правкой в lib/content.ts.
+ * дыру видно, и её закрывают одной правкой в lib/content.ts. Реквизиты и
+ * порог бесплатной доставки владелица задаёт в админке — оттуда они и
+ * приходят (`getSeller`, `getFreeDelivery`).
  */
 
 export const INFO_SLUGS = ['about', 'contacts', 'delivery', 'returns', 'privacy'] as const
@@ -96,6 +98,11 @@ export default async function InfoPage({
   /* Продавец из админки: он нужен контактам и политике, а подвал всё равно
      запрашивает его на каждой странице — второе обращение берёт из кэша. */
   const seller = await getSeller()
+  /* Порог бесплатной доставки — из того же ответа настроек (`getFreeDelivery`);
+     нужен он только тексту доставки, остальным страницам метка `{free}` не
+     встречается. */
+  const free = slug === 'delivery' ? await getFreeDelivery() : null
+  const freeSum = free ? formatAmount(free, 'RUB', lang) : null
   /* Доставка — единственная страница с таблицей во всю ширину сетки, и
      заголовок с первой строкой у неё тоже идут во всю ширину: над таблицей,
      а не сбоку от неё. */
@@ -220,7 +227,7 @@ export default async function InfoPage({
                         : 'mt-8 flex flex-col gap-5'
                     }
                   >
-                    {page.body.map((par) => fillSeller(par, seller)).map((par) => (
+                    {page.body.map((par) => fillFree(fillSeller(par, seller), lang, freeSum)).map((par) => (
                       <p
                         key={par}
                         className={`t-lead t-muted ${

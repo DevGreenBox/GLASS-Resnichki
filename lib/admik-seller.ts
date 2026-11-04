@@ -18,6 +18,10 @@
  *
  * Банковские реквизиты админка витрине не отдаёт (DTO настроек их режет), а
  * отсюда в страницы уходят только пять строк ниже.
+ *
+ * Тот же ответ несёт порог бесплатной доставки (`getFreeDelivery`): его
+ * владелица задаёт в «Настройках → Каталог и заказы», и по нему же админка
+ * обнуляет доставку в расчёте корзины.
  */
 
 import { cache } from 'react'
@@ -44,7 +48,12 @@ type AdmikSettings = {
     ogrn?: unknown
     legalAddress?: unknown
   }
+  /** Порог в копейках; 0 — выключен (docs/21 §6 админки). */
+  delivery?: { freeDeliveryThreshold?: unknown }
 }
+
+/** Один запрос настроек на отрисовку: продавец и порог доставки берут его оба. */
+const getSettings = cache(() => admik<AdmikSettings>('/settings', { revalidate: TTL, tags: ['settings'] }))
 
 const text = (v: unknown): string | null =>
   typeof v === 'string' && v.trim() ? v.trim() : null
@@ -73,7 +82,7 @@ function legalLine(e: NonNullable<AdmikSettings['legalEntity']>): string | null 
  * его в одном запросе, а в админку уходит одно обращение.
  */
 export const getSeller = cache(async (): Promise<Seller> => {
-  const res = await admik<AdmikSettings>('/settings', { revalidate: TTL, tags: ['settings'] })
+  const res = await getSettings()
   if (!res.ok || !res.data) return SELLER
 
   const contacts = res.data.contacts ?? {}
@@ -85,4 +94,19 @@ export const getSeller = cache(async (): Promise<Seller> => {
     legal: legalLine(legal),
     legalAddress: text(legal.legalAddress),
   }
+})
+
+/**
+ * Порог бесплатной доставки в рублях — для текста «Доставка и оплата» в
+ * карточке товара и на странице доставки.
+ *
+ * `null` — порога нет: выключен в админке (0) или админка не ответила. Тогда
+ * фразы о пороге на сайте нет вовсе. Запасного числа, как у реквизитов, здесь
+ * нет намеренно: устаревший порог обещал бы бесплатную доставку, которой
+ * расчёт корзины не даст.
+ */
+export const getFreeDelivery = cache(async (): Promise<number | null> => {
+  const res = await getSettings()
+  const kopecks = Number(res.ok ? res.data?.delivery?.freeDeliveryThreshold : undefined)
+  return Number.isFinite(kopecks) && kopecks > 0 ? Math.round(kopecks) / 100 : null
 })

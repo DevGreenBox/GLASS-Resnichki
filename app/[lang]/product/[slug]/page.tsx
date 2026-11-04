@@ -1,10 +1,11 @@
 import Link from 'next/link'
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
-import { CONTENT, BRAND, BRAND_SUB, MAKER } from '@/lib/content'
-import { DEFAULT_LOCALE, LOCALES, isLocale, formatLength, type Locale } from '@/lib/i18n'
+import { CONTENT, BRAND, BRAND_SUB, MAKER, fillFree } from '@/lib/content'
+import { DEFAULT_LOCALE, LOCALES, isLocale, formatAmount, formatLength, type Locale } from '@/lib/i18n'
 import { bySlug, inStock } from '@/lib/catalog'
 import { getCatalog } from '@/lib/admik-catalog'
+import { getFreeDelivery } from '@/lib/admik-seller'
 import { Header } from '@/components/site/Header'
 import { Footer } from '@/components/site/Footer'
 import { CatalogOffline } from '@/components/site/CatalogOffline'
@@ -96,6 +97,11 @@ export default async function ProductPage({
 
   const t = CONTENT[lang]
   const available = inStock(product)
+  /* Порог бесплатной доставки — из настроек админки, как и считает его
+     расчёт корзины. Нет порога — нет и фразы о нём (`fillFree`). Сумма в
+     рублях: в рублях её сравнивает админка. */
+  const free = await getFreeDelivery()
+  const freeSum = free ? formatAmount(free, 'RUB', lang) : null
   const lengths = uniq(product.variants.map((v) => v.length))
   const curls = uniq(product.variants.map((v) => v.curl))
   /* Название рубрики — из навигации витрины, второго набора строк не заводим.
@@ -295,7 +301,7 @@ export default async function ProductPage({
               <details className="acc">
                 <summary className="t-h3">{t.footer.delivery}</summary>
                 <div className="acc-body flex flex-col gap-4">
-                  {t.info.delivery.body.map((par) => (
+                  {t.info.delivery.body.map((par) => fillFree(par, lang, freeSum)).map((par) => (
                     <p key={par} className="t-label t-muted">
                       {par}
                     </p>

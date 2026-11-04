@@ -81,6 +81,17 @@ export function fillSeller(text: string, s: Seller): string {
     .replaceAll('{email}', s.email ?? BLANKS.email)
 }
 
+/**
+ * Подставляет порог бесплатной доставки в текст «Доставка и оплата» (метка
+ * `{free}`). Порог владелица задаёт в админке, и витрина читает его оттуда
+ * (`getFreeDelivery`); `sum` — он же, уже оформленный суммой. Порога нет
+ * (выключен, админка не ответила) — фразы нет вовсе: число за магазин не
+ * выдумываем.
+ */
+export function fillFree(text: string, lang: Locale, sum: string | null): string {
+  return text.replaceAll('{free}', sum ? ` ${CONTENT[lang].info.delivery.free.replace('{sum}', sum)}` : '')
+}
+
 /** Способ онлайн-оплаты, как его видит покупатель: название и строка под ним. */
 export type ProviderText = { title: string; note: string }
 
@@ -104,7 +115,7 @@ export const BLANKS = {
   email: '— EMAIL —',
   address: '— АДРЕС —',
   inn: '— РЕКВИЗИТЫ —',
-  /** Значение, которого у нас нет: материал, сертификат, порог доставки. */
+  /** Значение, которого у нас нет: материал, сертификат, порядок возврата. */
   data: '— ДАННЫЕ —',
   /** Срок доставки. Считает перевозчик по адресу, у нас его нет. */
   term: '— СРОК —',
@@ -197,7 +208,10 @@ type Dict = {
     delivery: {
       title: string
       lead: string
+      /** В последнем абзаце метка `{free}` — фраза `free` с порогом из админки или пусто (`fillFree`). */
       body: string[]
+      /** Порог бесплатной доставки: `{sum}` — сумма товаров. */
+      free: string
       /** Способы доставки таблицей: чем везут, куда, за сколько и почём. */
       methodsTitle: string
       methodsCols: { name: string; zone: string; time: string; cost: string }
@@ -788,8 +802,9 @@ const ru: Dict = {
       body: [
         'СДЭК везёт заказ курьером до двери или до пункта выдачи. Стоимость считается на оформлении — по городу, выбранному из списка.',
         'В остальные страны — Узбекистан, Азербайджан, Таджикистан, Турцию, Испанию, ОАЭ и другие — заказ оформляет менеджер: он посчитает доставку и расскажет, как оплатить.',
-        `Способы оплаты и порог бесплатной доставки: ${BLANKS.data}`,
+        'Оплата на сайте — картой российского банка или по СБП; в другие страны — через менеджера.{free}',
       ],
+      free: 'Доставка бесплатная при сумме товаров от {sum}.',
       methodsTitle: 'Чем и куда',
       methodsCols: { name: 'Перевозчик', zone: 'Куда', time: 'Срок', cost: 'Стоимость' },
       methods: [
@@ -1321,8 +1336,9 @@ const en: Dict = {
       body: [
         'CDEK delivers by courier to your door or to a pickup point. The cost is calculated at checkout, from the city picked in the list.',
         'For other countries — Uzbekistan, Azerbaijan, Tajikistan, Türkiye, Spain, the UAE and the rest — our manager arranges the order: they will work out the shipping and explain how to pay.',
-        `Payment methods and the free-shipping threshold: ${BLANKS.data}`,
+        'Payment on the website — by a Russian bank card or via SBP; for other countries — through our manager.{free}',
       ],
+      free: 'Shipping is free when the items total {sum} or more.',
       methodsTitle: 'What goes where',
       methodsCols: { name: 'Carrier', zone: 'Where', time: 'Time', cost: 'Cost' },
       methods: [
@@ -1854,8 +1870,9 @@ const ar: Dict = {
       body: [
         'يوصل CDEK الطلب بمندوب إلى الباب أو إلى نقطة استلام. تُحتسب التكلفة عند إتمام الطلب حسب المدينة المختارة من القائمة.',
         'وإلى بقية الدول — أوزبكستان وأذربيجان وطاجيكستان وتركيا وإسبانيا والإمارات وغيرها — يرتّب مدير المتجر الطلب: يحسب تكلفة الشحن ويشرح طريقة الدفع.',
-        `طرق الدفع وحدّ الشحن المجاني: ${BLANKS.data}`,
+        'الدفع على الموقع — ببطاقة صادرة عن بنك روسي أو عبر نظام SBP؛ وللدول الأخرى — عبر مدير المتجر.{free}',
       ],
+      free: 'الشحن مجاني عندما يبلغ مجموع المنتجات {sum} أو أكثر.',
       methodsTitle: 'ماذا وإلى أين',
       methodsCols: { name: 'الناقل', zone: 'إلى أين', time: 'المدة', cost: 'التكلفة' },
       methods: [
