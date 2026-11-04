@@ -253,7 +253,6 @@ type Dict = {
     description: string
     specs: string
     delivery: string
-    deliveryBody: string
     care: string
     related: string
     gallery: string
@@ -594,7 +593,7 @@ const ru: Dict = {
   meta: {
     title: 'GLASS — ресницы и материалы для наращивания',
     description:
-      'GLASS OWM — пучковые ресницы, клей, инструменты и уход. Доставка по России СДЭК, по миру — почтой.',
+      'GLASS OWM — пучковые ресницы, клей, инструменты и уход. СДЭК по России, Беларуси, Казахстану, Армении и Кыргызстану; в другие страны — через менеджера.',
   },
   nav: {
     shop: 'Каталог',
@@ -699,10 +698,10 @@ const ru: Dict = {
     },
     delivery: {
       title: 'Доставка и оплата',
-      lead: 'По России и СНГ — СДЭК. В остальные страны — Почта России.',
+      lead: 'По России, Беларуси, Казахстану, Армении и Кыргызстану — СДЭК. В другие страны заказ оформляет менеджер: напишите нам.',
       body: [
-        'СНГ — Беларусь, Казахстан, Азербайджан, Армения, Кыргызстан, Узбекистан и Таджикистан.',
-        'Выбор между курьером и пунктом выдачи есть там, где работает СДЭК. В остальные страны — только по адресу.',
+        'СДЭК везёт заказ курьером до двери или до пункта выдачи. Стоимость считается на оформлении — по городу, выбранному из списка.',
+        'В остальные страны — Узбекистан, Азербайджан, Таджикистан, Турцию, Испанию, ОАЭ и другие — заказ оформляет менеджер: он посчитает доставку и расскажет, как оплатить.',
         `Способы оплаты и порог бесплатной доставки: ${BLANKS.data}`,
       ],
       methodsTitle: 'Чем и куда',
@@ -710,21 +709,21 @@ const ru: Dict = {
       methods: [
         {
           name: 'СДЭК — курьером',
-          zone: 'Россия и СНГ',
+          zone: 'Россия, Беларусь, Казахстан, Армения, Кыргызстан',
           time: BLANKS.term,
           cost: 'На оформлении, по адресу',
         },
         {
           name: 'СДЭК — до пункта выдачи',
-          zone: 'Россия и СНГ',
+          zone: 'Россия, Беларусь, Казахстан, Армения, Кыргызстан',
           time: BLANKS.term,
           cost: 'На оформлении, ниже курьерской',
         },
         {
-          name: 'Почта России',
-          zone: 'Турция, Испания, ОАЭ',
-          time: BLANKS.term,
-          cost: 'На оформлении, по стране назначения',
+          name: 'Через менеджера',
+          zone: 'Другие страны',
+          time: 'Сообщит менеджер',
+          cost: 'Посчитает менеджер — напишите нам',
         },
       ],
     },
@@ -791,8 +790,6 @@ const ru: Dict = {
     description: 'Описание',
     specs: 'Характеристики',
     delivery: 'Доставка',
-    deliveryBody:
-      'По России — СДЭК, до двери или до пункта выдачи. По миру — Почтой России. Стоимость считается на оформлении заказа.',
     care: 'Уход',
     related: 'С этим берут',
     gallery: 'Галерея',
@@ -1076,8 +1073,8 @@ const ru: Dict = {
     },
   },
   promise: {
-    shipping: 'СДЭК по России и СНГ',
-    worldwide: 'Почтой в остальные страны',
+    shipping: 'СДЭК: Россия, Беларусь, Казахстан, Армения, Кыргызстан',
+    worldwide: 'В другие страны — через менеджера',
     cost: 'Стоимость — на оформлении',
   },
 }
@@ -1086,7 +1083,7 @@ const en: Dict = {
   meta: {
     title: 'GLASS — lash clusters and supplies',
     description:
-      'GLASS OWM — cluster lashes, adhesive, tools and aftercare. CDEK across Russia, postal shipping worldwide.',
+      'GLASS OWM — cluster lashes, adhesive, tools and aftercare. CDEK to Russia, Belarus, Kazakhstan, Armenia and Kyrgyzstan; other countries through our manager.',
   },
   nav: {
     shop: 'Shop',
@@ -1190,10 +1187,10 @@ const en: Dict = {
     },
     delivery: {
       title: 'Shipping & payment',
-      lead: 'CDEK across Russia and the CIS. Russian Post elsewhere.',
+      lead: 'CDEK to Russia, Belarus, Kazakhstan, Armenia and Kyrgyzstan. For other countries our manager arranges the order — write to us.',
       body: [
-        'The CIS means Belarus, Kazakhstan, Azerbaijan, Armenia, Kyrgyzstan, Uzbekistan and Tajikistan.',
-        'The choice between a courier and a pickup point exists where CDEK operates. Everywhere else it is to the address only.',
+        'CDEK delivers by courier to your door or to a pickup point. The cost is calculated at checkout, from the city picked in the list.',
+        'For other countries — Uzbekistan, Azerbaijan, Tajikistan, Türkiye, Spain, the UAE and the rest — our manager arranges the order: they will work out the shipping and explain how to pay.',
         `Payment methods and the free-shipping threshold: ${BLANKS.data}`,
       ],
       methodsTitle: 'What goes where',
@@ -1201,21 +1198,21 @@ const en: Dict = {
       methods: [
         {
           name: 'CDEK — courier',
-          zone: 'Russia and the CIS',
+          zone: 'Russia, Belarus, Kazakhstan, Armenia, Kyrgyzstan',
           time: BLANKS.term,
           cost: 'At checkout, from the address',
         },
         {
           name: 'CDEK — pickup point',
-          zone: 'Russia and the CIS',
+          zone: 'Russia, Belarus, Kazakhstan, Armenia, Kyrgyzstan',
           time: BLANKS.term,
           cost: 'At checkout, below courier',
         },
         {
-          name: 'Russian Post',
-          zone: 'Türkiye, Spain, the UAE',
-          time: BLANKS.term,
-          cost: 'At checkout, by destination',
+          name: 'Through our manager',
+          zone: 'Other countries',
+          time: 'Set by the manager',
+          cost: 'Worked out by the manager — write to us',
         },
       ],
     },
@@ -1282,8 +1279,6 @@ const en: Dict = {
     description: 'Description',
     specs: 'Details',
     delivery: 'Shipping',
-    deliveryBody:
-      'Across Russia — CDEK, to your door or to a pickup point. Worldwide — postal service. Cost is calculated at checkout.',
     care: 'Care',
     related: 'Goes with',
     gallery: 'Gallery',
@@ -1567,8 +1562,8 @@ const en: Dict = {
     },
   },
   promise: {
-    shipping: 'CDEK across Russia and the CIS',
-    worldwide: 'Russian Post elsewhere',
+    shipping: 'CDEK: Russia, Belarus, Kazakhstan, Armenia, Kyrgyzstan',
+    worldwide: 'Other countries — through our manager',
     cost: 'Cost is set at checkout',
   },
 }
@@ -1577,7 +1572,7 @@ const ar: Dict = {
   meta: {
     title: 'GLASS — رموش ومستلزمات التركيب',
     description:
-      'GLASS OWM — رموش عناقيد ولاصق وأدوات وعناية. شحن عبر CDEK داخل روسيا وبالبريد إلى كل العالم.',
+      'GLASS OWM — رموش عناقيد ولاصق وأدوات وعناية. شحن عبر CDEK إلى روسيا وبيلاروس وكازاخستان وأرمينيا وقيرغيزستان، وإلى بقية الدول عبر مدير المتجر.',
   },
   nav: {
     shop: 'المتجر',
@@ -1681,10 +1676,10 @@ const ar: Dict = {
     },
     delivery: {
       title: 'الشحن والدفع',
-      lead: 'CDEK داخل روسيا ورابطة الدول المستقلة. وبالبريد الروسي إلى بقية الدول.',
+      lead: 'CDEK إلى روسيا وبيلاروس وكازاخستان وأرمينيا وقيرغيزستان. وإلى بقية الدول يرتّب مدير المتجر الطلب — راسلنا.',
       body: [
-        'رابطة الدول المستقلة هي بيلاروس وكازاخستان وأذربيجان وأرمينيا وقيرغيزستان وأوزبكستان وطاجيكستان.',
-        'الاختيار بين مندوب ونقطة استلام متاح حيث يعمل CDEK. وإلى بقية الدول إلى العنوان فقط.',
+        'يوصل CDEK الطلب بمندوب إلى الباب أو إلى نقطة استلام. تُحتسب التكلفة عند إتمام الطلب حسب المدينة المختارة من القائمة.',
+        'وإلى بقية الدول — أوزبكستان وأذربيجان وطاجيكستان وتركيا وإسبانيا والإمارات وغيرها — يرتّب مدير المتجر الطلب: يحسب تكلفة الشحن ويشرح طريقة الدفع.',
         `طرق الدفع وحدّ الشحن المجاني: ${BLANKS.data}`,
       ],
       methodsTitle: 'ماذا وإلى أين',
@@ -1692,21 +1687,21 @@ const ar: Dict = {
       methods: [
         {
           name: 'CDEK — مندوب',
-          zone: 'روسيا ورابطة الدول المستقلة',
+          zone: 'روسيا وبيلاروس وكازاخستان وأرمينيا وقيرغيزستان',
           time: BLANKS.term,
           cost: 'عند إتمام الطلب، حسب العنوان',
         },
         {
           name: 'CDEK — نقطة استلام',
-          zone: 'روسيا ورابطة الدول المستقلة',
+          zone: 'روسيا وبيلاروس وكازاخستان وأرمينيا وقيرغيزستان',
           time: BLANKS.term,
           cost: 'عند إتمام الطلب، أقل من المندوب',
         },
         {
-          name: 'البريد الروسي',
-          zone: 'تركيا وإسبانيا والإمارات',
-          time: BLANKS.term,
-          cost: 'عند إتمام الطلب، حسب بلد الوصول',
+          name: 'عبر مدير المتجر',
+          zone: 'بقية الدول',
+          time: 'يحدّدها المدير',
+          cost: 'يحسبها المدير — راسلنا',
         },
       ],
     },
@@ -1773,8 +1768,6 @@ const ar: Dict = {
     description: 'الوصف',
     specs: 'التفاصيل',
     delivery: 'الشحن',
-    deliveryBody:
-      'داخل روسيا عبر CDEK، إلى الباب أو إلى نقطة الاستلام. وإلى بقية العالم بالبريد. تُحتسب التكلفة عند إتمام الطلب.',
     care: 'العناية',
     related: 'يُشترى معه',
     gallery: 'الصور',
@@ -2058,8 +2051,8 @@ const ar: Dict = {
     },
   },
   promise: {
-    shipping: 'CDEK داخل روسيا ورابطة الدول المستقلة',
-    worldwide: 'بالبريد الروسي إلى بقية الدول',
+    shipping: 'CDEK: روسيا وبيلاروس وكازاخستان وأرمينيا وقيرغيزستان',
+    worldwide: 'بقية الدول — عبر مدير المتجر',
     cost: 'التكلفة عند إتمام الطلب',
   },
 }
