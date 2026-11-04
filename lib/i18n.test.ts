@@ -12,6 +12,7 @@ import {
   SHOP_CURRENCY,
   chargeAmounts,
   formatAmount,
+  formatLength,
   formatPrice,
   langCookie,
   langHref,
@@ -83,6 +84,34 @@ describe('langHref: переключатель языка сохраняет а�
 
   it('пустой якорь «#» не дописывается', () => {
     assert.equal(langHref('en', '/ru/cart', '?', '#'), '/en/cart')
+  })
+})
+
+describe('formatLength: длина варианта на языке витрины (E-10)', () => {
+  it('en/ar: «микс 8–14 мм» переводится словами и единицей, цифры и тире — как есть', () => {
+    assert.equal(formatLength('микс 8–14 мм', 'en'), 'mix 8–14 mm')
+    assert.equal(formatLength('микс 8–14 мм', 'ar'), 'ميكس 8–14 مم')
+    assert.equal(formatLength('14 мм', 'en'), '14 mm')
+    assert.equal(formatLength('лента', 'en'), 'strip')
+  })
+
+  it('ru — без изменений', () => {
+    assert.equal(formatLength('микс 8–14 мм', 'ru'), 'микс 8–14 мм')
+    assert.equal(formatLength('лента', 'ru'), 'лента')
+  })
+
+  it('из админки как набрали: заглавная, слитно с числом, слово внутри строки, мл', () => {
+    assert.equal(formatLength('Микс 10–14 мм', 'en'), 'Mix 10–14 mm')
+    assert.equal(formatLength('микс 8-14мм', 'en'), 'mix 8-14mm')
+    assert.equal(formatLength('20D · лента и микс', 'en'), '20D · strip и mix')
+    assert.equal(formatLength('5 мл', 'en'), '5 ml')
+    assert.equal(formatLength('5 мл', 'ar'), '5 مل')
+  })
+
+  it('неизвестные слова остаются как есть, части слов не переводятся', () => {
+    assert.equal(formatLength('миксы 8 мм', 'en'), 'миксы 8 mm')
+    assert.equal(formatLength('ленточные', 'en'), 'ленточные')
+    assert.equal(formatLength('—', 'en'), '—')
   })
 })
 

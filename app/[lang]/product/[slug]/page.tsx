@@ -102,7 +102,9 @@ export default async function ProductPage({
      рублях: в рублях её сравнивает админка. */
   const free = await getFreeDelivery()
   const freeSum = free ? formatAmount(free, 'RUB', lang) : null
-  const lengths = uniq(product.variants.map((v) => v.length))
+  /* Длина — как её набрали в админке, по-русски; на витрине — на языке
+     страницы (`formatLength`, аудит E-10). */
+  const lengths = uniq(product.variants.map((v) => formatLength(v.length, lang)))
   const curls = uniq(product.variants.map((v) => v.curl))
   /* Название рубрики — из навигации витрины, второго набора строк не заводим.
      Рубрики может не быть вовсе: товар лежит в категории админки, которой
@@ -155,7 +157,7 @@ export default async function ProductPage({
   const isLashes = product.category === 'lashes'
   const specs: [string, string][] = [
     ...(categoryLabel ? ([[t.catalog.category, categoryLabel]] as [string, string][]) : []),
-    [t.catalog.length, lengths.map((l) => formatLength(l, lang)).join(', ')],
+    [t.catalog.length, lengths.join(', ')],
     [t.catalog.curl, curls.join(', ')],
     ...(isLashes
       ? ([

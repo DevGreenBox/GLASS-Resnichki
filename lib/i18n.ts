@@ -273,21 +273,33 @@ export function countryLabel(c: Country, locale: Locale): string {
 }
 
 /**
- * Длина варианта хранится строкой по-русски («микс 8–13 мм», «лента»).
- * Здесь она приводится к языку витрины: цифры и тире одинаковы во всех трёх,
- * переводятся только единица измерения и два слова.
+ * Длина варианта хранится строкой по-русски («микс 8–13 мм», «лента») — так
+ * её набирают в админке, и переводов этого поля админка не держит. Здесь она
+ * приводится к языку витрины: цифры и тире одинаковы во всех трёх, переводятся
+ * только известные слова и единицы. Незнакомое слово остаётся как есть —
+ * угаданный перевод хуже русского слова.
+ *
+ * Слово ищется целиком (не внутри «миксы» или «ленточные») и без учёта
+ * регистра: в админке пишут и «Микс», и «8–14мм» слитно. Заглавная буква
+ * переносится на перевод. «—» (в админке не указано) одинаково во всех трёх.
  */
-const LENGTH_WORDS: Record<Locale, { mm: string; mix: string; strip: string; unknown: string }> = {
-  ru: { mm: 'мм', mix: 'микс', strip: 'лента', unknown: '—' },
-  en: { mm: 'mm', mix: 'mix', strip: 'strip', unknown: '—' },
-  ar: { mm: 'مم', mix: 'ميكس', strip: 'شريط', unknown: '—' },
+const LENGTH_WORDS: Record<Exclude<Locale, 'ru'>, Record<string, string>> = {
+  en: { мм: 'mm', мл: 'ml', микс: 'mix', лента: 'strip' },
+  ar: { мм: 'مم', мл: 'مل', микс: 'ميكس', лента: 'شريط' },
 }
 
+/** Русское слово целиком: соседний знак — не буква (цифра, пробел, тире, край строки). */
+const LENGTH_WORD = /(?<!\p{L})\p{L}+(?!\p{L})/gu
+
 export function formatLength(value: string, locale: Locale): string {
-  const w = LENGTH_WORDS[locale]
-  if (value === '—') return w.unknown
-  if (value === 'лента') return w.strip
-  return value.replace('микс', w.mix).replace('мм', w.mm)
+  if (locale === 'ru') return value
+  const words = LENGTH_WORDS[locale]
+  return value.replace(LENGTH_WORD, (word) => {
+    const lower = word.toLowerCase()
+    const tr = Object.hasOwn(words, lower) ? words[lower] : null
+    if (!tr) return word
+    return word[0] === lower[0] ? tr : tr[0].toUpperCase() + tr.slice(1)
+  })
 }
 
 /**

@@ -2,8 +2,8 @@ import Link from 'next/link'
 import Image from 'next/image'
 import { BLANKS, CONTENT } from '@/lib/content'
 import type { Locale } from '@/lib/i18n'
-import { bySlug, type Product } from '@/lib/catalog'
-import { LOOKS, lookQuery } from '@/lib/looks'
+import { bySlug, pickBySlugs, type Product } from '@/lib/catalog'
+import { lookQuery, visibleLooks } from '@/lib/looks'
 import { AddToCart } from '@/components/site/AddToCart'
 import { PhotoBlank } from '@/components/site/PhotoBlank'
 import { LashFinder } from '@/components/site/LashFinder'
@@ -115,8 +115,12 @@ export function FeatureBlock({ lang, products }: { lang: Locale; products: Produ
 
    Плоскость чёрная — единственный тёмный экран в верхней половине страницы. */
 
-export function LooksBlock({ lang }: { lang: Locale }) {
+export function LooksBlock({ lang, products }: { lang: Locale; products: Product[] }) {
   const t = CONTENT[lang]
+  /* Только образы, под которые в каталоге админки есть товары (аудит E-03):
+     образ с нулём вёл в «Ничего не нашлось». Не осталось ни одного — ряда нет,
+     а подбор по длине и изгибу ниже остаётся: он строится по самому каталогу. */
+  const looks = visibleLooks(products)
 
   return (
     <section id="looks" className="on-ink sec-tall scroll-mt-24">
@@ -127,35 +131,37 @@ export function LooksBlock({ lang }: { lang: Locale }) {
             и ломали подписи по слогам — «мягкий, / незаметный». Лентой они
             встают в одну строку, каждая вдвое шире, подписи не переносятся.
             С 1024 лента разворачивается в прежний ряд из четырёх. */}
-        <ul className="mrail rail-looks mt-10 sm:grid sm:grid-cols-12 sm:gap-x-[var(--col-gap)] sm:gap-y-8">
-          {t.blocks.looks.map((look, i) => {
-            const source = LOOKS[i]
-            if (!source) return null
-            return (
-              <li key={look.name} className="sm:col-span-6 lg:col-span-3">
-                <Link href={`/${lang}/catalog?${lookQuery(source)}`} className="group block">
-                  {/* Квадрат, а не 3/4: съёмка квадратная, и в вертикальной
-                      плитке упаковку срезало по бокам. */}
-                  <span className="tile rise block aspect-square">
-                    <Image
-                      src={source.image}
-                      alt=""
-                      width={1200}
-                      height={1200}
-                      sizes="(max-width: 1024px) 50vw, 23vw"
-                      className="opacity-90 transition-opacity duration-500 group-hover:opacity-100"
-                    />
-                  </span>
-                  {/* Имя образа — крупно, характеристика — мелко и приглушённо.
-                      Порядок обратный привычной карточке товара намеренно. */}
-                  <span className="mt-4 block t-h3">{look.name}</span>
-                  <span className="mt-1 block t-label t-muted">{look.effect}</span>
-                  <span className="mt-2 block t-label">{look.spec}</span>
-                </Link>
-              </li>
-            )
-          })}
-        </ul>
+        {looks.length > 0 ? (
+          <ul className="mrail rail-looks mt-10 sm:grid sm:grid-cols-12 sm:gap-x-[var(--col-gap)] sm:gap-y-8">
+            {looks.map(({ index, look: source, image }) => {
+              const look = t.blocks.looks[index]
+              if (!look) return null
+              return (
+                <li key={look.name} className="sm:col-span-6 lg:col-span-3">
+                  <Link href={`/${lang}/catalog?${lookQuery(source)}`} className="group block">
+                    {/* Квадрат, а не 3/4: съёмка квадратная, и в вертикальной
+                        плитке упаковку срезало по бокам. */}
+                    <span className="tile rise block aspect-square">
+                      <Image
+                        src={image}
+                        alt=""
+                        width={1200}
+                        height={1200}
+                        sizes="(max-width: 1024px) 50vw, 23vw"
+                        className="opacity-90 transition-opacity duration-500 group-hover:opacity-100"
+                      />
+                    </span>
+                    {/* Имя образа — крупно, характеристика — мелко и приглушённо.
+                        Порядок обратный привычной карточке товара намеренно. */}
+                    <span className="mt-4 block t-h3">{look.name}</span>
+                    <span className="mt-1 block t-label t-muted">{look.effect}</span>
+                    <span className="mt-2 block t-label">{look.spec}</span>
+                  </Link>
+                </li>
+              )
+            })}
+          </ul>
+        ) : null}
 
         {/* Под лентой — вход во весь раздел: на узком экране виден полтора
             образа из четырёх, и без этой кнопки остальные надо искать вбок. */}
@@ -335,6 +341,10 @@ const FEATURED_COLLECTIONS = [
 
 export function CollectionsBlock({ lang, products }: { lang: Locale; products: Product[] }) {
   const t = CONTENT[lang]
+  /* Ни одной линейки ряда в каталоге админки — блока нет: заголовок
+     «Коллекции» над пустой лентой читался как поломка (аудит E-03). */
+  const items = pickBySlugs(products, FEATURED_COLLECTIONS)
+  if (items.length === 0) return null
 
   return (
     <section className="sec">
@@ -346,12 +356,10 @@ export function CollectionsBlock({ lang, products }: { lang: Locale; products: P
       {/* Плитка квадратная: съёмка коробок квадратная, и в 16/11 у коробки
           срезался верх с логотипом. */}
       <ol className="rail mt-10">
-        {FEATURED_COLLECTIONS.map((slug, i) => {
-          const p = bySlug(products, slug)
-          if (!p) return null
+        {items.map((p, i) => {
           return (
-            <li key={slug} className="rail-item">
-              <Link href={`/${lang}/product/${slug}`} className="group block">
+            <li key={p.slug} className="rail-item">
+              <Link href={`/${lang}/product/${p.slug}`} className="group block">
                 <span className="rise block aspect-square">
                   {p.images[0] ? (
                     <span className="tile block h-full w-full">
@@ -369,7 +377,7 @@ export function CollectionsBlock({ lang, products }: { lang: Locale; products: P
                 </span>
                 <span className="mt-4 flex items-baseline gap-3">
                   <span className="t-label t-muted">{String(i + 1).padStart(2, '0')}</span>
-                  <span className="t-h3">{slug.replace(/-/g, ' ').toUpperCase()}</span>
+                  <span className="t-h3">{p.slug.replace(/-/g, ' ').toUpperCase()}</span>
                 </span>
               </Link>
             </li>

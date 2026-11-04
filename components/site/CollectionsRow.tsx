@@ -3,7 +3,7 @@ import { AnchorLink } from '@/components/site/AnchorLink'
 import { CONTENT } from '@/lib/content'
 import { plural, type Locale } from '@/lib/i18n'
 import type { Product } from '@/lib/catalog'
-import { LOOKS, lookCount, lookQuery } from '@/lib/looks'
+import { lookQuery, visibleLooks } from '@/lib/looks'
 
 /**
  * Коллекции — вход в каталог не по артикулу, а по результату.
@@ -18,12 +18,15 @@ import { LOOKS, lookCount, lookQuery } from '@/lib/looks'
  * сетке, иначе переход выбрасывал бы к началу страницы, и результат выбора
  * оказывался бы за экраном.
  *
- * Число под именем считается по тем же данным, что и сетка. Оно же
- * защищает от вранья при смене ассортимента: исчезнут товары нужной длины —
- * под коллекцией честно встанет ноль, а не пустая сетка после нажатия.
+ * Число под именем считается по тем же данным, что и сетка. Коллекции, под
+ * которую в каталоге не осталось товаров, нет вовсе (`visibleLooks`, аудит
+ * E-03): плитка с нулём всё равно звала нажать и вела в «Ничего не нашлось».
+ * Не осталось ни одной — нет и ряда с заголовком.
  */
 export function CollectionsRow({ lang, products }: { lang: Locale; products: Product[] }) {
   const t = CONTENT[lang]
+  const looks = visibleLooks(products)
+  if (looks.length === 0) return null
 
   return (
     <section className="sec border-t border-[var(--color-rule)]">
@@ -31,10 +34,9 @@ export function CollectionsRow({ lang, products }: { lang: Locale; products: Pro
         <h2 className="t-h2">{t.blocks.looksTitle}</h2>
 
         <ul className="mt-10 grid grid-cols-12 gap-x-[var(--col-gap)] gap-y-8">
-          {t.blocks.looks.map((look, i) => {
-            const source = LOOKS[i]
-            if (!source) return null
-            const count = lookCount(products, source)
+          {looks.map(({ index, look: source, count, image }) => {
+            const look = t.blocks.looks[index]
+            if (!look) return null
 
             return (
               <li key={look.name} className="col-span-6 lg:col-span-3">
@@ -50,7 +52,7 @@ export function CollectionsRow({ lang, products }: { lang: Locale; products: Pro
                       вытянутой плитке упаковку срезает по бокам. */}
                   <span className="tile block aspect-square">
                     <Image
-                      src={source.image}
+                      src={image}
                       alt=""
                       width={1200}
                       height={1200}

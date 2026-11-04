@@ -7,7 +7,9 @@ import type { Product } from '@/lib/catalog'
  * воздушный, вытянутый, плотный. Образ — это именованный набор значений
  * фильтра, и больше ничего: своей сущности в каталоге у него нет, товар в
  * него не «кладут». Поэтому смена ассортимента не ломает блок — меняются
- * только строки длин ниже, а разметка, счётчики и ссылки пересчитываются.
+ * только строки длин ниже, а разметка, счётчики и ссылки пересчитываются;
+ * образ, под который в каталоге не осталось товаров, не показывается вовсе
+ * (`visibleLooks`).
  *
  * Один источник на две страницы: главная показывает образы сеткой, каталог —
  * лентой и своими счётчиками. Раньше таблица лежала внутри HomeBlocks, и
@@ -27,7 +29,10 @@ export const LOOKS: Look[] = [
   { image: '/media/catalog/basic-curl-c-baby-8-1.jpg', length: ['8 мм', '11 мм'] },
   {
     image: '/media/catalog/individual-eyelashes-1.jpg',
-    length: ['микс 8–13 мм', 'микс 11–14 мм', 'микс 8–16 мм', 'микс 10–18 мм'],
+    /* «микс 8–14 мм» — та длина, что образ сам называет в подписи
+       (`blocks.looks[1].spec`); без неё образ не находил ничего, хотя товары
+       с ней в каталоге есть (аудит E-03). */
+    length: ['микс 8–14 мм', 'микс 8–13 мм', 'микс 11–14 мм', 'микс 8–16 мм', 'микс 10–18 мм'],
   },
   { image: '/media/catalog/classic-curl-c-inspiration-14-1.jpg', length: ['14 мм'] },
   {
@@ -48,7 +53,34 @@ export function lookQuery(look: Look): URLSearchParams {
  * иначе число под плиткой обещало бы одно, а переход показывал другое.
  */
 export function lookCount(products: Product[], look: Look): number {
-  return products.filter(
-    (p) => p.category === 'lashes' && p.variants.some((v) => look.length.includes(v.length)),
-  ).length
+  return products.filter((p) => inLook(p, look)).length
+}
+
+/** Попадает ли товар под образ: ресницы, и хотя бы один вариант нужной длины. */
+function inLook(p: Product, look: Look): boolean {
+  return p.category === 'lashes' && p.variants.some((v) => look.length.includes(v.length))
+}
+
+/** Образ, который стоит показать: его номер в `LOOKS` и `blocks.looks`, число товаров и кадр. */
+export type ShownLook = { index: number; look: Look; count: number; image: string }
+
+/**
+ * Образы, под которые в каталоге есть товары (аудит E-03).
+ *
+ * Длины образов зашиты здесь, а ассортимент живёт в админке и меняется без
+ * правки витрины. Образ, который ничего не находит, — тупик: плитка обещает
+ * выбор, а переход даёт «Ничего не нашлось». Поэтому решает живой каталог:
+ * ноль товаров — образа на витрине нет, ни на главной, ни в каталоге.
+ *
+ * Кадр — фотография первого по порядку «популярных» товара образа: съёмка
+ * снятой с продажи линейки под образом обещала бы товар, которого нет. У
+ * товаров образа ни одной фотографии — остаётся собственный кадр образа.
+ */
+export function visibleLooks(products: Product[]): ShownLook[] {
+  return LOOKS.flatMap((look, index) => {
+    const matched = products.filter((p) => inLook(p, look)).sort((a, b) => a.rank - b.rank)
+    if (matched.length === 0) return []
+    const image = matched.find((p) => p.images[0])?.images[0] ?? look.image
+    return [{ index, look, count: matched.length, image }]
+  })
 }

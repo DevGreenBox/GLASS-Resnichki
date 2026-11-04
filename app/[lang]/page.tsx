@@ -57,7 +57,7 @@ export default async function HomePage({ params }: { params: Promise<{ lang: str
         <Marquee lang={lang} />
 
         <FeatureBlock lang={lang} products={products} />
-        <LooksBlock lang={lang} />
+        <LooksBlock lang={lang} products={products} />
         <RealLifeBlock lang={lang} />
         <WhyBlock lang={lang} />
         <BeforeAfterBlock lang={lang} />

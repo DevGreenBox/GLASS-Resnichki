@@ -11,7 +11,7 @@ import { CartCount } from '@/components/site/CartCount'
 import { FavCount } from '@/components/site/FavCount'
 import { IconAccount, IconBag, IconHeart } from '@/components/site/Icon'
 import { SearchPanel } from '@/components/site/SearchPanel'
-import { COLLECTION_SLUGS, bySlug } from '@/lib/catalog'
+import { COLLECTION_SLUGS, pickBySlugs } from '@/lib/catalog'
 import { useCatalog } from '@/components/CatalogProvider'
 import { EVENTS_UI } from '@/lib/events'
 import { CHOSEN_UI } from '@/lib/chosen'
@@ -61,10 +61,12 @@ export function Header({ lang }: { lang: Locale }) {
    * рассинхронизироваться и не нужно ловить нажатие мимо панели.
    *
    * На телефоне панели нет: там всё меню и так развёрнуто списком.
+   *
+   * Ни одной коллекционной линейки в каталоге админки — колонки нет вовсе,
+   * панель остаётся с одними категориями: подпись «Коллекции» над пустым
+   * списком читалась как поломка (аудит E-03).
    */
-  const collections = COLLECTION_SLUGS.map((slug) => bySlug(products, slug)).filter(
-    (p): p is NonNullable<typeof p> => Boolean(p),
-  )
+  const collections = pickBySlugs(products, COLLECTION_SLUGS)
 
   return (
     <>
@@ -117,9 +119,13 @@ export function Header({ lang }: { lang: Locale }) {
             </Link>
 
             <div className="invisible absolute start-0 top-full z-10 -translate-y-1 opacity-0 transition-[opacity,translate,visibility] duration-[var(--dur)] ease-[var(--ease-brand)] group-focus-within/nav:visible group-focus-within/nav:translate-y-0 group-focus-within/nav:opacity-100 group-hover/nav:visible group-hover/nav:translate-y-0 group-hover/nav:opacity-100">
-              <div className="mt-px grid w-max grid-cols-2 gap-x-14 gap-y-3 border border-[var(--color-rule)] bg-[var(--color-paper)] p-7">
+              <div
+                className={`mt-px grid w-max gap-x-14 gap-y-3 border border-[var(--color-rule)] bg-[var(--color-paper)] p-7 ${
+                  collections.length ? 'grid-cols-2' : 'grid-cols-1'
+                }`}
+              >
                 <p className="t-label t-muted">{t.catalog.category}</p>
-                <p className="t-label t-muted">{t.blocks.collectionsTitle}</p>
+                {collections.length ? <p className="t-label t-muted">{t.blocks.collectionsTitle}</p> : null}
 
                 <ul className="flex flex-col gap-1">
                   {links.slice(1).map((l) => (
@@ -131,15 +137,17 @@ export function Header({ lang }: { lang: Locale }) {
                   ))}
                 </ul>
 
-                <ul className="flex flex-col gap-1">
-                  {collections.map((p) => (
-                    <li key={p.id}>
-                      <Link href={`/${lang}/product/${p.slug}`} className="lnk tap-sm block py-1">
-                        {p.slug.replace(/-/g, ' ').toUpperCase()}
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
+                {collections.length ? (
+                  <ul className="flex flex-col gap-1">
+                    {collections.map((p) => (
+                      <li key={p.id}>
+                        <Link href={`/${lang}/product/${p.slug}`} className="lnk tap-sm block py-1">
+                          {p.slug.replace(/-/g, ' ').toUpperCase()}
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
               </div>
             </div>
           </div>

@@ -147,6 +147,15 @@ export function bySlug(products: Product[], slug: string): Product | undefined {
   return products.find((p) => p.slug === slug)
 }
 
+/**
+ * Товары по списку slug-ов витрины — в порядке списка, без тех, которых в
+ * каталоге админки нет. Пустой результат — ряд или колонку не рисовать вовсе:
+ * заголовок над пустым местом читается как поломка (аудит E-03).
+ */
+export function pickBySlugs(products: Product[], slugs: readonly string[]): Product[] {
+  return slugs.flatMap((slug) => bySlug(products, slug) ?? [])
+}
+
 export function inStock(p: Product): boolean {
   return p.variants.some((v) => v.inStock)
 }
