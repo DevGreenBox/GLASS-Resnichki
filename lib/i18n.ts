@@ -34,6 +34,9 @@ export type Currency = (typeof CURRENCIES)[number]
  * остальные пришли из первой вёрстки и с тех пор разошлись с жизнью на
  * десятую часть. Пересчёт здесь — витринный: покупателю в Беларуси он
  * показывает привычный ценник, но эквайринг спишет рублёвую сумму заказа.
+ * Поэтому всякая сумма не в рублях показывается справочной, со знаком «≈»
+ * (`shownPrice`), а рядом с итогом стоит сумма списания в рублях
+ * (`chargeAmounts`). Какой курс брать — вопрос владельцу, до ответа курсы те же.
  */
 export const RATES: Record<Currency, number> = {
   RUB: 1,
@@ -79,6 +82,49 @@ export function formatAmount(value: number, currency: string, locale: Locale): s
     currency,
     maximumFractionDigits: currency === 'RUB' || currency === 'KZT' ? 0 : 2,
   }).format(value)
+}
+
+/**
+ * Валюта, в которой магазин принимает оплату: в ней прайс, расчёт корзины и
+ * заказ админки. Продамус и Т-Банк списывают только рубли (аудит A-16, B-03).
+ */
+export const SHOP_CURRENCY = 'RUB'
+
+/**
+ * Цена прайса так, как её видит покупатель. В рублях — как есть: это и есть
+ * сумма списания. В другой валюте — со знаком «≈»: это пересчёт по курсам
+ * `RATES`, зашитым в витрину, а спишет банк рубли и пересчитает их по своему
+ * курсу. Без знака цена в дирхамах читалась окончательной (аудит E-18).
+ *
+ * Между «≈» и числом — неразрывный пробел: знак не должен уезжать на другую
+ * строку от суммы, к которой относится.
+ */
+export function shownPrice(rub: number, currency: Currency, locale: Locale): string {
+  const value = formatPrice(rub, currency, locale)
+  return currency === SHOP_CURRENCY ? value : `≈ ${value}`
+}
+
+/**
+ * Сумма к списанию и справочный пересчёт — для итога корзины, оформления,
+ * страницы заказа и «заказ принят».
+ *
+ * `charge` — сумма в валюте, которую назвал сервер, без пересчёта: её и спишет
+ * банк. От валюты, выбранной в шапке, она не зависит — у оплаченного заказа
+ * сумма больше не «меняется» при её смене (аудит B-03). `approx` — та же сумма
+ * в валюте витрины со знаком «≈» (`shownPrice`); `null` — когда пересчитывать
+ * нечего (витрина в рублях) или нечем (магазин считает не в рублях, а курсы у
+ * витрины — только от рубля).
+ */
+export function chargeAmounts(
+  value: number,
+  valueCurrency: string,
+  shown: Currency,
+  locale: Locale,
+): { charge: string; approx: string | null } {
+  return {
+    charge: formatAmount(value, valueCurrency, locale),
+    approx: valueCurrency === SHOP_CURRENCY && shown !== SHOP_CURRENCY ? shownPrice(value, shown, locale) : null,
+  }
 }
 
 /**

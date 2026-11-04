@@ -4,7 +4,15 @@ import Link from 'next/link'
 import Image from 'next/image'
 import { useEffect, useState } from 'react'
 import { CONTENT, PRICE_BLANK } from '@/lib/content'
-import { COUNTRIES, countryLabel, type Locale, formatLength } from '@/lib/i18n'
+import {
+  COUNTRIES,
+  SHOP_CURRENCY,
+  chargeAmounts,
+  countryLabel,
+  formatAmount,
+  formatLength,
+  type Locale,
+} from '@/lib/i18n'
 import { useCatalog } from '@/components/CatalogProvider'
 import { useStore } from '@/components/StoreProvider'
 import { PhotoBlank } from '@/components/site/PhotoBlank'
@@ -35,6 +43,11 @@ import { promoView, samePromo, type PromoQuote } from '@/lib/checkout-pay'
  * называл. Поэтому в строке доставки — «рассчитаем при оформлении», а итог
  * подписан как итог без доставки. В страну, куда заказ пока принимает
  * менеджер (`servedOnline`), так и написано — «через менеджера».
+ *
+ * Цены позиций — в валюте витрины, а не в рублях — со знаком «≈»: это пересчёт
+ * по курсу витрины. Сводка справа — в рублях, как спишет банк, а под итогом —
+ * справочная сумма в валюте витрины и что пересчитает рубли банк покупателя
+ * (аудит A-16, B-03).
  */
 
 export function CartView({ lang }: { lang: Locale }) {
@@ -42,7 +55,7 @@ export function CartView({ lang }: { lang: Locale }) {
   // Тексты промокода общие с оформлением: причины отказа, «Считаем…», сбой.
   const co = t.checkout
   const { products, ok } = useCatalog()
-  const { cart, setQty, remove, add, promo, applyPromo, clearPromo, price, country, setCountry, ready } =
+  const { cart, setQty, remove, add, promo, applyPromo, clearPromo, price, currency, country, setCountry, ready } =
     useStore()
   // Удаление обратимо: диалог подтверждения на каждый товар раздражает,
   // а необратимое удаление в один клик — потерянный заказ.
@@ -151,6 +164,9 @@ export function CartView({ lang }: { lang: Locale }) {
   const counting = view.kind === 'checking' || (view.kind === 'applied' && !promoFresh)
   const discount = view.kind === 'applied' && !counting ? view.discount : 0
   const total = subtotal - discount
+  // Сводка — в рублях, как спишет банк; под итогом — справочно в валюте витрины.
+  const rub = (value: number) => formatAmount(value, SHOP_CURRENCY, lang)
+  const { charge, approx } = chargeAmounts(total, SHOP_CURRENCY, currency, lang)
 
   /**
    * Прайса от клиента нет: у всех позиций цена 0. Раньше корзина всё равно
@@ -397,13 +413,13 @@ export function CartView({ lang }: { lang: Locale }) {
               ) : null}
             </form>
 
-            {/* Суммы */}
+            {/* Суммы — в рублях: в них магазин принимает оплату. */}
             <dl className="mt-8 flex flex-col gap-2">
-              <Row label={t.cart.subtotal} value={priceless ? blank : price(subtotal)} />
+              <Row label={t.cart.subtotal} value={priceless ? blank : rub(subtotal)} />
               {priceless ? null : counting ? (
                 <Row label={t.cart.promo} value={co.recalc} />
               ) : discount > 0 ? (
-                <Row label={t.cart.promo} value={`− ${price(discount)}`} accent />
+                <Row label={t.cart.promo} value={`− ${rub(discount)}`} accent />
               ) : null}
               <Row
                 label={t.cart.shipping}
@@ -415,9 +431,17 @@ export function CartView({ lang }: { lang: Locale }) {
             <div className="flex items-baseline justify-between">
               <span className="t-h3">{t.cart.totalNoShipping}</span>
               <span className="t-h3" aria-live="polite">
-                {priceless ? blank : counting ? co.recalc : price(total)}
+                {priceless ? blank : counting ? co.recalc : charge}
               </span>
             </div>
+            {/* Цены на витрине не в рублях: итог выше — рубли, которые спишет
+                банк, здесь — та же сумма справочно, и кто пересчитает рубли. */}
+            {approx && !priceless && !counting ? (
+              <p className="t-label t-muted pt-2 text-end">{co.approx.replace('{sum}', approx)}</p>
+            ) : null}
+            {currency !== SHOP_CURRENCY ? (
+              <p className="t-label t-muted pt-2">{co.currencyNote.replace('{cur}', currency)}</p>
+            ) : null}
 
             {/* Оформление — ссылка, а не кнопка: это переход на страницу, и
                 он обязан работать по Ctrl+клику и в новой вкладке.

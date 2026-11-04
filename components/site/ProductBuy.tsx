@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useState } from 'react'
 import { CONTENT } from '@/lib/content'
-import { formatLength, type Locale } from '@/lib/i18n'
+import { SHOP_CURRENCY, formatAmount, formatLength, type Locale } from '@/lib/i18n'
 import type { Product } from '@/lib/catalog'
 import { useStore } from '@/components/StoreProvider'
 
@@ -11,11 +11,12 @@ import { useStore } from '@/components/StoreProvider'
  * Блок покупки: цена, выбор варианта, кнопка.
  *
  * Клиентский, потому что цена пересчитывается в валюту покупателя, а корзина
- * живёт в localStorage.
+ * живёт в localStorage. Цена не в рублях — справочная, со знаком «≈», и под
+ * ней сказано, сколько рублей спишут (аудит E-18).
  */
 export function ProductBuy({ product, lang }: { product: Product; lang: Locale }) {
   const t = CONTENT[lang]
-  const { add, price, cart } = useStore()
+  const { add, price, cart, currency } = useStore()
 
   // Стартуем с первого доступного варианта: предвыбранный «нет в наличии»
   // выглядит как поломка. Если нет ни одного — остаёмся на первом.
@@ -66,6 +67,11 @@ export function ProductBuy({ product, lang }: { product: Product; lang: Locale }
         ) : null}
         {discount ? <span className="badge badge-sale">−{discount}%</span> : null}
       </p>
+      {currency !== SHOP_CURRENCY && product.price > 0 ? (
+        <p className="t-label t-muted mt-2">
+          {t.product.rubPrice.replace('{sum}', formatAmount(product.price, SHOP_CURRENCY, lang))}
+        </p>
+      ) : null}
 
       {/* Варианты — настоящая радиогруппа: стрелки, disabled и объявление
           группы достаются от браузера. Недоступные видны, но не выбираются.

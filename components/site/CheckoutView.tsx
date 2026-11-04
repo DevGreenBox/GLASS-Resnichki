@@ -8,11 +8,12 @@ import { flushSync } from 'react-dom'
 import { CONTENT, providerText, type Seller } from '@/lib/content'
 import {
   COUNTRIES,
+  SHOP_CURRENCY,
+  chargeAmounts,
   countryLabel,
   countryTo,
   formatAmount,
   formatLength,
-  formatPrice,
   type Locale,
 } from '@/lib/i18n'
 import { PRODUCTS } from '@/lib/catalog'
@@ -98,6 +99,11 @@ import {
  * Страна, куда заказ на сайте пока не оформляется (`servedOnline`), получает
  * вместо формы адреса, доставки и оплаты честный блок: «через менеджера»,
  * контакты продавца из админки и письмо, в котором уже есть состав корзины.
+ *
+ * Суммы — в валюте расчёта (рубли), без пересчёта: их и спишет банк. Цены на
+ * витрине в другой валюте — тогда итог подписан «К оплате», под ним та же
+ * сумма справочно («≈ … по курсу магазина») и что рубли пересчитает банк
+ * покупателя, а кнопка называет сумму списания (аудит A-16, B-03).
  */
 
 type Delivery = DeliveryType
@@ -471,15 +477,15 @@ export function CheckoutView({
   const line = deliveryLine(form, fresh)
 
   /**
-   * Суммы приходят в валюте магазина (рубль). Витрина мультивалютная, поэтому
-   * рублёвые показываем в выбранной валюте по курсу витрины — так же, как
-   * цены каталога. Если магазин однажды начнёт считать в другой валюте,
-   * пересчитывать её нечем и незачем: показываем как есть.
+   * Суммы приходят в валюте магазина (рубль) и показываются в ней, без
+   * пересчёта: в рублях их и спишет банк. Раньше они пересчитывались в валюту
+   * витрины по курсу витрины, и покупатель подтверждал «120 AED», не видя,
+   * сколько рублей спишут (аудит A-16, B-03). Справочная сумма в валюте
+   * витрины — одна, под итогом (`chargeAmounts`).
    */
-  const money = (value: number) =>
-    quote && quote.currency !== 'RUB'
-      ? formatAmount(value, quote.currency, lang)
-      : formatPrice(value, currency, lang)
+  const money = (value: number) => formatAmount(value, quote?.currency ?? SHOP_CURRENCY, lang)
+  // Итог на текущий выбор — сумма списания и справочная в валюте витрины.
+  const totalLine = fresh ? chargeAmounts(fresh.grandTotal, fresh.currency, currency, lang) : null
 
   /*
     «Доставку рассчитать не удалось» — только когда её и просили рассчитать.
@@ -759,6 +765,10 @@ export function CheckoutView({
         return money(line.amount)
     }
   })()
+
+  // Цены на витрине не в рублях — кнопка называет сумму списания: на ней
+  // покупатель и соглашается платить (аудит B-03).
+  const withCharge = (text: string) => (totalLine?.approx ? `${text} · ${totalLine.charge}` : text)
 
   // Расчёт не пришёл — это не отказ заказа: `errNetwork` говорит о повторной
   // отправке заказа, которой здесь не было.
@@ -1301,14 +1311,25 @@ export function CheckoutView({
             <hr className="hr my-5" />
             {/* Итог — только расчёт на текущий выбор: пока новый не пришёл,
                 здесь «Считаем…», а не прежняя сумма. Не вошла доставка —
-                так и подписано. */}
+                так и подписано. Цены на витрине не в рублях — итог с
+                доставкой назван «К оплате»: это сумма списания, а под ней
+                та же сумма справочно и кто пересчитает рубли. */}
             <div className="flex items-baseline justify-between gap-4">
-              <span className="t-h3">{totalHasDelivery(line) ? t.cart.total : t.cart.totalNoShipping}</span>
+              <span className="t-h3">
+                {!totalHasDelivery(line)
+                  ? t.cart.totalNoShipping
+                  : currency !== SHOP_CURRENCY
+                    ? c.toPay
+                    : t.cart.total}
+              </span>
               <span className="t-h3" aria-live="polite">
-                {fresh ? money(fresh.grandTotal) : quoteError ? '—' : c.recalc}
+                {totalLine ? totalLine.charge : quoteError ? '—' : c.recalc}
               </span>
             </div>
-            {currency !== 'RUB' ? (
+            {totalLine?.approx ? (
+              <p className="t-label t-muted pt-2 text-end">{c.approx.replace('{sum}', totalLine.approx)}</p>
+            ) : null}
+            {currency !== SHOP_CURRENCY ? (
               <p className="t-label t-muted pt-2">{c.currencyNote.replace('{cur}', currency)}</p>
             ) : null}
 
@@ -1328,9 +1349,7 @@ export function CheckoutView({
                     ? line.kind === 'pending'
                       ? c.calcDelivery
                       : c.recalc
-                    : online && !noOnline
-                      ? c.submitPay
-                      : c.submit}
+                    : withCharge(online && !noOnline ? c.submitPay : c.submit)}
               </button>
             ) : null}
 

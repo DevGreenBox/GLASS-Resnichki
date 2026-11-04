@@ -1,7 +1,7 @@
 'use client'
 
 import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
-import { COUNTRIES, type Currency, type Locale, formatPrice, pickCountry } from '@/lib/i18n'
+import { COUNTRIES, type Currency, type Locale, pickCountry, shownPrice } from '@/lib/i18n'
 import { useCatalog } from '@/components/CatalogProvider'
 import { PRICE_BLANK } from '@/lib/content'
 import { STORE_KEY, rereadStore, type StoreSignal } from '@/lib/store-sync'
@@ -48,6 +48,10 @@ type Store = {
   /** Применить код; пустой — снять промокод. */
   applyPromo: (code: string) => void
   clearPromo: () => void
+  /**
+   * Цена прайса в валюте витрины: в рублях — как есть, в другой валюте — со
+   * знаком «≈» (`shownPrice`): спишут всё равно рубли.
+   */
   price: (rub: number) => string
   count: number
   /** Растёт при каждом добавлении. Нужен, чтобы счётчик в шапке отозвался. */
@@ -293,7 +297,7 @@ export function StoreProvider({ locale, children }: { locale: Locale; children: 
       clearPromo: () => setPromo(null),
       // Цена 0 означает, что прайса ещё нет. Показывать «0 ₽» — врать
       // покупателю; показываем явную дыру, которую видно и в макете, и в вёрстке.
-      price: (rub: number) => (rub > 0 ? formatPrice(rub, currency, locale) : PRICE_BLANK[locale]),
+      price: (rub: number) => (rub > 0 ? shownPrice(rub, currency, locale) : PRICE_BLANK[locale]),
       count: cart.reduce((n, l) => n + l.qty, 0),
       addedAt,
       ready,

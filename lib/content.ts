@@ -275,6 +275,11 @@ type Dict = {
     photoBlank: string
     variant: string
     sku: string
+    /**
+     * Под ценой не в рублях: сколько спишут на самом деле. `{sum}` — цена
+     * прайса в рублях; цена над ней — справочная, со знаком «≈» (аудит E-18).
+     */
+    rubPrice: string
     /** Лента истории просмотра в карточке товара. */
     recent: string
     /** Заголовок секции с раскрывающимися блоками: не дублирует «Описание». */
@@ -424,8 +429,15 @@ type Dict = {
     deliveryUnknown: string
     /** Кнопка оформления, пока считается доставка выбранного города: нажимать рано. */
     calcDelivery: string
-    /** Оплата идёт в рублях, а цены показаны в выбранной валюте. */
+    /**
+     * Оплата идёт в рублях, а цены показаны в выбранной валюте: банк спишет
+     * рубли и пересчитает их по своему курсу. `{cur}` — код валюты витрины.
+     */
     currencyNote: string
+    /** Справочная сумма в валюте витрины под рублёвым итогом. `{sum}` — она, уже со знаком «≈». */
+    approx: string
+    /** Итог с доставкой, когда цены на витрине не в рублях: сумма списания, а не «итого». */
+    toPay: string
     submit: string
     sending: string
     agree: string
@@ -495,6 +507,8 @@ type Dict = {
       /** Заголовок вместо `title`, когда заказ отменён — любым способом и с любой оплатой. */
       cancelledTitle: string
       number: string
+      /** Сумма заказа — в валюте заказа, как её назвала админка. */
+      sum: string
       lead: string
       note: string
       track: string
@@ -915,6 +929,7 @@ const ru: Dict = {
     photoBlank: '— ФОТО —',
     variant: 'Вариант',
     sku: 'Артикул',
+    rubPrice: 'Оплата в рублях: {sum}',
     recent: 'Недавно смотрели',
     about: 'О товаре',
     usage: 'Применение',
@@ -1019,7 +1034,10 @@ const ru: Dict = {
     deliveryWait: 'Рассчитаем после выбора города из списка',
     deliveryUnknown: 'Доставку по этому адресу рассчитать не удалось. Выберите другой способ или напишите нам.',
     calcDelivery: 'Считаем доставку…',
-    currencyNote: 'Магазин принимает оплату в рублях. Сумма в {cur} — справочная, по курсу витрины.',
+    currencyNote:
+      'Банк спишет рубли. Сумма в {cur} — справочная: рубли в вашу валюту пересчитает ваш банк, по своему курсу.',
+    approx: '{sum} по курсу магазина',
+    toPay: 'К оплате',
     submit: 'Подтвердить заказ',
     sending: 'Отправляем…',
     agree: 'Подтверждая заказ, вы соглашаетесь с условиями доставки и возврата и на обработку персональных данных.',
@@ -1073,6 +1091,7 @@ const ru: Dict = {
       title: 'Заказ принят',
       cancelledTitle: 'Заказ отменён',
       number: 'Номер заказа',
+      sum: 'Сумма заказа',
       lead: 'Мы свяжемся с вами, чтобы подтвердить состав и срок доставки.',
       note: 'Ссылка на заказ сохранена в этом браузере: с этого устройства статус откроется без номера и ключа.',
       track: 'Статус заказа',
@@ -1454,6 +1473,7 @@ const en: Dict = {
     photoBlank: '— PHOTO —',
     variant: 'Option',
     sku: 'SKU',
+    rubPrice: 'Charged in roubles: {sum}',
     recent: 'Recently viewed',
     about: 'About this product',
     usage: 'How to use',
@@ -1558,7 +1578,10 @@ const en: Dict = {
     deliveryWait: 'Calculated once you pick the city from the list',
     deliveryUnknown: 'Shipping to this address could not be calculated. Pick another method or write to us.',
     calcDelivery: 'Calculating shipping…',
-    currencyNote: 'The shop charges in roubles. The {cur} amount is indicative, at the storefront rate.',
+    currencyNote:
+      'Your bank will charge roubles. The {cur} amount is for reference only: your bank converts the roubles into your currency at its own rate.',
+    approx: '{sum} at the shop’s rate',
+    toPay: 'To pay',
     submit: 'Place the order',
     sending: 'Sending…',
     agree: 'By placing the order you accept the delivery and returns terms and the processing of your personal data.',
@@ -1612,6 +1635,7 @@ const en: Dict = {
       title: 'Order placed',
       cancelledTitle: 'Order cancelled',
       number: 'Order number',
+      sum: 'Order total',
       lead: 'We will contact you to confirm the contents and the delivery date.',
       note: 'The link to the order is saved in this browser: from this device the status opens without the number or the key.',
       track: 'Order status',
@@ -1993,6 +2017,7 @@ const ar: Dict = {
     photoBlank: '— صورة —',
     variant: 'الخيار',
     sku: 'رقم المنتج',
+    rubPrice: 'الدفع بالروبل: {sum}',
     recent: 'شوهد مؤخراً',
     about: 'عن المنتج',
     usage: 'طريقة الاستخدام',
@@ -2097,7 +2122,9 @@ const ar: Dict = {
     deliveryWait: 'يُحسب بعد اختيار المدينة من القائمة',
     deliveryUnknown: 'تعذّر حساب الشحن إلى هذا العنوان. اختر طريقة أخرى أو راسلنا.',
     calcDelivery: 'جارٍ حساب الشحن…',
-    currencyNote: 'يستوفي المتجر الدفع بالروبل. المبلغ بـ {cur} إرشادي وفق سعر الواجهة.',
+    currencyNote: 'سيخصم مصرفك المبلغ بالروبل. المبلغ بـ {cur} للاسترشاد فقط: يحوّل مصرفك الروبل إلى عملتك وفق سعره.',
+    approx: '{sum} وفق سعر المتجر',
+    toPay: 'المبلغ المستحق',
     submit: 'تأكيد الطلب',
     sending: 'جارٍ الإرسال…',
     agree: 'بتأكيد الطلب أنت توافق على شروط التوصيل والإرجاع وعلى معالجة بياناتك الشخصية.',
@@ -2151,6 +2178,7 @@ const ar: Dict = {
       title: 'تم استلام الطلب',
       cancelledTitle: 'أُلغي الطلب',
       number: 'رقم الطلب',
+      sum: 'مبلغ الطلب',
       lead: 'سنتواصل معك لتأكيد المحتويات وموعد التسليم.',
       note: 'رابط الطلب محفوظ في هذا المتصفّح: من هذا الجهاز تُفتح الحالة دون رقم أو مفتاح.',
       track: 'حالة الطلب',

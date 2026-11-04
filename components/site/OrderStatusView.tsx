@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { CONTENT, type Seller } from '@/lib/content'
-import { INTL_LOCALE, formatAmount, formatPrice, type Locale } from '@/lib/i18n'
+import { INTL_LOCALE, chargeAmounts, formatAmount, type Locale } from '@/lib/i18n'
 import { useStore } from '@/components/StoreProvider'
 import { orderCountry, orderToken, saveOrder } from '@/lib/orders-store'
 import type { ApiErrorCode, CountryProviders, OrderState } from '@/lib/checkout'
@@ -71,6 +71,11 @@ async function loadOrder(number: string, token: string | null, signal: AbortSign
  * Чужой ключ и несуществующий номер дают один и тот же ответ «не найдено» —
  * так устроена админка, и иначе по разнице ответов можно перебрать номера
  * заказов.
+ *
+ * Суммы — в валюте заказа, как их назвала админка, без пересчёта в валюту
+ * из шапки: раньше у оплаченного заказа «менялась» сумма при её смене (аудит
+ * B-03). Справочная сумма в валюте витрины («≈») — только пока заказ ждёт
+ * оплаты: тогда же кнопка «Оплатить» называет сумму списания.
  */
 type State =
   | { kind: 'loading' }
@@ -193,10 +198,12 @@ export function OrderStatusView({
     }
   }, [polling, polls, number, step.delay])
 
-  const money = (value: number, orderCurrency: string) =>
-    orderCurrency !== 'RUB'
-      ? formatAmount(value, orderCurrency, lang)
-      : formatPrice(value, currency, lang)
+  // Суммы заказа — в его валюте, как пришли из админки, без пересчёта.
+  const money = (value: number, orderCurrency: string) => formatAmount(value, orderCurrency, lang)
+  const total = state.kind === 'ok' ? chargeAmounts(state.order.grandTotal, state.order.currency, currency, lang) : null
+  // Справочная сумма — только у заказа, который ждёт оплаты: у оплаченного
+  // она лишь «менялась» бы вместе с валютой в шапке.
+  const approx = state.kind === 'ok' && isPayable(state.order) ? (total?.approx ?? null) : null
 
   return (
     <section className="wrap sec">
@@ -294,6 +301,8 @@ export function OrderStatusView({
                     lock={note.lock}
                     refused={note.text === 'failed'}
                     contacts={contacts}
+                    // Цены на витрине не в рублях — кнопка называет сумму списания.
+                    amount={approx && total ? total.charge : undefined}
                     onError={setButtonSays}
                     onConflict={() => {
                       // Заказ перечитываем и ждём банк заново — с частого опроса.
@@ -350,8 +359,16 @@ export function OrderStatusView({
               <hr className="hr my-5" />
               <div className="flex items-baseline justify-between gap-4">
                 <span className="t-h3">{s.sum}</span>
-                <span className="t-h3">{money(state.order.grandTotal, state.order.currency)}</span>
+                <span className="t-h3">{total?.charge}</span>
               </div>
+              {/* Заказ ждёт оплаты, а цены на витрине не в рублях — та же сумма
+                  справочно и кто пересчитает рубли. */}
+              {approx ? (
+                <>
+                  <p className="t-label t-muted pt-2 text-end">{t.checkout.approx.replace('{sum}', approx)}</p>
+                  <p className="t-label t-muted pt-2">{t.checkout.currencyNote.replace('{cur}', currency)}</p>
+                </>
+              ) : null}
             </div>
           </aside>
         </div>

@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from 'react'
 import { CONTENT, type Seller } from '@/lib/content'
-import type { Locale } from '@/lib/i18n'
+import { chargeAmounts, type Locale } from '@/lib/i18n'
+import { useStore } from '@/components/StoreProvider'
 import { orderCountry, orderToken } from '@/lib/orders-store'
 import { NO_COUNTRY_PROVIDERS, isPayable, type CountryProviders, type OrderState } from '@/lib/checkout'
 import {
@@ -68,6 +69,11 @@ const FAST = { count: 12, ms: 3000 }
  * (`payTextShown`).
  *
  * Заказ «при получении» здесь ничего не показывает: платить онлайн нечего.
+ *
+ * Сумма заказа — когда он прочитан, в его валюте, как назвала админка, без
+ * пересчёта в валюту из шапки (аудит B-03). Пока заказ ждёт оплаты, а цены на
+ * витрине не в рублях, — под ней та же сумма справочно, а кнопка «Оплатить»
+ * называет сумму списания.
  */
 export function DonePayment({
   lang,
@@ -90,6 +96,7 @@ export function DonePayment({
 }) {
   const p = CONTENT[lang].checkout.pay
   const d = CONTENT[lang].checkout.done
+  const { currency } = useStore()
   const [order, setOrder] = useState<OrderState | null>(null)
   const [polls, setPolls] = useState(0)
   /** Перечитать заказ вне очереди опроса: банк сказал «уже оплачен», покупатель вернулся. */
@@ -153,6 +160,9 @@ export function DonePayment({
   const online = order ? order.paymentMethod === 'card' || order.paymentMethod === 'sbp' : false
   // Отменён — у любого способа оплаты: заголовок и блок отмены вместо оплаты.
   const cancelled = order ? cancelKind(order) : null
+  // Сумма заказа без пересчёта; справочная — только пока заказ ждёт оплаты.
+  const total = order ? chargeAmounts(order.grandTotal, order.currency, currency, lang) : null
+  const approx = order && isPayable(order) ? (total?.approx ?? null) : null
 
   // Итог оплаты: пока заказ не прочитан или платить онлайн нечего — пусто.
   const block =
@@ -199,6 +209,7 @@ export function DonePayment({
             contacts={contacts}
             onError={setButtonSays}
             label={view.text === 'notOpened' ? CONTENT[lang].checkout.status.retry : undefined}
+            amount={approx && total ? total.charge : undefined}
             onConflict={() => {
               setPolls(0)
               setReload((n) => n + 1)
@@ -216,6 +227,22 @@ export function DonePayment({
         <span className="t-label t-muted block">{d.number}</span>
         <span className="t-h3 block pt-1">{number}</span>
       </p>
+      {total ? (
+        <div className="mt-6">
+          <p>
+            <span className="t-label t-muted block">{d.sum}</span>
+            <span className="t-h3 block pt-1">{total.charge}</span>
+          </p>
+          {approx ? (
+            <>
+              <p className="t-label t-muted pt-2">{CONTENT[lang].checkout.approx.replace('{sum}', approx)}</p>
+              <p className="t-label t-muted max-w-xl pt-2">
+                {CONTENT[lang].checkout.currencyNote.replace('{cur}', currency)}
+              </p>
+            </>
+          ) : null}
+        </div>
+      ) : null}
       {block}
       {cancelled ? null : children}
     </>

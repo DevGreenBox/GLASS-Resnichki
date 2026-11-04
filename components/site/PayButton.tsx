@@ -59,6 +59,9 @@ import { SellerContacts } from '@/components/site/SellerContacts'
  * Страна (`country`) — та, по которой родитель взял `providers` (lib/checkout-pay,
  * `providersFor`): с ней же уходит запрос ссылки, иначе админка проверит
  * способ по правилу «остальных стран» и откажет в способе из списка страны.
+ *
+ * `amount` — сумма списания в рублях; родитель передаёт её, когда цены на
+ * витрине в другой валюте: кнопка называет то, что спишет банк (аудит B-03).
  */
 export function PayButton({
   lang,
@@ -70,6 +73,7 @@ export function PayButton({
   current = null,
   lock = false,
   label,
+  amount,
   country,
   refused = false,
   contacts,
@@ -90,6 +94,8 @@ export function PayButton({
   lock?: boolean
   /** Подпись кнопки вместо «Оплатить заказ» — например, «Попробовать ещё раз». */
   label?: string
+  /** Сумма списания — к подписи кнопки: «Оплатить заказ · 1 511 ₽». */
+  amount?: string
   /** Банк только что отказал: отметить другой способ, если он есть. */
   refused?: boolean
   /** Телефон и почта магазина — для «оплата проверяется, свяжитесь с магазином». */
@@ -215,7 +221,7 @@ export function PayButton({
         aria-busy={busy}
         onClick={pay}
       >
-        {busy ? p.paying : (label ?? p.pay)}
+        {busy ? p.paying : amount ? `${label ?? p.pay} · ${amount}` : (label ?? p.pay)}
       </button>
       {error ? (
         <p className="t-label mt-3 max-w-xl" role="alert">

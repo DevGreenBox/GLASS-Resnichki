@@ -1,0 +1,44 @@
+/**
+ * Валюта витрины и сумма к списанию (аудит A-16, B-03, E-18): магазин
+ * принимает оплату только в рублях, а цены в другой валюте — справочные.
+ * Запуск: `pnpm test`.
+ */
+
+import { describe, it } from 'node:test'
+import assert from 'node:assert/strict'
+import { CURRENCIES, SHOP_CURRENCY, chargeAmounts, formatAmount, formatPrice, shownPrice } from './i18n.ts'
+
+describe('shownPrice: цена прайса в валюте витрины', () => {
+  it('в рублях — как есть, без «≈»: это и есть сумма списания', () => {
+    assert.equal(shownPrice(1290, 'RUB', 'ru'), formatPrice(1290, 'RUB', 'ru'))
+    assert.doesNotMatch(shownPrice(1290, 'RUB', 'ar'), /≈/)
+  })
+  it('в другой валюте — со знаком «≈»: пересчёт по курсу витрины, а не цена к оплате', () => {
+    for (const currency of CURRENCIES.filter((c) => c !== 'RUB')) {
+      const shown = shownPrice(1290, currency, 'ru')
+      assert.match(shown, /^≈ /, currency)
+      assert.ok(shown.endsWith(formatPrice(1290, currency, 'ru')), currency)
+    }
+  })
+})
+
+describe('chargeAmounts: сумма к списанию и справочный пересчёт', () => {
+  it('витрина в AED: к оплате — рубли из расчёта, рядом ≈ AED', () => {
+    const { charge, approx } = chargeAmounts(1425, 'RUB', 'AED', 'ru')
+    assert.equal(charge, formatAmount(1425, 'RUB', 'ru'))
+    assert.match(charge, /^1\s425\s₽$/)
+    assert.equal(approx, shownPrice(1425, 'AED', 'ru'))
+    assert.match(approx ?? '', /^≈ 57,00 AED$/)
+  })
+  it('витрина в рублях — пересчитывать нечего, справочной суммы нет', () => {
+    assert.deepEqual(chargeAmounts(1425, 'RUB', 'RUB', 'en'), { charge: formatAmount(1425, 'RUB', 'en'), approx: null })
+  })
+  it('B-03: сумма заказа не зависит от валюты в шапке — без пересчёта, как пришла из админки', () => {
+    const charges = new Set(CURRENCIES.map((shown) => chargeAmounts(1640, SHOP_CURRENCY, shown, 'ar').charge))
+    assert.equal(charges.size, 1)
+    assert.deepEqual([...charges], [formatAmount(1640, 'RUB', 'ar')])
+  })
+  it('магазин считает не в рублях — сумма в его валюте, справочной нет: курса от неё у витрины нет', () => {
+    assert.deepEqual(chargeAmounts(7857, 'KZT', 'AED', 'ru'), { charge: formatAmount(7857, 'KZT', 'ru'), approx: null })
+  })
+})
