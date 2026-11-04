@@ -10,14 +10,19 @@
  * Оплата. Онлайн или при получении — решает магазин переменной окружения
  * (`ADMIK_PAYMENT_METHOD`, по умолчанию `cod`). При онлайн-оплате (`card`)
  * эта же ручка после создания заказа попросит у админки платёжную ссылку
- * (`initPayment`) и вернёт её витрине — та уведёт покупателя на оплату.
- * Ручку ссылки выбирает список способов админки: его нет — старая
- * `/payments/tbank/init`, как до выбора; есть — `/payments/init`. Чем платить,
- * когда способов несколько (Т-Банк, Продамус), выбирает покупатель: код
- * приходит полем `paymentProvider` и уходит в админку как `provider`. Здесь он
- * проверяется только по форме — предлагает ли магазин этот способ, знает
- * админка, и чужой откажет 422. Нет поля — способ выбирает админка.
- * Сумму для оплаты считает админка по заказу в БД, витрина её не передаёт.
+ * (`initPayment`, `POST /payments/init`) и вернёт её витрине — та уведёт
+ * покупателя на оплату. Чем платить, когда способов несколько (Т-Банк,
+ * Продамус), выбирает покупатель: код приходит полем `paymentProvider` и
+ * уходит в админку как `provider`. Здесь он проверяется только по форме —
+ * предлагает ли магазин этот способ, знает админка, и чужой откажет 422. Нет
+ * поля — способ выбирает админка. Сумму для оплаты считает админка по заказу
+ * в БД, витрина её не передаёт. Ссылку выдать не удалось — заказ всё равно
+ * создан, и ответ говорит об этом признаком `paymentError`.
+ *
+ * Отказ админки в заказе (422) называем по причине: нулевой итог при
+ * онлайн-оплате, выключенный приём платежей, доставка, промокод, позиция
+ * (lib/checkout-pay, `orderRefusal`). Раньше на всё это покупатель читал
+ * «проверьте поля и промокод» (аудит B-17).
  *
  * Куда везти. Правила формы оформления повторены здесь, а не только в
  * браузере: старая вкладка, закэшированный скрипт или запрос мимо формы не
@@ -44,8 +49,8 @@ import {
   str,
 } from '@/lib/admik'
 import { getCatalog } from '@/lib/admik-catalog'
-import { getPaymentProviders } from '@/lib/admik-payments'
 import { validEmail, validName, validPhone, type OrderCreated } from '@/lib/checkout'
+import { orderRefusal } from '@/lib/checkout-pay'
 import { servedOnline } from '@/lib/checkout-delivery'
 import { DEFAULT_LOCALE, LOCALES } from '@/lib/i18n'
 
@@ -125,7 +130,16 @@ export async function POST(request: Request): Promise<Response> {
       ...(comment ? { comment } : {}),
     },
   })
-  if (!res.ok) return failJson(res)
+  if (!res.ok) {
+    if (res.status === 422) {
+      const code = orderRefusal(res.detail)
+      // Текст админки — в журнал: по нему видно, что именно не понравилось,
+      // когда причина нам незнакома. Личных данных в нём нет.
+      console.error(`[checkout] админка не приняла заказ (422 → ${code}): ${res.detail?.message ?? '—'}`)
+      return errJson(code, 422)
+    }
+    return failJson(res)
+  }
 
   const number = typeof res.data?.number === 'string' ? res.data.number : ''
   const accessToken = typeof res.data?.accessToken === 'string' ? res.data.accessToken : ''
@@ -148,16 +162,16 @@ export async function POST(request: Request): Promise<Response> {
   if (isOnlinePayment(method)) {
     // На повтор оформления (тот же Idempotency-Key, админка вернула прежний
     // заказ) админка отдаёт ту же живую ссылку, а не создаёт второй платёж.
-    const { providers } = await getPaymentProviders()
-    const pay = await initPayment(request, lang, number, accessToken, providers, provider)
+    const pay = await initPayment(request, lang, number, accessToken, provider)
     // Заказ уже создан, и отменять его из-за неудавшейся инициации оплаты
-    // нельзя. Витрина покажет «заказ принят» с кнопкой «Оплатить» — покупатель
-    // повторит сам, а в журнале останется причина.
+    // нельзя. Витрина покажет «заказ принят» с «не удалось открыть оплату» и
+    // кнопкой повтора — покупатель повторит сам, а в журнале останется причина.
     if (pay.ok && typeof pay.data?.paymentUrl === 'string') {
       created.paymentUrl = pay.data.paymentUrl
-    } else if (!pay.ok) {
+    } else {
+      created.paymentError = true
       console.error(
-        `[checkout] заказ ${number} создан, но оплату инициировать не удалось (${provider ?? 'способ по умолчанию'}: ${pay.status} ${pay.code})`,
+        `[checkout] заказ ${number} создан, но ссылку на оплату получить не удалось (${provider ?? 'способ по умолчанию'}: ${pay.ok ? 'ответ без ссылки' : `${pay.status} ${pay.code}`})`,
       )
     }
   }

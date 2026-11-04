@@ -67,7 +67,12 @@ export async function GET(
     promoCode: typeof raw.promoCode === 'string' ? raw.promoCode : null,
     paymentMethod: text(raw.paymentMethod),
     // Кем начинали оплачивать — им же кнопка «Оплатить» предложит продолжить.
-    paymentProvider: isProviderCode(raw.paymentProvider) ? raw.paymentProvider : null,
+    // `null` — оплату не начинали (ссылки не было), поля нет вовсе — админка
+    // старее выбора способа, и судить по нему нельзя: «заказ принят» по `null`
+    // сразу говорит «не удалось открыть оплату» (lib/checkout-pay).
+    ...(raw.paymentProvider === undefined
+      ? {}
+      : { paymentProvider: isProviderCode(raw.paymentProvider) ? raw.paymentProvider : null }),
     delivery: {
       type: text(raw.delivery?.type),
       city: typeof raw.delivery?.city === 'string' ? raw.delivery.city : null,

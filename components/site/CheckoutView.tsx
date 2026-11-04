@@ -39,6 +39,7 @@ import {
   type PaymentProviders,
   type Quote,
 } from '@/lib/checkout'
+import { newIdempotencyKey } from '@/lib/checkout-pay'
 import {
   CITY_MIN,
   cityProblem,
@@ -234,11 +235,11 @@ export function CheckoutView({
    *
    * Значение считается один раз, при первой отрисовке. В разметку оно не
    * попадает, поэтому серверная и браузерная отрисовки могут считать его
-   * каждая своё — расхождения в разметке это не создаёт.
+   * каждая своё — расхождения в разметке это не создаёт. `randomUUID` есть не
+   * во всех браузерах, и без проверки оформление падало целиком (аудит B-15):
+   * запасной путь — в `newIdempotencyKey`.
    */
-  const [idempotencyKey] = useState(() =>
-    typeof crypto !== 'undefined' ? crypto.randomUUID() : '',
-  )
+  const [idempotencyKey] = useState(() => newIdempotencyKey())
 
   useEffect(() => {
     // Пустая корзина рисует не форму, а ссылку в каталог — гасить расчёт не нужно.
@@ -428,6 +429,15 @@ export function CheckoutView({
         return c.badPvz
       case 'country':
         return c.errCountry
+      // Отказы админки в заказе по существу (lib/checkout-pay, `orderRefusal`).
+      case 'nothing-to-pay':
+        return c.errNothingToPay
+      case 'payments-off':
+        return c.errPaymentsOff
+      case 'promo':
+        return c.errPromo
+      case 'no-delivery':
+        return c.deliveryUnknown
       default:
         return c.errNetwork
     }
@@ -495,7 +505,12 @@ export function CheckoutView({
         window.location.assign(order.paymentUrl)
         return
       }
-      router.push(`/${lang}/checkout/done?number=${encodeURIComponent(order.number)}`)
+      // Заказ создан, а ссылку на оплату админка не выдала: «заказ принят»
+      // сразу скажет «не удалось открыть оплату» и даст повторить, а не будет
+      // ждать подтверждения банка, в котором покупатель не был (аудит B-04).
+      const done = new URLSearchParams({ number: order.number })
+      if (order.paymentError) done.set('payment', 'error')
+      router.push(`/${lang}/checkout/done?${done}`)
     } catch {
       setSendError('upstream')
       setSending(false)

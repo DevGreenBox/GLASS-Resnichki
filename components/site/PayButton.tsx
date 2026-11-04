@@ -4,7 +4,8 @@ import { useId, useState } from 'react'
 import { CONTENT } from '@/lib/content'
 import type { Locale } from '@/lib/i18n'
 import { orderToken } from '@/lib/orders-store'
-import { NO_PROVIDERS, canChooseProvider, isApiError, type PaymentProviders } from '@/lib/checkout'
+import { NO_PROVIDERS, canChooseProvider, type PaymentProviders } from '@/lib/checkout'
+import { payFailure } from '@/lib/checkout-pay'
 import { PaymentChoice } from '@/components/site/PaymentChoice'
 
 /**
@@ -23,6 +24,13 @@ import { PaymentChoice } from '@/components/site/PaymentChoice'
  * способом, не оформляя заказ заново. Отмечен тот, которым заказ уже начинали
  * оплачивать (`current`), иначе способ магазина по умолчанию. Способ один или
  * список неизвестен — выбора нет, кнопка прежняя, и способ решает админка.
+ *
+ * Тем же способом, без выбора (`lock`), — когда покупатель вернулся со
+ * страницы Продамуса: его ссылка ещё может быть оплачена. И так же — когда
+ * админка отказала в смене способа, пока эта ссылка жива (`busy`): тогда под
+ * кнопкой «сменить способ можно через N мин, если уже оплатили — не платите
+ * повторно», а кнопка открывает ту же ссылку. Другой способ в этот момент не
+ * предлагаем — вторая оплата стала бы двойной (аудит B-06).
  */
 export function PayButton({
   lang,
@@ -31,6 +39,8 @@ export function PayButton({
   ghost = false,
   providers = NO_PROVIDERS,
   current = null,
+  lock = false,
+  label,
 }: {
   lang: Locale
   number: string
@@ -39,14 +49,17 @@ export function PayButton({
   providers?: PaymentProviders
   /** Кем заказ начинали оплачивать — `paymentProvider` заказа. */
   current?: string | null
+  /** Платить тем же способом (`current`), без выбора. */
+  lock?: boolean
+  /** Подпись кнопки вместо «Оплатить заказ» — например, «Попробовать ещё раз». */
+  label?: string
 }) {
   const p = CONTENT[lang].checkout.pay
-  const choose = canChooseProvider(providers)
-  const [provider, setProvider] = useState(() =>
-    current && providers.providers.includes(current)
-      ? current
-      : (providers.default ?? providers.providers[0] ?? ''),
-  )
+  // Прежний способ — если магазин его ещё предлагает: иначе закреплять нечего.
+  const previous = current && providers.providers.includes(current) ? current : null
+  const [locked, setLocked] = useState(lock && previous !== null)
+  const choose = canChooseProvider(providers) && !locked
+  const [provider, setProvider] = useState(() => previous ?? providers.default ?? providers.providers[0] ?? '')
   const group = useId()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -59,11 +72,14 @@ export function PayButton({
     }
     setBusy(true)
     setError(null)
+    // Способ уходит, когда покупатель выбирал или он закреплён: тогда витрина
+    // проверит, что ссылку выдали именно им. Иначе способ решает админка.
+    const send = choose || locked ? provider : ''
     try {
       const res = await fetch(`/api/orders/${encodeURIComponent(number)}/pay`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-order-token': token },
-        body: JSON.stringify({ lang, ...(choose && provider ? { provider } : {}) }),
+        body: JSON.stringify({ lang, ...(send ? { provider: send } : {}) }),
       })
       const payload: unknown = await res.json().catch(() => null)
       const url = (payload as { data?: { paymentUrl?: unknown } } | null)?.data?.paymentUrl
@@ -72,10 +88,20 @@ export function PayButton({
         window.location.href = url
         return
       }
-      if (isApiError(payload) && payload.error === 'conflict') {
+      const fail = payFailure(res.status, payload, choose)
+      if (fail.kind === 'busy') {
+        // Ссылка Продамуса жива: выбор прячем и возвращаем прежний способ —
+        // кнопкой откроется та же ссылка. Заказ не перечитываем: он не
+        // изменился, а перечитывание спрятало бы это объяснение.
+        if (previous) {
+          setProvider(previous)
+          setLocked(true)
+        }
+        setError(p.errBusy.replace('{min}', String(fail.minutes)))
+      } else if (fail.kind === 'conflict') {
         setError(p.errConflict)
         onConflict?.()
-      } else if (choose && isApiError(payload) && payload.error === 'invalid') {
+      } else if (fail.kind === 'method') {
         // Выбранным способом ссылку не выдали, а другой рядом — назовём его,
         // а не отправим писать в магазин.
         setError(p.errMethod)
@@ -115,7 +141,7 @@ export function PayButton({
         aria-busy={busy}
         onClick={pay}
       >
-        {busy ? p.paying : p.pay}
+        {busy ? p.paying : (label ?? p.pay)}
       </button>
       {error ? (
         <p className="t-label mt-3 max-w-xl" role="alert">

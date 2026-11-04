@@ -31,6 +31,7 @@
 
 import type { Product } from './catalog'
 import { isProviderCode, type ApiErrorCode, type CheckoutItem, type DeliveryChoice } from './checkout'
+import { paymentInitRequest, retryAfterSeconds } from './checkout-pay'
 
 // Ключ не должен попасть в браузерный бандл. Пакета `server-only` в
 // зависимостях нет, поэтому страховка своя: модуль падает громко, если его
@@ -144,7 +145,24 @@ function config(): Config | null {
 
 export type AdmikResult<T> =
   | { ok: true; status: number; data: T }
-  | { ok: false; status: number; code: ApiErrorCode }
+  | {
+      ok: false
+      status: number
+      code: ApiErrorCode
+      /**
+       * `Retry-After` админки в секундах. Сейчас его ставит только отказ
+       * сменить способ оплаты, пока жива ссылка Продамуса (409, docs/21 §4).
+       * Витрина ходит в админку с сервера и видит заголовок — браузеру он
+       * через CORS не достался бы, поэтому дальше идёт полем ответа.
+       */
+      retryAfter?: number
+      /**
+       * Код и текст отказа самой админки — только для сервера: по ним ручка
+       * заказа узнаёт причину 422 (lib/checkout-pay, `orderRefusal`). В
+       * браузер текст не уходит: он по-русски, а витрина говорит на трёх языках.
+       */
+      detail?: { code?: string; message?: string }
+    }
 
 /** Ответ админки: успех `{ data }`, ошибка `{ error: { code, message } }`. */
 type Envelope = { data?: unknown; error?: { code?: string; message?: string } }
@@ -265,7 +283,17 @@ export async function admik<T>(
   const payload = (await res.json().catch(() => null)) as Envelope | null
 
   if (!res.ok) {
-    return { ok: false, status: res.status, code: mapError(res.status, payload?.error?.code, path) }
+    const retryAfter = retryAfterSeconds(res.headers.get('retry-after'))
+    return {
+      ok: false,
+      status: res.status,
+      code: mapError(res.status, payload?.error?.code, path),
+      ...(retryAfter ? { retryAfter } : {}),
+      detail: {
+        code: typeof payload?.error?.code === 'string' ? payload.error.code : undefined,
+        message: typeof payload?.error?.message === 'string' ? payload.error.message : undefined,
+      },
+    }
   }
   return { ok: true, status: res.status, data: (payload?.data ?? null) as T }
 }
@@ -282,53 +310,31 @@ export type AdmikPayment = { provider?: unknown; paymentUrl?: unknown }
 /**
  * Ссылка на оплату заказа — выбранным способом, если он был.
  *
- * РУЧКА — ПО ВОЗМОЖНОСТЯМ АДМИНКИ, а не по ответу. `offered` — способы, которые
- * админка назвала в `GET /payments/providers` (lib/admik-payments).
- *   • Список пуст: ручки списка нет (админка старее выбора способа), модуль
- *     оплаты выключен или админка не ответила. Тогда — `/payments/tbank/init`,
- *     ровно как до выбора, без `provider`. Пробовать `/payments/init` и
- *     откатываться по 404 нельзя: в старой админке эта ручка есть, но другая —
- *     отвечает 200, молча выкидывает адреса возврата, язык и `provider` и
- *     отдаёт «уже оплачен» как 422 вместо 409.
- *   • Список есть: `/payments/init`, и `provider` — когда покупатель выбирал.
- *     Без него админка продолжит способом, которым заказ уже начинали
- *     оплачивать, иначе возьмёт способ магазина по умолчанию.
+ * Ручка одна — `/payments/init` (lib/checkout-pay, `paymentInitRequest`).
+ * `provider` — когда покупатель выбирал; без него админка продолжит способом,
+ * которым заказ уже начинали оплачивать, иначе возьмёт способ магазина по
+ * умолчанию. Список способов (`GET /payments/providers`) здесь больше не
+ * нужен: раньше пустой список — холодный кэш, медленный ответ — уводил в
+ * старую `/payments/tbank/init`, то есть в Т-Банк мимо Продамуса магазина по
+ * умолчанию (аудит B-10). Выбор способа на экране список по-прежнему решает.
  *
  * ПОДМЕНЫ НЕ БЫВАЕТ. Покупатель выбрал Продамус — ссылку Т-Банка он получить
- * не должен ни при каком раскладе. Поэтому:
- *   • способ выбран, а списка нет (кэш холодный и админка не ответила) —
- *     старую ручку Т-Банка зовём только для самого Т-Банка;
- *   • админка ответила ссылкой другого способа или не назвала способ вовсе —
- *     ссылку не отдаём. Так бывает, если список в кэше пережил откат админки
- *     или выключение способа (см. lib/admik-payments).
- * Оба отказа — `invalid` (422): кнопка «Оплатить» предложит другой способ.
+ * не должен ни при каком раскладе. Админка ответила ссылкой другого способа
+ * или не назвала способ вовсе — ссылку не отдаём, это `invalid` (422): кнопка
+ * «Оплатить» предложит другой способ. Так бывает, если список в кэше пережил
+ * выключение способа (см. lib/admik-payments).
  *
- * Сумму витрина не передаёт ни туда, ни туда — её считает админка по заказу.
+ * Сумму витрина не передаёт — её считает админка по заказу.
  */
 export async function initPayment(
   request: Request,
   lang: string,
   number: string,
   accessToken: string,
-  offered: string[],
   provider?: string,
 ): Promise<AdmikResult<AdmikPayment>> {
-  const body = paymentInitBody(request, lang, number, accessToken)
-
-  if (!offered.length) {
-    if (provider && provider !== 'tbank') {
-      console.error(
-        `[pay] заказ ${number}: выбран ${provider}, но список способов админки не прочитан — ссылку Т-Банка вместо него не выдаём`,
-      )
-      return { ok: false, status: 422, code: 'invalid' }
-    }
-    return admik<AdmikPayment>('/payments/tbank/init', { method: 'POST', body })
-  }
-
-  const res = await admik<AdmikPayment>('/payments/init', {
-    method: 'POST',
-    body: provider ? { ...body, provider } : body,
-  })
+  const req = paymentInitRequest(paymentInitBody(request, lang, number, accessToken), provider)
+  const res = await admik<AdmikPayment>(req.path, { method: 'POST', body: req.body })
   if (res.ok && provider && res.data?.provider !== provider) {
     console.error(
       `[pay] заказ ${number}: просили ${provider}, админка выдала ссылку способом ${typeof res.data?.provider === 'string' ? res.data.provider : '—'} — ссылку не отдаём`,
@@ -453,14 +459,23 @@ export function okJson(data: unknown, status = 200): Response {
   return Response.json({ data }, { status })
 }
 
-export function errJson(code: ApiErrorCode, status: number, slugs?: string[]): Response {
+export function errJson(
+  code: ApiErrorCode,
+  status: number,
+  slugs?: string[],
+  /** Для `busy`: через сколько секунд можно сменить способ оплаты. */
+  retryAfter?: number,
+): Response {
   // «Не настроено» — всегда 501: это незаполненное окружение витрины, а не
   // отказ админки и не ошибка запроса. Иначе один и тот же случай приходил бы
   // в браузер то с 501, то с 502 — в зависимости от того, на каком шаге
   // выяснилось, что ходить некуда.
   return Response.json(
-    { error: code, ...(slugs?.length ? { slugs } : {}) },
-    { status: code === 'not-configured' ? 501 : status },
+    { error: code, ...(slugs?.length ? { slugs } : {}), ...(retryAfter ? { retryAfter } : {}) },
+    {
+      status: code === 'not-configured' ? 501 : status,
+      ...(retryAfter ? { headers: { 'Retry-After': String(retryAfter) } } : {}),
+    },
   )
 }
 

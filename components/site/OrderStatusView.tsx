@@ -9,7 +9,29 @@ import { useStore } from '@/components/StoreProvider'
 import { orderToken, saveOrder } from '@/lib/orders-store'
 import type { ApiErrorCode, OrderState, PaymentProviders } from '@/lib/checkout'
 import { NO_PROVIDERS, isApiError, isPayable } from '@/lib/checkout'
+import { orderPayNote, paymentFlag } from '@/lib/checkout-pay'
 import { PayButton } from '@/components/site/PayButton'
+
+/**
+ * Сколько раз и с каким шагом тихо перечитать заказ после возврата со
+ * страницы оплаты: уведомление банка приходит с задержкой, и «статус
+ * обновится сам» должно сбыться на экране, а не после перезагрузки.
+ */
+const POLLS = 12
+const POLL_MS = 5000
+
+type Loaded = { ok: true; order: OrderState } | { ok: false; code: ApiErrorCode }
+
+/** Заказ с ручки витрины. Отмену (`AbortError`) пробрасывает — её молча гасит вызывающий. */
+async function loadOrder(number: string, token: string | null, signal: AbortSignal): Promise<Loaded> {
+  const res = await fetch(`/api/orders/${encodeURIComponent(number)}`, {
+    headers: token ? { 'x-order-token': token } : undefined,
+    signal,
+  })
+  const payload: unknown = await res.json().catch(() => null)
+  if (res.ok) return { ok: true, order: (payload as { data: OrderState }).data }
+  return { ok: false, code: isApiError(payload) ? payload.error : 'upstream' }
+}
 
 /**
  * Статус заказа.
@@ -21,7 +43,13 @@ import { PayButton } from '@/components/site/PayButton'
  * Ключ из адреса сохраняется в браузер и из адресной строки убирается: он
  * открывает заказ без всякой другой проверки, а адрес остаётся в истории,
  * уезжает в заголовке Referer и попадает в журналы. Сохранённый ключ делает
- * ссылку одноразовой по сути — дальше страница открывается без него.
+ * ссылку одноразовой по сути — дальше страница открывается без него. Если
+ * хранилище браузера запрещено, ключ до закрытия вкладки держит память
+ * (lib/orders-store) — иначе ссылка из письма не открывала заказ никогда.
+ *
+ * Сюда же эквайринг возвращает покупателя без оплаты: `payment=failed` —
+ * отказ банка, `payment=return` — «Вернуться в магазин» Продамуса, где
+ * тревоги нет (lib/checkout-pay, `orderPayNote`).
  *
  * Чужой ключ и несуществующий номер дают один и тот же ответ «не найдено» —
  * так устроена админка, и иначе по разнице ответов можно перебрать номера
@@ -50,17 +78,21 @@ export function OrderStatusView({
   const pathname = usePathname()
   const params = useSearchParams()
   const fromLink = params.get('token')
-  // Сюда банк возвращает покупателя, когда оплата не прошла (FailURL).
-  const payFailed = params.get('payment') === 'failed'
+  // С чем вернул эквайринг: отказ банка или просто ушли со страницы оплаты.
+  const flag = paymentFlag(params.get('payment'))
   const [state, setState] = useState<State>({ kind: 'loading' })
   const [attempt, setAttempt] = useState(0)
+  const [polls, setPolls] = useState(0)
 
   useEffect(() => {
     const token = fromLink?.trim() || orderToken(number)
     if (fromLink) {
-      // Ключ из письма переносим в браузер и убираем из адреса.
+      // Ключ из письма переносим в браузер и убираем из адреса. Остальное в
+      // адресе (признак оплаты) остаётся: по нему выбираются слова.
       saveOrder(number, fromLink.trim())
-      router.replace(pathname, { scroll: false })
+      const rest = new URLSearchParams(window.location.search)
+      rest.delete('token')
+      router.replace(rest.size ? `${pathname}?${rest}` : pathname, { scroll: false })
     }
 
     // Запрос уходит и без ключа. Своей проверки «ключа нет — значит не
@@ -69,21 +101,9 @@ export function OrderStatusView({
     // ответов перебираются номера заказов. Нам остаётся выбрать слова: без
     // ключа подсказываем открыть ссылку из письма.
     const ctrl = new AbortController()
-    fetch(`/api/orders/${encodeURIComponent(number)}`, {
-      headers: token ? { 'x-order-token': token } : undefined,
-      signal: ctrl.signal,
-    })
-      .then(async (res) => {
-        const payload: unknown = await res.json().catch(() => null)
-        if (res.ok) {
-          setState({ kind: 'ok', order: (payload as { data: OrderState }).data })
-        } else {
-          setState({
-            kind: 'error',
-            code: isApiError(payload) ? payload.error : 'upstream',
-            hadToken: Boolean(token),
-          })
-        }
+    loadOrder(number, token, ctrl.signal)
+      .then((r) => {
+        setState(r.ok ? { kind: 'ok', order: r.order } : { kind: 'error', code: r.code, hadToken: Boolean(token) })
       })
       .catch((e: unknown) => {
         if (e instanceof DOMException && e.name === 'AbortError') return
@@ -91,6 +111,38 @@ export function OrderStatusView({
       })
     return () => ctrl.abort()
   }, [number, fromLink, pathname, router, attempt])
+
+  // Что писать над «Оплатить» и перечитывать ли заказ — по признаку и статусу.
+  const note =
+    state.kind === 'ok'
+      ? orderPayNote({
+          paymentStatus: state.order.paymentStatus,
+          paymentProvider: state.order.paymentProvider,
+          flag,
+        })
+      : null
+  const polling = state.kind === 'ok' && isPayable(state.order) && note?.poll === true && polls < POLLS
+
+  // Тихое перечитывание: сбой связи здесь не заменяет заказ ошибкой — на
+  // экране остаётся прежний статус, а следующая попытка будет через шаг.
+  useEffect(() => {
+    if (!polling) return
+    const ctrl = new AbortController()
+    const id = setTimeout(() => {
+      loadOrder(number, orderToken(number), ctrl.signal)
+        .then((r) => {
+          if (r.ok) setState({ kind: 'ok', order: r.order })
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (!ctrl.signal.aborted) setPolls((n) => n + 1)
+        })
+    }, POLL_MS)
+    return () => {
+      clearTimeout(id)
+      ctrl.abort()
+    }
+  }, [polling, polls, number])
 
   const money = (value: number, orderCurrency: string) =>
     orderCurrency !== 'RUB'
@@ -151,19 +203,19 @@ export function OrderStatusView({
             </dl>
 
             {/* Онлайн-оплата не прошла или не начиналась — заказ сохранён, и
-                его можно оплатить отсюда, не оформляя заново. */}
-            {isPayable(state.order) ? (
+                его можно оплатить отсюда, не оформляя заново. Вслух сразу —
+                только отказ банка; после «Вернуться в магазин» тревоги нет. */}
+            {isPayable(state.order) && note ? (
               <div className="mt-10 border-t border-[var(--color-rule)] pt-8">
-                <p className="t-lead max-w-xl" role={payFailed ? 'alert' : undefined}>
-                  {payFailed || state.order.paymentStatus === 'failed'
-                    ? t.checkout.pay.failed
-                    : t.checkout.pay.unpaid}
+                <p className="t-lead max-w-xl" role={note.alert ? 'alert' : undefined}>
+                  {t.checkout.pay[note.text]}
                 </p>
                 <PayButton
                   lang={lang}
                   number={number}
                   providers={providers}
                   current={state.order.paymentProvider ?? null}
+                  lock={note.lock}
                   onConflict={() => setAttempt((n) => n + 1)}
                 />
               </div>

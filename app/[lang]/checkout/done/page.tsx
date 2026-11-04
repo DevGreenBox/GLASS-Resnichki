@@ -9,6 +9,7 @@ import { DonePayment } from '@/components/site/DonePayment'
 import { isOnlinePayment, paymentMethod } from '@/lib/admik'
 import { getPaymentProviders } from '@/lib/admik-payments'
 import { NO_PROVIDERS } from '@/lib/checkout'
+import { paymentFlag } from '@/lib/checkout-pay'
 
 /**
  * «Заказ принят».
@@ -21,6 +22,8 @@ import { NO_PROVIDERS } from '@/lib/checkout'
  * Страница серверная: кроме номера, ей нужен только список способов
  * онлайн-оплаты — для выбора у кнопки «Оплатить», если оплата не прошла. При
  * оплате на месте его не спрашиваем: кнопки «Оплатить» там не бывает.
+ * `payment=error` ставит оформление, когда заказ создан, а ссылку на оплату
+ * админка не выдала: тогда сразу «не удалось открыть оплату» и повтор.
  */
 export async function generateMetadata({
   params,
@@ -40,11 +43,11 @@ export default async function CheckoutDonePage({
   searchParams,
 }: {
   params: Promise<{ lang: string }>
-  searchParams: Promise<{ number?: string }>
+  searchParams: Promise<{ number?: string; payment?: string }>
 }) {
   const { lang } = await params
   if (!isLocale(lang)) notFound()
-  const { number } = await searchParams
+  const { number, payment } = await searchParams
   const providers =
     number && isOnlinePayment(paymentMethod()) ? await getPaymentProviders() : NO_PROVIDERS
   const t = CONTENT[lang]
@@ -64,7 +67,9 @@ export default async function CheckoutDonePage({
         ) : null}
 
         {/* Итог онлайн-оплаты: сюда банк возвращает покупателя после формы. */}
-        {number ? <DonePayment lang={lang} number={number} providers={providers} /> : null}
+        {number ? (
+          <DonePayment lang={lang} number={number} providers={providers} flag={paymentFlag(payment)} />
+        ) : null}
 
         <p className="t-lead mt-8 max-w-xl">{d.lead}</p>
         <p className="t-label t-muted mt-4 max-w-xl">{d.note}</p>

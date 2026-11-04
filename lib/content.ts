@@ -402,6 +402,12 @@ type Dict = {
     errQuote: string
     /** Ручка заказа отказала: страну онлайн не обслуживаем. */
     errCountry: string
+    /** Итог заказа 0, а оплата онлайн: платить нечего, заказ не создан. */
+    errNothingToPay: string
+    /** Приём онлайн-платежей выключен в админке. */
+    errPaymentsOff: string
+    /** Промокод не прошёл проверку при создании заказа. */
+    errPromo: string
     errOff: string
     /**
      * Страна, куда заказ пока принимает менеджер (`servedOnline`): вместо формы
@@ -449,12 +455,24 @@ type Dict = {
       pendingLong: string
       failed: string
       unpaid: string
+      /**
+       * Оплату начинали и не закончили — или закончили, а уведомление банка в
+       * пути. Без тревоги: так пишем и после «Вернуться в магазин» Продамуса.
+       */
+      returned: string
+      /** Заказ создан, а ссылку на оплату админка не выдала: банка покупатель не видел. */
+      notOpened: string
       /** Подпись выбора способа у кнопки «Оплатить». */
       method: string
       errConflict: string
       errPay: string
       /** Выбранным способом ссылку не выдали (422) — а другой способ есть. */
       errMethod: string
+      /**
+       * По заказу жива ссылка Продамуса: другой способ — только через `{min}`
+       * минут. Другой способ сейчас не предлагаем: вторая оплата стала бы двойной.
+       */
+      errBusy: string
     }
   }
   search: {
@@ -889,11 +907,14 @@ const ru: Dict = {
     badAddress: 'Укажите улицу и дом',
     badPvz: 'Выберите пункт выдачи',
     errStock: 'Пока вы оформляли, часть позиций разобрали. Вернитесь в корзину и уменьшите количество.',
-    errInvalid: 'Магазин не принял заказ: проверьте поля и промокод.',
+    errInvalid: 'Магазин не принял заказ. Проверьте контакты и адрес или напишите нам — поможем оформить.',
     errUnavailable: 'Этих позиций больше нет в продаже',
     errNetwork: 'Магазин не ответил. Попробуйте ещё раз — повторная отправка не создаст второй заказ.',
     errQuote: 'Магазин не ответил — суммы не посчитаны.',
     errCountry: 'Доставку в эту страну пока оформляем через менеджера — напишите нам.',
+    errNothingToPay: 'Сумма заказа — 0, онлайн платить нечего. Напишите нам — оформим заказ вручную.',
+    errPaymentsOff: 'Онлайн-оплата сейчас недоступна. Напишите нам — оформим заказ вручную.',
+    errPromo: 'Промокод не подходит к этому заказу. Уберите его или проверьте условия акции.',
     errOff: 'Оформление заказа пока не подключено. Напишите нам — соберём заказ вручную.',
     manual: {
       title: 'Доставку в {country} пока оформляем через менеджера',
@@ -936,10 +957,14 @@ const ru: Dict = {
         'Банк ещё не прислал подтверждение. Если деньги списались, статус обновится сам — загляните сюда через пару минут.',
       failed: 'Оплата не прошла. Заказ сохранён — попробуйте ещё раз.',
       unpaid: 'Заказ ждёт оплаты.',
+      returned: 'Заказ ждёт оплаты. Если вы уже оплатили — статус обновится сам.',
+      notOpened: 'Не удалось открыть оплату. Заказ сохранён — попробуйте ещё раз.',
       method: 'Способ оплаты',
       errConflict: 'Заказ уже оплачен или оплата идёт прямо сейчас. Обновите страницу через минуту.',
       errPay: 'Не удалось открыть оплату. Попробуйте ещё раз или напишите нам — заказ сохранён.',
       errMethod: 'Этим способом оплату открыть не удалось. Выберите другой или напишите нам — заказ сохранён.',
+      errBusy:
+        'Оплата по прежней ссылке ещё может пройти. Сменить способ можно будет примерно через {min} мин. Если вы уже оплатили — не платите повторно: статус обновится сам.',
     },
   },
   search: {
@@ -1373,11 +1398,14 @@ const en: Dict = {
     badAddress: 'Add the street and building',
     badPvz: 'Choose the pickup point',
     errStock: 'Some items sold out while you were checking out. Go back to the cart and lower the quantity.',
-    errInvalid: 'The shop did not accept the order: check the fields and the promo code.',
+    errInvalid: 'The shop did not accept the order. Check your contact details and address, or write to us and we will help.',
     errUnavailable: 'These items are no longer on sale',
     errNetwork: 'The shop did not answer. Try again — a second attempt will not create a second order.',
     errQuote: 'The shop did not answer, so the totals are not calculated.',
     errCountry: 'Orders to this country go through our manager for now — please write to us.',
+    errNothingToPay: 'The order total is zero, so there is nothing to pay online. Write to us and we will place the order by hand.',
+    errPaymentsOff: 'Online payment is not available right now. Write to us and we will place the order by hand.',
+    errPromo: 'The promo code does not apply to this order. Remove it or check the terms of the offer.',
     errOff: 'Checkout is not connected yet. Write to us and we will put the order together by hand.',
     manual: {
       title: 'Delivery to {country} is arranged through our manager for now',
@@ -1420,10 +1448,14 @@ const en: Dict = {
         'The bank has not confirmed yet. If the money was charged, the status will update by itself — check back in a couple of minutes.',
       failed: 'The payment did not go through. Your order is saved — please try again.',
       unpaid: 'The order is awaiting payment.',
+      returned: 'The order is awaiting payment. If you have already paid, the status will update on its own.',
+      notOpened: 'We could not open the payment page. Your order is saved — please try again.',
       method: 'Payment method',
       errConflict: 'The order is already paid or a payment is in progress. Refresh the page in a minute.',
       errPay: 'Could not open the payment. Try again or write to us — your order is saved.',
       errMethod: 'This method could not open the payment. Choose another one or write to us — your order is saved.',
+      errBusy:
+        'The payment through the earlier link may still go through. You can switch the method in about {min} min. If you have already paid, do not pay again — the status will update on its own.',
     },
   },
   search: {
@@ -1857,11 +1889,14 @@ const ar: Dict = {
     badAddress: 'اذكر الشارع والمبنى',
     badPvz: 'اختر نقطة الاستلام',
     errStock: 'نُفدت بعض المنتجات أثناء إتمامك للطلب. ارجع إلى السلة وقلّل الكمية.',
-    errInvalid: 'لم يقبل المتجر الطلب: تحقّق من الحقول ورمز الخصم.',
+    errInvalid: 'لم يقبل المتجر الطلب. تحقّق من بيانات التواصل والعنوان، أو راسلنا وسنساعدك.',
     errUnavailable: 'هذه المنتجات لم تعد معروضة للبيع',
     errNetwork: 'لم يستجب المتجر. حاول مرة أخرى — الإرسال الثاني لن ينشئ طلباً ثانياً.',
     errQuote: 'لم يستجب المتجر، فلم تُحسب المبالغ.',
     errCountry: 'نرتّب التوصيل إلى هذه الدولة حالياً عبر مدير المتجر — راسلنا.',
+    errNothingToPay: 'مجموع الطلب صفر، فلا يوجد ما يُدفع إلكترونياً. راسلنا وسنُتمّ الطلب يدوياً.',
+    errPaymentsOff: 'الدفع الإلكتروني غير متاح الآن. راسلنا وسنُتمّ الطلب يدوياً.',
+    errPromo: 'رمز الخصم لا ينطبق على هذا الطلب. احذفه أو تحقّق من شروط العرض.',
     errOff: 'إتمام الطلب غير موصول بعد. راسلنا وسنجمع الطلب يدوياً.',
     manual: {
       title: 'نرتّب التوصيل إلى {country} حالياً عبر مدير المتجر',
@@ -1904,10 +1939,14 @@ const ar: Dict = {
         'لم يؤكد البنك بعد. إذا خُصم المبلغ فستتحدث الحالة تلقائيًا — عد إلى هنا بعد دقيقتين.',
       failed: 'لم يتم الدفع. طلبك محفوظ — حاول مرة أخرى.',
       unpaid: 'الطلب بانتظار الدفع.',
+      returned: 'الطلب بانتظار الدفع. إذا كنت قد دفعت بالفعل فستتحدّث الحالة تلقائياً.',
+      notOpened: 'تعذّر فتح صفحة الدفع. طلبك محفوظ — حاول مرة أخرى.',
       method: 'طريقة الدفع',
       errConflict: 'الطلب مدفوع بالفعل أو أن الدفع جارٍ الآن. حدّث الصفحة بعد دقيقة.',
       errPay: 'تعذّر فتح صفحة الدفع. حاول مرة أخرى أو راسلنا — طلبك محفوظ.',
       errMethod: 'تعذّر فتح الدفع بهذه الطريقة. اختر طريقة أخرى أو راسلنا — طلبك محفوظ.',
+      errBusy:
+        'قد يكتمل الدفع عبر الرابط السابق. يمكنك تغيير طريقة الدفع بعد نحو {min} دقيقة. إذا كنت قد دفعت بالفعل فلا تدفع مرة أخرى — ستتحدّث الحالة تلقائياً.',
     },
   },
   search: {

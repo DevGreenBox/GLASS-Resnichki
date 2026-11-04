@@ -15,6 +15,17 @@ const KEY = 'glass.orders.v1'
 /** Больше десяти последних заказов в браузере держать незачем. */
 const LIMIT = 10
 
+/**
+ * Запасная память на время жизни вкладки — когда хранилище браузера
+ * запрещено (строгие настройки cookie, часть встроенных браузеров) или
+ * переполнено. Без неё ключ из ссылки письма терялся сразу: страница убирает
+ * его из адреса, перечитывает заказ уже без него и пишет «оформлен в другом
+ * браузере», а кнопка «Оплатить» без ключа не работала вовсе (аудит B-13).
+ * Переходы внутри сайта вкладку не перезагружают, поэтому ключ доживает и до
+ * «заказ принят» после оформления.
+ */
+const memory = new Map<string, string>()
+
 export type SavedOrder = { number: string; token: string; at: number }
 
 function read(): SavedOrder[] {
@@ -35,16 +46,17 @@ function read(): SavedOrder[] {
 
 export function saveOrder(number: string, token: string): void {
   if (!number || !token) return
+  memory.set(number, token)
   try {
     const next = [{ number, token, at: Date.now() }, ...read().filter((o) => o.number !== number)]
     localStorage.setItem(KEY, JSON.stringify(next.slice(0, LIMIT)))
   } catch {
-    /* не сохранилось — заказ всё равно открывается по ссылке из письма */
+    /* не сохранилось — до закрытия вкладки ключ держит `memory`, дальше — ссылка из письма */
   }
 }
 
 export function orderToken(number: string): string | null {
-  return read().find((o) => o.number === number)?.token ?? null
+  return memory.get(number) ?? read().find((o) => o.number === number)?.token ?? null
 }
 
 export function lastOrder(): SavedOrder | null {
