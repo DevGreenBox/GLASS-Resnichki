@@ -11,11 +11,14 @@ import {
   LANG_COOKIE,
   SHOP_CURRENCY,
   chargeAmounts,
+  fallbackLocale,
   formatAmount,
   formatLength,
   formatPrice,
   langCookie,
   langHref,
+  langPath,
+  pageHref,
   preferredLocale,
   shownPrice,
 } from './i18n.ts'
@@ -133,5 +136,59 @@ describe('preferredLocale: выбранный язык сильнее языка
     assert.match(plain, /SameSite=Lax/)
     assert.doesNotMatch(plain, /Secure/)
     assert.match(langCookie('ar', true), /; Secure$/)
+  })
+})
+
+describe('langPath: адрес без языка ведёт на язык посетителя (пачка 8б)', () => {
+  it('путь под языком, параметры — целиком', () => {
+    assert.equal(langPath('ru', '/catalog', {}), '/ru/catalog')
+    assert.equal(
+      langPath('en', '/catalog', { category: 'lashes', length: 'микс 8–14 мм' }),
+      `/en/catalog?category=lashes&length=${encodeURIComponent('микс 8–14 мм').replace(/%20/g, '+')}`,
+    )
+    assert.equal(langPath('ar', '/info/delivery', {}), '/ar/info/delivery')
+  })
+
+  it('ссылка из письма: ключ заказа переносится, повтор параметра — первым значением', () => {
+    assert.equal(
+      langPath('ru', '/orders/GLS-2026-000101', { token: 'abc', payment: 'failed' }),
+      '/ru/orders/GLS-2026-000101?token=abc&payment=failed',
+    )
+    assert.equal(langPath('en', '/cart', { a: ['1', '2'], b: undefined, c: [] }), '/en/cart?a=1')
+  })
+})
+
+describe('pageHref: ссылка из записи блога — на языке страницы (пачка 8б)', () => {
+  const own = ['glassowm.com', '127.0.0.1:4721']
+
+  it('свой абсолютный адрес — путём на языке страницы', () => {
+    assert.equal(pageHref('https://glassowm.com/ru/product/invisible-needle', 'en', own), '/en/product/invisible-needle')
+    assert.equal(pageHref('https://www.glassowm.com/ru/product/x?a=1#b', 'ar', own), '/ar/product/x?a=1#b')
+    assert.equal(pageHref('http://127.0.0.1:4721/ru/catalog', 'en', own), '/en/catalog')
+  })
+
+  it('свой путь с языком — язык страницы; без языка — дописывается', () => {
+    assert.equal(pageHref('/ru/product/silk-swirl', 'ar', own), '/ar/product/silk-swirl')
+    assert.equal(pageHref('/product/silk-swirl', 'en', own), '/en/product/silk-swirl')
+    assert.equal(pageHref('/en', 'ru', own), '/ru')
+    assert.equal(pageHref('/', 'ar', own), '/ar')
+  })
+
+  it('чужой адрес — как есть', () => {
+    assert.equal(pageHref('https://www.instagram.com/glass.eyelashes/', 'en', own), 'https://www.instagram.com/glass.eyelashes/')
+    assert.equal(pageHref('https://glassowm.com.evil.example/ru/x', 'en', own), 'https://glassowm.com.evil.example/ru/x')
+  })
+})
+
+describe('fallbackLocale: текст без перевода — на языке оригинала (пачка 8б)', () => {
+  it('перевод есть — язык страницы', () => {
+    assert.equal(fallbackLocale('ar', (l) => l === 'ar' || l === 'ru'), 'ar')
+  })
+  it('перевода нет — русский, базовый язык админки; нет и его — первый, где текст есть', () => {
+    assert.equal(fallbackLocale('ar', (l) => l === 'ru' || l === 'en'), 'ru')
+    assert.equal(fallbackLocale('ar', (l) => l === 'en'), 'en')
+  })
+  it('текста нет ни на одном — язык страницы', () => {
+    assert.equal(fallbackLocale('en', () => false), 'en')
   })
 })

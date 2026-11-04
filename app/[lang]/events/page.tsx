@@ -2,7 +2,7 @@ import Link from 'next/link'
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { BRAND, CONTENT } from '@/lib/content'
-import { LOCALES, isLocale, type Locale } from '@/lib/i18n'
+import { DIR, LOCALES, fallbackLocale, isLocale, pageHref, type Locale } from '@/lib/i18n'
 import { EVENTS_UI } from '@/lib/events'
 import { getBlogPosts, type BlogPost } from '@/lib/blog'
 import { Header } from '@/components/site/Header'
@@ -45,13 +45,14 @@ export async function generateMetadata({
 
 /**
  * Дата записи словами, а не цифрами: «24 сентября 2026 г.» читается с одного
- * взгляда, «2026-09-24» приходится расшифровывать. Пустая и битая дата дают
- * прочерк — это честнее, чем подставить сегодняшнюю.
+ * взгляда, «2026-09-24» приходится расшифровывать. Пустая и битая дата —
+ * пустая строка, и строки с датой нет: подставить сегодняшнюю было бы
+ * неправдой, а одинокий прочерк над записью читался как сбой.
  */
 function formatDate(iso: string, lang: Locale): string {
-  if (!iso) return '—'
+  if (!iso) return ''
   const date = new Date(iso)
-  if (Number.isNaN(date.valueOf())) return '—'
+  if (Number.isNaN(date.valueOf())) return ''
   return new Intl.DateTimeFormat(lang === 'ar' ? 'ar' : lang, {
     day: 'numeric',
     month: 'long',
@@ -65,16 +66,22 @@ function isVideo(src: string): boolean {
 }
 
 /**
- * Ссылка кадра к языку страницы.
- *
- * Из Admik приходит и `/ru/product/...`, и `/product/...`, и абсолютный
- * адрес. Внешний отдаём как есть, а своему дописываем язык — но только если
- * его там ещё нет, иначе вышло бы `/ru/ru/product`.
+ * Свой сайт по хосту — для ссылок кадров: админка ставит в них и абсолютный
+ * адрес витрины (`https://glassowm.com/ru/product/…`). Адрес витрины —
+ * `NEXT_PUBLIC_SITE_URL`, а ещё `ADMIK_ORIGIN`: под этим адресом витрина
+ * представляется админке.
  */
-function localeHref(href: string, lang: Locale): string {
-  if (/^https?:\/\//i.test(href)) return href
-  const first = href.split('/')[1]
-  return (LOCALES as readonly string[]).includes(first) ? href : `/${lang}${href}`
+const OWN_HOSTS = [process.env.NEXT_PUBLIC_SITE_URL, process.env.ADMIK_ORIGIN].flatMap((raw) => {
+  try {
+    return raw ? [new URL(raw).host] : []
+  } catch {
+    return []
+  }
+})
+
+/** Есть ли у записи текст на языке: заголовок или хотя бы один абзац. */
+function hasText(post: BlogPost, lang: Locale): boolean {
+  return Boolean(post.title[lang].trim() || post.blocks.some((b) => b.text[lang].trim()))
 }
 
 export default async function EventsPage({ params }: { params: Promise<{ lang: string }> }) {
@@ -106,7 +113,7 @@ export default async function EventsPage({ params }: { params: Promise<{ lang: s
             </nav>
 
             <header className="mt-6 max-w-[42rem]">
-              <h1 className="t-h1">{ui.title}</h1>
+              <h1 className="t-h2">{ui.title}</h1>
               <p className="t-body t-muted mt-4">{ui.lead}</p>
             </header>
 
@@ -119,7 +126,7 @@ export default async function EventsPage({ params }: { params: Promise<{ lang: s
                     key={post.id}
                     className="border-t border-[var(--color-rule)] py-8 first:border-t-0 first:pt-0 sm:py-10"
                   >
-                    <Post post={post} lang={lang} date={formatDate(post.date, lang)} />
+                    <Post post={post} lang={lang} />
                   </li>
                 ))}
               </ol>
@@ -132,20 +139,35 @@ export default async function EventsPage({ params }: { params: Promise<{ lang: s
   )
 }
 
-function Post({ post, lang, date }: { post: BlogPost; lang: Locale; date: string }) {
+/**
+ * Запись ленты. Без перевода на язык страницы — на языке оригинала
+ * (`fallbackLocale`: русский, базовый язык админки), а не дата над пустым
+ * местом: так же админка отдаёт и карточку товара без перевода. Такая запись
+ * помечена своим языком и направлением — русский текст на арабской странице
+ * идёт слева направо.
+ */
+function Post({ post, lang }: { post: BlogPost; lang: Locale }) {
+  const shown = fallbackLocale(lang, (l) => hasText(post, l))
+  const title = post.title[shown]
+  const date = formatDate(post.date, shown)
   return (
-    <article className="flex flex-col gap-6">
-      <div>
-        <p className="t-label t-muted">{date}</p>
-        <h2 className="t-h3 mt-2">{post.title[lang]}</h2>
-      </div>
+    <article
+      className="flex flex-col gap-6"
+      {...(shown === lang ? {} : { lang: shown, dir: DIR[shown] })}
+    >
+      {date || title ? (
+        <div>
+          {date ? <p className="t-label t-muted">{date}</p> : null}
+          {title ? <h2 className={`t-h3${date ? ' mt-2' : ''}`}>{title}</h2> : null}
+        </div>
+      ) : null}
 
       {post.blocks.map((block, bi) => (
         <div key={bi} className="flex flex-col gap-4">
           {/* `whitespace-pre-line`: в админке текст набирают абзацами с
               переводами строк, и без этого он склеивался в одну простыню. */}
-          {block.text[lang] ? (
-            <p className="t-body t-muted max-w-[46rem] whitespace-pre-line">{block.text[lang]}</p>
+          {block.text[shown] ? (
+            <p className="t-body t-muted max-w-[46rem] whitespace-pre-line">{block.text[shown]}</p>
           ) : null}
 
           {block.photos.length > 0 ? (
@@ -180,7 +202,7 @@ function Post({ post, lang, date }: { post: BlogPost; lang: Locale; date: string
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={photo.src}
-                    alt={post.title[lang]}
+                    alt={title}
                     loading="lazy"
                     className={
                       contain
@@ -195,11 +217,13 @@ function Post({ post, lang, date }: { post: BlogPost; lang: Locale; date: string
                     key={photo.src + pi}
                     className={`tile aspect-square${contain ? ' bg-[var(--color-paper)]' : ''}`}
                   >
+                    {/* Ссылка — на языке страницы, а не записи: с английской ленты
+                        кадр вёл на русскую карточку товара (`pageHref`). */}
                     {photo.href ? (
                       <Link
-                        href={localeHref(photo.href, lang)}
+                        href={pageHref(photo.href, lang, OWN_HOSTS)}
                         className="group tap block h-full w-full overflow-hidden"
-                        aria-label={post.title[lang]}
+                        aria-label={title || undefined}
                       >
                         {img}
                       </Link>

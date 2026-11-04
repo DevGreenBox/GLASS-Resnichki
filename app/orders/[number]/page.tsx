@@ -1,6 +1,4 @@
-import { cookies, headers } from 'next/headers'
-import { redirect } from 'next/navigation'
-import { LANG_COOKIE, preferredLocale } from '@/lib/i18n'
+import { redirectToLang, type Query } from '@/lib/lang-redirect'
 
 /**
  * Статус заказа без языкового префикса: `/orders/<номер>?token=<ключ>`.
@@ -19,25 +17,17 @@ import { LANG_COOKIE, preferredLocale } from '@/lib/i18n'
  * заказе админки языка нет, а браузер помнит его в localStorage, которого
  * здесь не видно. Если помнит, страница заказа сама переведёт на язык заказа
  * (`orderLang`, OrderStatusView).
+ *
+ * Так же устроены адреса без языка `/catalog`, `/cart`, `/checkout`,
+ * `/account`, `/events`, `/info/*` — общий перевод в `lib/lang-redirect`.
  */
 export default async function OrderRedirect({
   params,
   searchParams,
 }: {
   params: Promise<{ number: string }>
-  searchParams: Promise<Record<string, string | string[] | undefined>>
+  searchParams: Promise<Query>
 }) {
   const { number } = await params
-  const query = await searchParams
-  const h = await headers()
-  const c = await cookies()
-  const lang = preferredLocale(c.get(LANG_COOKIE)?.value, h.get('accept-language'))
-
-  const search = new URLSearchParams()
-  for (const [key, value] of Object.entries(query)) {
-    if (typeof value === 'string') search.set(key, value)
-    else if (Array.isArray(value) && value[0]) search.set(key, value[0])
-  }
-
-  redirect(`/${lang}/orders/${encodeURIComponent(number)}${search.size ? `?${search}` : ''}`)
+  return redirectToLang(`/orders/${encodeURIComponent(number)}`, await searchParams)
 }

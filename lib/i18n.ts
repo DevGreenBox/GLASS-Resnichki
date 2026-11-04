@@ -353,6 +353,70 @@ export function preferredLocale(chosen: string | undefined, acceptLanguage: stri
 }
 
 /**
+ * Адрес под языком посетителя для ссылки без языка: `/catalog?category=lashes`
+ * → `/ru/catalog?category=lashes`, `/orders/<номер>?token=…` → `/ru/orders/…`.
+ * Витрина живёт под `/<язык>/`, а такие ссылки приходят из писем админки,
+ * закладок и чужих сайтов.
+ *
+ * Параметры переносятся целиком: без них переход потерял бы фильтры каталога
+ * и ключ заказа из письма — и страница заказа сказала бы «заказ не найден»
+ * тому, кто пришёл по правильной ссылке. Повторённый параметр — первым
+ * значением, как его читают страницы. `path` — уже закодированный путь.
+ */
+export function langPath(
+  lang: Locale,
+  path: string,
+  query: Record<string, string | string[] | undefined>,
+): string {
+  const search = new URLSearchParams()
+  for (const [key, value] of Object.entries(query)) {
+    if (typeof value === 'string') search.set(key, value)
+    else if (Array.isArray(value) && value[0]) search.set(key, value[0])
+  }
+  return `/${lang}${path}${search.size ? `?${search}` : ''}`
+}
+
+/**
+ * Ссылка из записи блога — на языке страницы.
+ *
+ * Из админки приходят и `/ru/product/…`, и `/product/…`, и абсолютный адрес
+ * витрины `https://glassowm.com/ru/product/…`. Раньше язык дописывался только
+ * пути без языка, и с английской и арабской ленты кадр вёл на русскую
+ * карточку. Теперь язык в своей ссылке всегда язык страницы; свой адрес
+ * узнаётся по хосту из `ownHosts` (с `www.` и без), чужой отдаётся как есть.
+ */
+export function pageHref(href: string, lang: Locale, ownHosts: readonly string[]): string {
+  let path = href
+  if (/^https?:\/\//i.test(href)) {
+    let url: URL
+    try {
+      url = new URL(href)
+    } catch {
+      return href
+    }
+    const bare = (host: string) => host.toLowerCase().replace(/^www\./, '')
+    if (!ownHosts.some((h) => bare(h) === bare(url.host))) return href
+    path = `${url.pathname}${url.search}${url.hash}`
+  }
+  if (!path.startsWith('/') || path.startsWith('//')) return href
+
+  const first = path.slice(1).split(/[/?#]/)[0]
+  const rest = isLocale(first) ? path.slice(1 + first.length) : path
+  return rest === '/' ? `/${lang}` : `/${lang}${rest}`
+}
+
+/**
+ * Язык, на котором показывать текст без перевода: язык страницы, если на нём
+ * текст есть; иначе русский — базовый язык админки (так же, как она сама
+ * отдаёт карточку товара без перевода); иначе первый язык, где текст есть.
+ * Текста нет нигде — язык страницы.
+ */
+export function fallbackLocale(lang: Locale, has: (l: Locale) => boolean): Locale {
+  if (has(lang)) return lang
+  return [DEFAULT_LOCALE, ...LOCALES].find(has) ?? lang
+}
+
+/**
  * Параметры адреса, которые на другой язык не переносятся. `token` — ключ
  * доступа к заказу из ссылки письма: страница заказа убирает его из адреса,
  * и новый адрес не должен вернуть его в историю браузера и журналы.
