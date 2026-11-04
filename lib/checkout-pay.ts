@@ -68,6 +68,42 @@ export function waitMinutes(sec: number): number {
 /** Срок не назван — «около часа»: столько живёт ссылка Продамуса. */
 const BUSY_DEFAULT_MIN = 60
 
+/* ─── «Слишком много запросов» ─────────────────────────────────────────── */
+
+/**
+ * Срок, если отказ «слишком много запросов» (`rate`, 429) его не назвал:
+ * окно лимита ключа витрины в админке — минута.
+ */
+export const RATE_WAIT_DEFAULT = 60
+
+/**
+ * Через сколько секунд повторить запрос, отвергнутый админкой. У 429 срок
+ * есть всегда: из `Retry-After`, а без него — минута (аудит D-02: раньше он
+ * терялся, и покупатель читал «магазин не ответил»). У остальных отказов —
+ * только названный админкой (409 при живой ссылке Продамуса).
+ */
+export function refusalRetryAfter(
+  status: number,
+  header: string | null | undefined,
+  now = Date.now(),
+): number | null {
+  return retryAfterSeconds(header, now) ?? (status === 429 ? RATE_WAIT_DEFAULT : null)
+}
+
+/** Срок из ответа ручки витрины с `rate` (поле `retryAfter`); не назван — минута. */
+export function rateWait(payload: unknown): number {
+  const v = (typeof payload === 'object' && payload !== null ? payload : {}) as { retryAfter?: unknown }
+  return (typeof v.retryAfter === 'number' ? clampRetry(v.retryAfter) : null) ?? RATE_WAIT_DEFAULT
+}
+
+/**
+ * Срок словами: меньше минуты — секундами («40 с»), дальше — минутами вверх
+ * («9 мин»). `units` — `checkout.wait` из lib/content на языке витрины.
+ */
+export function waitFor(sec: number, units: { sec: string; min: string }): string {
+  return sec < 60 ? units.sec.replace('{n}', String(sec)) : units.min.replace('{n}', String(waitMinutes(sec)))
+}
+
 /* ─── Отказ в заказе ───────────────────────────────────────────────────── */
 
 /**
@@ -462,6 +498,8 @@ export type PayFailure =
   | { kind: 'review' }
   /** Этим способом не вышло, а рядом есть другой. */
   | { kind: 'method' }
+  /** Слишком много запросов (429): повторить через `seconds`. */
+  | { kind: 'rate'; seconds: number }
   | { kind: 'pay' }
 
 /** Продамус: у его 409 без срока свой смысл (`review`). */
@@ -491,6 +529,7 @@ export function payFailure(
     const sec = typeof p.retryAfter === 'number' ? clampRetry(p.retryAfter) : null
     return { kind: 'busy', minutes: sec ? waitMinutes(sec) : BUSY_DEFAULT_MIN }
   }
+  if (p.error === 'rate') return { kind: 'rate', seconds: rateWait(p) }
   if (status === 409 || p.error === 'conflict') {
     if (previous === PRODAMUS) return { kind: 'review' }
     return locked ? { kind: 'progress' } : { kind: 'conflict' }

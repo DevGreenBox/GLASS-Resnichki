@@ -10,7 +10,7 @@
  * Витрина эту разницу тоже не делает.
  */
 
-import { admik, failJson, money, okJson } from '@/lib/admik'
+import { admik, failJson, money, okJson, overLimit } from '@/lib/admik'
 import { isProviderCode, type OrderState } from '@/lib/checkout'
 
 export const dynamic = 'force-dynamic'
@@ -42,6 +42,10 @@ export async function GET(
   request: Request,
   ctx: { params: Promise<{ number: string }> },
 ): Promise<Response> {
+  // Лимит по IP: опрос статуса после банка — раз в 5 с, в бюджет он укладывается.
+  const over = overLimit(request, 'status')
+  if (over) return over
+
   const { number } = await ctx.params
   const token = request.headers.get('x-order-token')?.trim()
   const query = new URLSearchParams()

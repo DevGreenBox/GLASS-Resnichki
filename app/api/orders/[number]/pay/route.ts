@@ -28,7 +28,7 @@
  * Иная ссылка — 502, у кнопки «не удалось открыть оплату».
  */
 
-import { errJson, failJson, initPayment, okJson, parseProvider, readJson } from '@/lib/admik'
+import { errJson, failJson, initPayment, okJson, overLimit, parseProvider, readJson } from '@/lib/admik'
 import { paymentCountry, paymentUrl } from '@/lib/checkout-pay'
 import { LOCALES } from '@/lib/i18n'
 
@@ -38,6 +38,10 @@ export async function POST(
   request: Request,
   ctx: { params: Promise<{ number: string }> },
 ): Promise<Response> {
+  // Лимит по IP: каждая ссылка на оплату — запрос в банк от имени магазина.
+  const over = overLimit(request, 'pay')
+  if (over) return over
+
   const { number } = await ctx.params
   const token = request.headers.get('x-order-token')?.trim()
   // Без ключа админка всё равно ответит «не найдено» — не ходим к ней зря.

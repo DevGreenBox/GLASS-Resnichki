@@ -8,10 +8,16 @@
  * Постаматы — в списке вместе с пунктами: с 04.11.2026 админка узнаёт тип
  * пункта у СДЭК по коду и постамат считает и оформляет своим тарифом (368
  * «склад-постамат», docs/21 §3). Цена до постамата — из расчёта корзины.
+ *
+ * Список города держим в памяти 20 минут — lib/ttl-cache: тридцать
+ * покупателей из Москвы — это тридцать одинаковых списков на 500 пунктов, и
+ * каждый шёл в админку под общим ключом и в СДЭК (аудит D-04). Отказ и
+ * пустой список в кэш не попадают.
  */
 
-import { admik, errJson, failJson, okJson } from '@/lib/admik'
+import { admik, errJson, failJson, okJson, overLimit, type AdmikResult } from '@/lib/admik'
 import type { CdekPvz } from '@/lib/checkout'
+import { PVZ_MAX, PVZ_TTL_MS, TtlCache, filledOk } from '@/lib/ttl-cache'
 
 export const dynamic = 'force-dynamic'
 
@@ -30,18 +36,34 @@ const text = (v: unknown): string | null => (typeof v === 'string' && v.trim() ?
 /** Тип пункта у админки (`PVZ | POSTAMAT`, docs/21 §3) → наш; незнакомый — не называем. */
 const KINDS: Readonly<Record<string, CdekPvz['kind']>> = { PVZ: 'pvz', POSTAMAT: 'postamat' }
 
+const POINTS = new TtlCache<AdmikResult<CdekPvz[]>>(PVZ_TTL_MS, PVZ_MAX)
+
 export async function GET(request: Request): Promise<Response> {
+  // Лимит по IP — до кэша: и попадание в кэш стоит процессора.
+  const over = overLimit(request, 'pvz')
+  if (over) return over
+
   const raw = new URL(request.url).searchParams.get('city_code') ?? ''
   const cityCode = Math.trunc(Number(raw))
   if (!raw || !Number.isFinite(cityCode) || cityCode <= 0) return errJson('bad-request', 400)
 
-  // Покупатель сменил город — список пунктов прежнего уже не нужен.
-  const res = await admik<AdmikPvz[]>(`/delivery/cdek/pvz?city_code=${cityCode}`, {
-    signal: request.signal,
-  })
+  const res = await POINTS.load(
+    String(cityCode),
+    async (): Promise<AdmikResult<CdekPvz[]>> => {
+      // Покупатель сменил город — список пунктов прежнего уже не нужен.
+      const r = await admik<AdmikPvz[]>(`/delivery/cdek/pvz?city_code=${cityCode}`, {
+        signal: request.signal,
+      })
+      return r.ok ? { ...r, data: toPoints(r.data) } : r
+    },
+    filledOk,
+  )
   if (!res.ok) return failJson(res)
+  return okJson(res.data)
+}
 
-  const points: CdekPvz[] = (Array.isArray(res.data) ? res.data : [])
+function toPoints(data: AdmikPvz[] | null): CdekPvz[] {
+  return (Array.isArray(data) ? data : [])
     .map((p) => ({
       code: typeof p.code === 'string' ? p.code : '',
       name: typeof p.name === 'string' ? p.name : '',
@@ -52,5 +74,4 @@ export async function GET(request: Request): Promise<Response> {
       metro: text(p.metro),
     }))
     .filter((p) => p.code && p.address)
-  return okJson(points)
 }

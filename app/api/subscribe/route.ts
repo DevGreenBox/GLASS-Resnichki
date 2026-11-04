@@ -9,8 +9,25 @@
  * Когда сервис появится (Unisender, Sendsay, свой бэкенд), достаточно задать
  * SUBSCRIBE_URL — адрес уйдёт туда как { email } и ничего больше менять
  * не придётся.
+ *
+ * Отказ называется своим кодом (аудит E-09): `already` — адрес уже подписан
+ * (409), `rate` — слишком много попыток (429, наш лимит по IP или лимит
+ * ключа в админке), `upstream` — админка не ответила за `FORM_TIMEOUT_MS` или
+ * ответила ошибкой. Раньше на всё это форма писала «рассылка ещё не
+ * подключена», а без таймаута запрос висел минутами.
  */
+
+import { errJson, overLimit } from '@/lib/admik'
+import { refusalRetryAfter } from '@/lib/checkout-pay'
+
+/** Сколько ждём админку: она на петле и отвечает за миллисекунды. */
+const FORM_TIMEOUT_MS = 8000
+
 export async function POST(request: Request) {
+  // Лимит по IP: подписку человек отправляет один раз, а бот — тысячами.
+  const over = overLimit(request, 'subscribe')
+  if (over) return over
+
   let email = ''
   try {
     email = String(((await request.json()) as { email?: unknown }).email ?? '').trim()
@@ -28,10 +45,25 @@ export async function POST(request: Request) {
 
   // Админка пускает только по ключу; вход Caddy на :3010 передаёт его как есть.
   const key = process.env.ADMIK_API_KEY?.trim()
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', ...(key ? { 'X-Storefront-Key': key } : {}) },
-    body: JSON.stringify({ email }),
-  })
-  return Response.json({ ok: res.ok }, { status: res.ok ? 200 : 502 })
+  let res: Response
+  try {
+    res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...(key ? { 'X-Storefront-Key': key } : {}) },
+      body: JSON.stringify({ email }),
+      signal: AbortSignal.timeout(FORM_TIMEOUT_MS),
+    })
+  } catch (e) {
+    console.error('[subscribe] нет ответа', e instanceof Error ? e.message : e)
+    return Response.json({ error: 'upstream' }, { status: 502 })
+  }
+  if (res.ok) return Response.json({ ok: true })
+  if (res.status === 409) return Response.json({ error: 'already' }, { status: 409 })
+  if (res.status === 429) {
+    return errJson('rate', 429, undefined, refusalRetryAfter(429, res.headers.get('retry-after')) ?? undefined)
+  }
+  // Адрес мы проверили сами; не принял его и разбор админки — это всё ещё «адрес».
+  if (res.status === 400 || res.status === 422) return Response.json({ error: 'bad-email' }, { status: 400 })
+  console.error(`[subscribe] админка ответила ${res.status}`)
+  return Response.json({ error: 'upstream' }, { status: 502 })
 }

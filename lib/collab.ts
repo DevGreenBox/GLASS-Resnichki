@@ -25,8 +25,14 @@ export type CollabCopy = {
   ok: string
   /** Ник не прошёл проверку в браузере — заявка даже не ушла. */
   bad: string
-  /** Приём заявок не настроен или бэкенд ответил ошибкой. */
+  /** Приём заявок не настроен (501: не задан `COLLAB_URL`). */
   off: string
+  /** Слишком много попыток (429). `{wait}` — срок словами из `wait`. */
+  rate: string
+  /** Единицы срока для `{wait}`: `{n}` — число секунд или минут. */
+  wait: { sec: string; min: string }
+  /** Админка не ответила или отказала — заявка не ушла, но приём подключён. */
+  fail: string
 }
 
 export const COLLAB_UI: Record<Locale, CollabCopy> = {
@@ -46,6 +52,9 @@ export const COLLAB_UI: Record<Locale, CollabCopy> = {
     ok: 'Заявка отправлена. Мы напишем вам в Instagram.',
     bad: 'Проверьте ник — только латиница, цифры, точка и подчёркивание.',
     off: 'Приём заявок ещё не подключён. Напишите нам в Instagram напрямую.',
+    rate: 'Слишком много попыток — повторите через {wait}.',
+    wait: { sec: '{n} с', min: '{n} мин' },
+    fail: 'Заявка не отправилась. Попробуйте ещё раз позже или напишите нам в Instagram.',
   },
   en: {
     nav: 'Collaboration',
@@ -63,6 +72,9 @@ export const COLLAB_UI: Record<Locale, CollabCopy> = {
     ok: 'Request sent. We’ll message you on Instagram.',
     bad: 'Check the handle — letters, digits, dot and underscore only.',
     off: 'Submissions aren’t connected yet. Message us on Instagram directly.',
+    rate: 'Too many attempts — try again in {wait}.',
+    wait: { sec: '{n} s', min: '{n} min' },
+    fail: 'The request did not go through. Try again later or message us on Instagram.',
   },
   ar: {
     nav: 'التعاون',
@@ -80,6 +92,9 @@ export const COLLAB_UI: Record<Locale, CollabCopy> = {
     ok: 'تم إرسال الطلب. سنراسلك على إنستغرام.',
     bad: 'تحقّقي من الاسم — أحرف لاتينية وأرقام ونقطة وشرطة سفلية فقط.',
     off: 'استقبال الطلبات غير مُفعّل بعد. راسلينا على إنستغرام مباشرة.',
+    rate: 'محاولات كثيرة جداً — حاولي مرة أخرى بعد {wait}.',
+    wait: { sec: '{n} ث', min: '{n} د' },
+    fail: 'لم يُرسَل الطلب. حاولي مرة أخرى لاحقاً أو راسلينا على إنستغرام.',
   },
 }
 

@@ -2,14 +2,17 @@
 
 import { useId, useState } from 'react'
 import type { Locale } from '@/lib/i18n'
+import { rateWait, waitFor } from '@/lib/checkout-pay'
 import { COLLAB_UI, INSTAGRAM_HANDLE } from '@/lib/collab'
 
 /**
  * Форма заявки на странице «Сотрудничество».
  *
- * Состояний четыре, и ни одно из них не врёт: отправлено, ник не по правилам,
- * «приём заявок не подключён» (это 501 от ручки, когда не задан `COLLAB_URL`)
- * и отправка. Показывать «спасибо, мы получили» там, где заявка никуда не
+ * Ни одно состояние не врёт: отправлено, ник не по правилам, «приём заявок
+ * не подключён» (501 от ручки, когда не задан `COLLAB_URL`), «слишком много
+ * попыток, повторите через N» (429), «заявка не отправилась» — админка не
+ * ответила или отказала (раньше и это было «не подключён», аудит E-09) — и
+ * отправка. Показывать «спасибо, мы получили» там, где заявка никуда не
  * ушла, нельзя — человек будет неделю ждать ответа.
  *
  * `noValidate` — по той же причине, что и у подписки в футере: браузер
@@ -20,7 +23,7 @@ import { COLLAB_UI, INSTAGRAM_HANDLE } from '@/lib/collab'
  * с одним ником полезнее, чем незаполненная форма, брошенная на четвёртом
  * поле, — ответить по нику всё равно можно.
  */
-type State = 'idle' | 'sending' | 'ok' | 'bad' | 'off'
+type State = 'idle' | 'sending' | 'ok' | 'bad' | 'off' | 'rate' | 'fail'
 
 /**
  * Поле без собственного состояния: значение читается из FormData при
@@ -61,8 +64,21 @@ export function CollabForm({ lang }: { lang: Locale }) {
   const handleId = useId()
   const [handle, setHandle] = useState('')
   const [state, setState] = useState<State>('idle')
+  /** Для `rate`: через сколько секунд можно повторить. */
+  const [wait, setWait] = useState(0)
 
-  const message = state === 'ok' ? t.ok : state === 'off' ? t.off : state === 'bad' ? t.bad : ''
+  const message =
+    state === 'ok'
+      ? t.ok
+      : state === 'off'
+        ? t.off
+        : state === 'bad'
+          ? t.bad
+          : state === 'rate'
+            ? t.rate.replace('{wait}', waitFor(wait, t.wait))
+            : state === 'fail'
+              ? t.fail
+              : ''
   const sending = state === 'sending'
 
   return (
@@ -92,13 +108,21 @@ export function CollabForm({ lang }: { lang: Locale }) {
               message: data.get('message'),
             }),
           })
+          const payload: unknown = await res.json().catch(() => null)
+          const code = (payload as { error?: unknown } | null)?.error
           if (res.ok) {
             setState('ok')
             form.reset()
             setHandle('')
-          } else setState('off')
+          } else if (res.status === 501 || code === 'not-configured') setState('off')
+          else if (code === 'bad-handle') setState('bad')
+          else if (code === 'rate') {
+            setWait(rateWait(payload))
+            setState('rate')
+          } else setState('fail')
         } catch {
-          setState('off')
+          // Сеть оборвалась — заявка не ушла, но приём подключён.
+          setState('fail')
         }
       }}
     >

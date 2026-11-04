@@ -5,7 +5,7 @@ import { CONTENT, type Seller } from '@/lib/content'
 import type { Locale } from '@/lib/i18n'
 import { orderToken } from '@/lib/orders-store'
 import { NO_PROVIDERS, canChooseProvider, type PaymentProviders } from '@/lib/checkout'
-import { payFailure, payStartProvider, paymentUrl } from '@/lib/checkout-pay'
+import { payFailure, payStartProvider, paymentUrl, waitFor } from '@/lib/checkout-pay'
 import { usePageRestore } from '@/lib/page-restore'
 import { PaymentChoice } from '@/components/site/PaymentChoice'
 import { SellerContacts } from '@/components/site/SellerContacts'
@@ -174,6 +174,10 @@ export function PayButton({
         // Выбранным способом ссылку не выдали, а другой рядом — назовём его,
         // а не отправим писать в магазин.
         say(p.errMethod)
+      } else if (fail.kind === 'rate') {
+        // Лимит запросов (429): не «не удалось», а когда повторить (аудит D-02).
+        const c = CONTENT[lang].checkout
+        say(c.errRate.replace('{wait}', waitFor(fail.seconds, c.wait)))
       } else {
         say(p.errPay)
       }

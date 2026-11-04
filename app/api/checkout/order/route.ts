@@ -58,11 +58,13 @@ import {
   money,
   initPayment,
   okJson,
+  overLimit,
   parseDelivery,
   parseItems,
   parseProvider,
   paymentMethod,
   readJson,
+  resolveFail,
   resolveItems,
   str,
 } from '@/lib/admik'
@@ -83,6 +85,11 @@ type AdmikOrder = {
 }
 
 export async function POST(request: Request): Promise<Response> {
+  // Лимит по IP — до всего остального: заказ держит резерв остатка, и бот не
+  // должен ни набирать заказы, ни тратить на них ключ (аудит D-01).
+  const over = overLimit(request, 'order')
+  if (over) return over
+
   const body = await readJson(request)
   if (!body) return errJson('bad-request', 400)
 
@@ -134,7 +141,7 @@ export async function POST(request: Request): Promise<Response> {
   const idempotencyKey = request.headers.get('idempotency-key')?.trim().slice(0, 200)
 
   const refs = await resolveItems(items, products)
-  if (!refs.ok) return errJson(refs.code, refs.code === 'unavailable' ? 422 : 502, refs.slugs)
+  if (!refs.ok) return resolveFail(refs)
 
   // Онлайн-оплаты у страны нет (пустой список админки, под тем же кэшем, что
   // на оформлении) — заказ «счётом»: магазин свяжется, а автоотмена

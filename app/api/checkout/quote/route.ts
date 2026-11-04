@@ -13,9 +13,11 @@ import {
   failJson,
   money,
   okJson,
+  overLimit,
   parseDelivery,
   parseItems,
   readJson,
+  resolveFail,
   resolveItems,
   str,
 } from '@/lib/admik'
@@ -73,6 +75,10 @@ function toQuote(raw: AdmikQuote): Quote {
 }
 
 export async function POST(request: Request): Promise<Response> {
+  // Лимит по IP — до всего остального: бот не должен тратить ни ключ, ни разбор.
+  const over = overLimit(request, 'quote')
+  if (over) return over
+
   const body = await readJson(request)
   if (!body) return errJson('bad-request', 400)
 
@@ -89,7 +95,7 @@ export async function POST(request: Request): Promise<Response> {
   const delivery = parseDelivery(body.delivery)
 
   const refs = await resolveItems(items, products)
-  if (!refs.ok) return errJson(refs.code, refs.code === 'unavailable' ? 422 : 502, refs.slugs)
+  if (!refs.ok) return resolveFail(refs)
 
   const res = await admik<AdmikQuote>('/cart/quote', {
     method: 'POST',

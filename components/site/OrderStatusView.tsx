@@ -16,8 +16,10 @@ import {
   paymentFlag,
   pollStep,
   providersFor,
+  rateWait,
   shopContacts,
   statusText,
+  waitFor,
 } from '@/lib/checkout-pay'
 import { usePageRestore } from '@/lib/page-restore'
 import { OrderCancelled } from '@/components/site/OrderCancelled'
@@ -31,7 +33,8 @@ import { PayButton } from '@/components/site/PayButton'
  */
 const FAST = { count: 12, ms: 5000 }
 
-type Loaded = { ok: true; order: OrderState } | { ok: false; code: ApiErrorCode }
+/** `wait` — для `rate` (429): через сколько секунд повторить. */
+type Loaded = { ok: true; order: OrderState } | { ok: false; code: ApiErrorCode; wait?: number }
 
 /** Заказ с ручки витрины. Отмену (`AbortError`) пробрасывает — её молча гасит вызывающий. */
 async function loadOrder(number: string, token: string | null, signal: AbortSignal): Promise<Loaded> {
@@ -41,7 +44,8 @@ async function loadOrder(number: string, token: string | null, signal: AbortSign
   })
   const payload: unknown = await res.json().catch(() => null)
   if (res.ok) return { ok: true, order: (payload as { data: OrderState }).data }
-  return { ok: false, code: isApiError(payload) ? payload.error : 'upstream' }
+  const code = isApiError(payload) ? payload.error : 'upstream'
+  return { ok: false, code, ...(code === 'rate' ? { wait: rateWait(payload) } : {}) }
 }
 
 /**
@@ -98,7 +102,7 @@ type State =
   | { kind: 'loading' }
   | { kind: 'ok'; order: OrderState }
   /** `hadToken` отличает «чужой заказ» от «нет ключа»: текст нужен разный. */
-  | { kind: 'error'; code: ApiErrorCode; hadToken: boolean }
+  | { kind: 'error'; code: ApiErrorCode; hadToken: boolean; wait?: number }
 
 export function OrderStatusView({
   lang,
@@ -167,7 +171,11 @@ export function OrderStatusView({
     const ctrl = new AbortController()
     loadOrder(number, token, ctrl.signal)
       .then((r) => {
-        setState(r.ok ? { kind: 'ok', order: r.order } : { kind: 'error', code: r.code, hadToken: Boolean(token) })
+        setState(
+          r.ok
+            ? { kind: 'ok', order: r.order }
+            : { kind: 'error', code: r.code, hadToken: Boolean(token), wait: r.wait },
+        )
       })
       .catch((e: unknown) => {
         if (e instanceof DOMException && e.name === 'AbortError') return
@@ -256,7 +264,9 @@ export function OrderStatusView({
                 : s.noToken
               : state.code === 'not-configured'
                 ? t.checkout.errOff
-                : t.checkout.errNetwork}
+                : state.code === 'rate'
+                  ? t.checkout.errRate.replace('{wait}', waitFor(state.wait ?? rateWait(null), t.checkout.wait))
+                  : t.checkout.errNetwork}
           </p>
           {state.code !== 'not-found' ? (
             <button

@@ -272,9 +272,11 @@ export function quoteBody(args: {
 /**
  * Ответ подсказок вместе с тем, на что он отвечает: текстом и страной поиска.
  * `failed` — запрос не удался (сеть, лимит, админка). Это не «города нет», и
- * говорить покупателю так нельзя.
+ * говорить покупателю так нельзя. `wait` — отказ «слишком много запросов»
+ * (429): через сколько секунд повторить; тогда под полем — это, а не «не
+ * загрузился».
  */
-export type CityHints = { q: string; country: string; items: CdekCity[]; failed: boolean }
+export type CityHints = { q: string; country: string; items: CdekCity[]; failed: boolean; wait?: number }
 
 /**
  * С какой длины ищем подсказки. Не три, как просится для экономии запросов:

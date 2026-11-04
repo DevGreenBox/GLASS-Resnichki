@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { rateWait, waitFor } from '@/lib/checkout-pay'
 import { CONTENT } from '@/lib/content'
 import type { Locale } from '@/lib/i18n'
 
@@ -11,9 +12,12 @@ import type { Locale } from '@/lib/i18n'
  * не купив. До этого у витрины не было ни одной формы: тот, кто пришёл
  * посмотреть и не решился, уходил насовсем.
  *
- * Состояний три, и ни одно из них не врёт: отправлено, ошибка адреса и
- * «рассылка ещё не подключена» — последнее приходит от ручки, когда сервис
- * не задан. Показывать «спасибо, вы подписаны» в этом случае нельзя.
+ * Ни одно состояние не врёт: отправлено, ошибка адреса, «рассылка ещё не
+ * подключена» (501 — сервис не задан), «адрес уже подписан» (409), «слишком
+ * много попыток, повторите через N» (429) и «не получилось отправить» —
+ * админка не ответила или отказала. Раньше на любой отказ писалось «не
+ * подключена» (аудит E-09). Показывать «спасибо, вы подписаны» там, где
+ * адрес никуда не ушёл, нельзя.
  *
  * Адрес проверяется здесь, а не браузером. С `required` и `type="email"`
  * браузер перехватывал отправку раньше формы и показывал системную жёлтую
@@ -26,12 +30,25 @@ import type { Locale } from '@/lib/i18n'
  * Имя полю даёт этот заголовок через aria-labelledby, поэтому подпись не
  * дублируется ради разметки.
  */
-type State = 'idle' | 'sending' | 'ok' | 'bad' | 'off'
+type State = 'idle' | 'sending' | 'ok' | 'bad' | 'off' | 'already' | 'rate' | 'fail'
+
+/** Ответ ручки → состояние формы. */
+function stateOf(res: Response, payload: unknown): State {
+  if (res.ok) return 'ok'
+  const code = (payload as { error?: unknown } | null)?.error
+  if (res.status === 501 || code === 'not-configured') return 'off'
+  if (code === 'already') return 'already'
+  if (code === 'rate') return 'rate'
+  if (code === 'bad-email') return 'bad'
+  return 'fail'
+}
 
 export function Subscribe({ lang, labelledBy }: { lang: Locale; labelledBy: string }) {
   const t = CONTENT[lang]
   const [email, setEmail] = useState('')
   const [state, setState] = useState<State>('idle')
+  /** Для `rate`: через сколько секунд можно повторить. */
+  const [wait, setWait] = useState(0)
 
   const message =
     state === 'ok'
@@ -40,7 +57,13 @@ export function Subscribe({ lang, labelledBy }: { lang: Locale; labelledBy: stri
         ? t.footer.subscribeOff
         : state === 'bad'
           ? t.footer.subscribeBad
-          : ''
+          : state === 'already'
+            ? t.footer.subscribeAlready
+            : state === 'rate'
+              ? t.footer.subscribeRate.replace('{wait}', waitFor(wait, t.checkout.wait))
+              : state === 'fail'
+                ? t.footer.subscribeFail
+                : ''
 
   return (
     <form
@@ -61,12 +84,14 @@ export function Subscribe({ lang, labelledBy }: { lang: Locale; labelledBy: stri
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ email }),
           })
-          if (res.ok) {
-            setState('ok')
-            setEmail('')
-          } else setState('off')
+          const payload: unknown = await res.json().catch(() => null)
+          const next = stateOf(res, payload)
+          if (next === 'rate') setWait(rateWait(payload))
+          setState(next)
+          if (next === 'ok') setEmail('')
         } catch {
-          setState('off')
+          // Сеть оборвалась — адрес не ушёл, но рассылка подключена.
+          setState('fail')
         }
       }}
     >

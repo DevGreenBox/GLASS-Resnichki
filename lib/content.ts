@@ -473,6 +473,14 @@ type Dict = {
     errNetwork: string
     /** Расчёт корзины не пришёл. Не `errNetwork`: тот про повторную отправку заказа. */
     errQuote: string
+    /**
+     * Слишком много запросов (429 лимита витрины или ключа админки, аудит
+     * D-02): это не «магазин не ответил», а «подождите». `{wait}` — срок
+     * словами (`wait`, lib/checkout-pay `waitFor`).
+     */
+    errRate: string
+    /** Единицы срока для `{wait}`: `{n}` — число секунд или минут. */
+    wait: { sec: string; min: string }
     /** Ручка заказа отказала: страну онлайн не обслуживаем. */
     errCountry: string
     /** Итог заказа 0, а оплата онлайн: платить нечего, заказ не создан. */
@@ -664,6 +672,12 @@ type Dict = {
     subscribeOff: string
     /** Адрес не похож на адрес. Своя строка вместо системной подсказки браузера. */
     subscribeBad: string
+    /** Админка ответила, что адрес уже подписан (409). */
+    subscribeAlready: string
+    /** Слишком много попыток (429). `{wait}` — срок, единицы — `checkout.wait`. */
+    subscribeRate: string
+    /** Админка не ответила или отказала — не «не подключено», а «не получилось». */
+    subscribeFail: string
   }
   /**
    * «Мои заказы» — заказы, оформленные в этом браузере (lib/orders-store).
@@ -1022,6 +1036,8 @@ const ru: Dict = {
     errUnavailable: 'Этих позиций больше нет в продаже',
     errNetwork: 'Магазин не ответил. Попробуйте ещё раз — повторная отправка не создаст второй заказ.',
     errQuote: 'Магазин не ответил — суммы не посчитаны.',
+    errRate: 'Слишком много запросов — повторите через {wait}.',
+    wait: { sec: '{n} с', min: '{n} мин' },
     errCountry: 'Доставку в эту страну пока оформляем через менеджера — напишите нам.',
     errNothingToPay: 'Сумма заказа — 0, онлайн платить нечего. Напишите нам — оформим заказ вручную.',
     errPaymentsOff: 'Онлайн-оплата сейчас недоступна. Напишите нам — оформим заказ вручную.',
@@ -1182,6 +1198,9 @@ const ru: Dict = {
     subscribeOk: 'Готово. Проверьте почту.',
     subscribeOff: 'Рассылка ещё не подключена.',
     subscribeBad: 'Проверьте адрес: похоже, в нём опечатка.',
+    subscribeAlready: 'Этот адрес уже подписан.',
+    subscribeRate: 'Слишком много попыток — повторите через {wait}.',
+    subscribeFail: 'Не получилось отправить. Попробуйте ещё раз позже.',
   },
   account: {
     title: 'Мои заказы',
@@ -1533,6 +1552,8 @@ const en: Dict = {
     errUnavailable: 'These items are no longer on sale',
     errNetwork: 'The shop did not answer. Try again — a second attempt will not create a second order.',
     errQuote: 'The shop did not answer, so the totals are not calculated.',
+    errRate: 'Too many requests — try again in {wait}.',
+    wait: { sec: '{n} s', min: '{n} min' },
     errCountry: 'Orders to this country go through our manager for now — please write to us.',
     errNothingToPay: 'The order total is zero, so there is nothing to pay online. Write to us and we will place the order by hand.',
     errPaymentsOff: 'Online payment is not available right now. Write to us and we will place the order by hand.',
@@ -1693,6 +1714,9 @@ const en: Dict = {
     subscribeOk: 'Done. Check your inbox.',
     subscribeOff: 'The mailing list is not connected yet.',
     subscribeBad: 'Check the address — it looks like a typo.',
+    subscribeAlready: 'This address is already subscribed.',
+    subscribeRate: 'Too many attempts — try again in {wait}.',
+    subscribeFail: 'Could not send it. Please try again later.',
   },
   account: {
     title: 'My orders',
@@ -2043,6 +2067,8 @@ const ar: Dict = {
     errUnavailable: 'هذه المنتجات لم تعد معروضة للبيع',
     errNetwork: 'لم يستجب المتجر. حاول مرة أخرى — الإرسال الثاني لن ينشئ طلباً ثانياً.',
     errQuote: 'لم يستجب المتجر، فلم تُحسب المبالغ.',
+    errRate: 'طلبات كثيرة جداً — حاول مرة أخرى بعد {wait}.',
+    wait: { sec: '{n} ث', min: '{n} د' },
     errCountry: 'نرتّب التوصيل إلى هذه الدولة حالياً عبر مدير المتجر — راسلنا.',
     errNothingToPay: 'مجموع الطلب صفر، فلا يوجد ما يُدفع إلكترونياً. راسلنا وسنُتمّ الطلب يدوياً.',
     errPaymentsOff: 'الدفع الإلكتروني غير متاح الآن. راسلنا وسنُتمّ الطلب يدوياً.',
@@ -2203,6 +2229,9 @@ const ar: Dict = {
     subscribeOk: 'تم. تفقّدي بريدكِ.',
     subscribeOff: 'القائمة البريدية غير مفعّلة بعد.',
     subscribeBad: 'تحقّقي من العنوان — يبدو أن فيه خطأً.',
+    subscribeAlready: 'هذا العنوان مشترك بالفعل.',
+    subscribeRate: 'محاولات كثيرة جداً — حاولي مرة أخرى بعد {wait}.',
+    subscribeFail: 'تعذّر الإرسال. حاولي مرة أخرى لاحقاً.',
   },
   account: {
     title: 'طلباتي',

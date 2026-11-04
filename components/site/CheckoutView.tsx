@@ -52,8 +52,10 @@ import {
   promoView,
   providersFor,
   quotePromo,
+  rateWait,
   renewIdempotencyKey,
   samePromo,
+  waitFor,
   type PromoReason,
 } from '@/lib/checkout-pay'
 import { usePageRestore } from '@/lib/page-restore'
@@ -241,9 +243,13 @@ export function CheckoutView({
   const [cityHints, setCityHints] = useState<CityHints>({ q: '', country: '', items: [], failed: false })
   // Повтор упавших подсказок: смена числа заново запускает поиск того же текста.
   const [hintsTry, setHintsTry] = useState(0)
-  const [pvzData, setPvzData] = useState<{ city: number; points: CdekPvz[]; failed: boolean } | null>(
-    null,
-  )
+  // `wait` — пункты не пришли из-за «слишком много запросов» (429): через сколько секунд повторить.
+  const [pvzData, setPvzData] = useState<{
+    city: number
+    points: CdekPvz[]
+    failed: boolean
+    wait?: number
+  } | null>(null)
   // Повтор пунктов выдачи, как и подсказок, — сменой числа.
   const [pvzTry, setPvzTry] = useState(0)
 
@@ -283,6 +289,9 @@ export function CheckoutView({
   // Расчёт хранится с телом запроса, на который он ответ (`key`): см. `fresh`.
   const [quoteState, setQuoteState] = useState<QuoteState>(null)
   const [quoteError, setQuoteError] = useState<ApiErrorCode | null>(null)
+  /** Для `rate` (429): через сколько секунд повторить расчёт и отправку заказа. */
+  const [quoteWait, setQuoteWait] = useState(0)
+  const [sendWait, setSendWait] = useState(0)
   const [badSlugs, setBadSlugs] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [sending, setSending] = useState(false)
@@ -402,11 +411,13 @@ export function CheckoutView({
             setBadSlugs([])
           } else {
             const code = isApiError(payload) ? payload.error : 'upstream'
-            // Магазин не ответил — состав корзины от этого не изменился, и
-            // «Товары» прежнего расчёта остаются на экране (см. `staleQuote`).
-            // Отказ по существу (позиция снята, оформление не подключено)
-            // прежние суммы обнуляет: они больше не про этот заказ.
-            setQuoteState(code === 'upstream' ? staleQuote : null)
+            // Магазин не ответил или просит подождать (`rate`) — состав корзины
+            // от этого не изменился, и «Товары» прежнего расчёта остаются на
+            // экране (см. `staleQuote`). Отказ по существу (позиция снята,
+            // оформление не подключено) прежние суммы обнуляет: они больше не
+            // про этот заказ.
+            setQuoteState(code === 'upstream' || code === 'rate' ? staleQuote : null)
+            if (code === 'rate') setQuoteWait(rateWait(payload))
             setQuoteError(code)
             setBadSlugs(isApiError(payload) ? (payload.slugs ?? []) : [])
           }
@@ -440,12 +451,15 @@ export function CheckoutView({
     const id = setTimeout(() => {
       fetch(`/api/delivery/cities?${params}`, { signal: ctrl.signal })
         .then(async (res) => {
+          const payload: unknown = await res.json().catch(() => null)
           // Не-200 — это «не загрузилось», а не «города нет»: без подсказки
           // заказ не оформить, и врать покупателю, что города нет, нельзя.
-          const list = res.ok ? (((await res.json()) as { data?: CdekCity[] }).data ?? null) : null
+          const list = res.ok ? ((payload as { data?: CdekCity[] } | null)?.data ?? null) : null
           // Ответ на прежний текст новый не перетирает: тот уже отменён.
           if (ctrl.signal.aborted) return
-          setCityHints({ q: cityQuery, country: hintCountry, items: list ?? [], failed: list === null })
+          // 429 — не «не загрузился», а «повторите через N с» (аудит D-02).
+          const wait = isApiError(payload) && payload.error === 'rate' ? rateWait(payload) : undefined
+          setCityHints({ q: cityQuery, country: hintCountry, items: list ?? [], failed: list === null, wait })
         })
         .catch(() => {
           if (ctrl.signal.aborted) return
@@ -466,8 +480,12 @@ export function CheckoutView({
     const ctrl = new AbortController()
     fetch(`/api/delivery/pvz?city_code=${code}`, { signal: ctrl.signal })
       .then(async (res) => {
-        const list = res.ok ? ((await res.json()) as { data: CdekPvz[] }).data : []
-        setPvzData({ city: code, points: list, failed: !res.ok })
+        const payload: unknown = await res.json().catch(() => null)
+        if (ctrl.signal.aborted) return
+        const list = res.ok ? (payload as { data?: CdekPvz[] } | null)?.data : undefined
+        // 429 — не «не загрузились», а «повторите через N с» (аудит D-02).
+        const wait = isApiError(payload) && payload.error === 'rate' ? rateWait(payload) : undefined
+        setPvzData({ city: code, points: list ?? [], failed: !list, wait })
       })
       .catch((e: unknown) => {
         if (e instanceof DOMException && e.name === 'AbortError') return
@@ -545,7 +563,9 @@ export function CheckoutView({
   const calculating = fresh === null && quoteError === null
   // Повторять имеет смысл сбой связи и неудавшийся расчёт доставки, а не отказ
   // по существу (нет остатка, позиция снята, оформление не подключено).
-  const canRetry = !sendError && (quoteError === 'upstream' || (quoteError === null && deliveryUnknown))
+  const canRetry =
+    !sendError &&
+    (quoteError === 'upstream' || quoteError === 'rate' || (quoteError === null && deliveryUnknown))
   const retryQuote = () => {
     // Прежний ответ перестаёт быть ответом на этот выбор: пока считаем
     // заново, в доставке и «Итого» — «Считаем…», а не та же ошибка. Но сам
@@ -560,11 +580,18 @@ export function CheckoutView({
   // Город — только из подсказки: вписанный руками СДЭК угадывает сам, и
   // одноимённых у него десятки. Почему именно не так — пишем под полем.
   const cityIssue = cityProblem(cityNow, cityQuery)
+  /** «Слишком много запросов — повторите через N с» (429, аудит D-02). */
+  const rateText = (sec: number) => c.errRate.replace('{wait}', waitFor(sec, c.wait))
+
   const fieldErrors: Record<string, string> = {
     name: validName(name) ? '' : c.badName,
     email: validEmail(email) ? '' : c.badEmail,
     phone: validPhone(phone) ? '' : c.badPhone,
-    city: cityIssue ? c[cityIssue.text].replace('{city}', example) : '',
+    city: cityIssue
+      ? cityIssue.text === 'cityFailed' && cityHints.wait
+        ? rateText(cityHints.wait)
+        : c[cityIssue.text].replace('{city}', example)
+      : '',
     address: delivery === 'courier' && !address.trim() ? c.badAddress : '',
     // Пока город не выбран, пунктов на экране нет, и просить пункт рано:
     // ошибку и фокус забирает поле «Город». Красная строка «выберите пункт» —
@@ -577,10 +604,12 @@ export function CheckoutView({
     (submitted && !quiet[field]) || touched[field] ? fieldErrors[field] : ''
   const blur = (field: string) => () => setTouched((prev) => ({ ...prev, [field]: true }))
 
-  const errorText = (code: ApiErrorCode | null): string => {
+  const errorText = (code: ApiErrorCode | null, wait = 0): string => {
     switch (code) {
       case null:
         return ''
+      case 'rate':
+        return rateText(wait || rateWait(null))
       case 'no-stock': {
         // Админка назвала позицию (`issues`, docs/21 §2) — называем и мы.
         const names = badSlugs
@@ -690,6 +719,7 @@ export function CheckoutView({
         // и 5xx — тем же ключом, чтобы повтор не создал второй заказ.
         if (renewIdempotencyKey(res.status, payload)) setIdempotencyKey(newIdempotencyKey())
         setSendError(isApiError(payload) ? payload.error : 'upstream')
+        if (isApiError(payload) && payload.error === 'rate') setSendWait(rateWait(payload))
         setBadSlugs(isApiError(payload) ? (payload.slugs ?? []) : [])
         setSendPromo(isApiError(payload) ? (payload.promoReason ?? null) : null)
         setSending(false)
@@ -796,11 +826,11 @@ export function CheckoutView({
 
   // Расчёт не пришёл — это не отказ заказа: `errNetwork` говорит о повторной
   // отправке заказа, которой здесь не было.
-  const quoteText = quoteError === 'upstream' ? c.errQuote : errorText(quoteError)
+  const quoteText = quoteError === 'upstream' ? c.errQuote : errorText(quoteError, quoteWait)
   // Отвергнутый промокод — у кнопки после нажатия: почему заказ не уходит и
   // что делать (A-08); до нажатия причина стоит под полем промокода.
   const notice = sendError
-    ? errorText(sendError)
+    ? errorText(sendError, sendWait)
     : quoteError
       ? quoteText
       : submitted && promoRefusedText
@@ -1080,7 +1110,7 @@ export function CheckoutView({
                       </p>
                     ) : pvzNow === 'failed' ? (
                       <>
-                        <p className="t-nav mt-2">{c.pvzFailed}</p>
+                        <p className="t-nav mt-2">{pvzData?.wait ? rateText(pvzData.wait) : c.pvzFailed}</p>
                         <button
                           id="co-pvz"
                           type="button"

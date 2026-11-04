@@ -31,7 +31,8 @@
 
 import type { Product } from './catalog'
 import { isProviderCode, type ApiErrorCode, type CheckoutItem, type DeliveryChoice } from './checkout'
-import { paymentInitRequest, readRefusal, retryAfterSeconds, type PromoReason, type RefusalDetail } from './checkout-pay'
+import { paymentInitRequest, readRefusal, refusalRetryAfter, type PromoReason, type RefusalDetail } from './checkout-pay'
+import { BUDGETS, clientIp, limiter, type LimitRoute } from './rate-limit'
 
 // Ключ не должен попасть в браузерный бандл. Пакета `server-only` в
 // зависимостях нет, поэтому страховка своя: модуль падает громко, если его
@@ -150,10 +151,11 @@ export type AdmikResult<T> =
       status: number
       code: ApiErrorCode
       /**
-       * `Retry-After` админки в секундах. Сейчас его ставит только отказ
-       * сменить способ оплаты, пока жива ссылка Продамуса (409, docs/21 §4).
-       * Витрина ходит в админку с сервера и видит заголовок — браузеру он
-       * через CORS не достался бы, поэтому дальше идёт полем ответа.
+       * `Retry-After` админки в секундах. Его ставят отказ сменить способ
+       * оплаты, пока жива ссылка Продамуса (409, docs/21 §4), и лимит ключа
+       * витрины (429; без заголовка — минута, `refusalRetryAfter`). Витрина
+       * ходит в админку с сервера и видит заголовок — браузеру он через CORS
+       * не достался бы, поэтому дальше идёт полем ответа.
        */
       retryAfter?: number
       /**
@@ -196,6 +198,12 @@ function mapError(status: number, code: string | undefined, path: string): ApiEr
       return 'no-stock'
     case 422:
       return 'invalid'
+    case 429:
+      // Кончился общий лимит ключа витрины: отказывает всё оформление сразу.
+      // В журнал — каждый раз: это не бот у входа (того отсекает `overLimit`),
+      // а потолок ключа, и по этой строке его и ловят (аудит D-02).
+      console.error(`[admik] ${path}: ответ 429 — лимит ключа витрины в админке исчерпан`)
+      return 'rate'
     default:
       console.error(`[admik] ${path}: ответ ${status} (${code ?? '—'})`)
       return 'upstream'
@@ -284,7 +292,7 @@ export async function admik<T>(
   const payload = (await res.json().catch(() => null)) as Envelope | null
 
   if (!res.ok) {
-    const retryAfter = retryAfterSeconds(res.headers.get('retry-after'))
+    const retryAfter = refusalRetryAfter(res.status, res.headers.get('retry-after'))
     return {
       ok: false,
       status: res.status,
@@ -376,7 +384,7 @@ type AdmikProductDetail = {
   variants?: { id?: unknown; sku?: unknown }[]
 }
 
-type RefResult = { ok: true; ref: ProductRef } | { ok: false; code: ApiErrorCode }
+type RefResult = { ok: true; ref: ProductRef } | { ok: false; code: ApiErrorCode; retryAfter?: number }
 
 /**
  * Отказ различаем: «такого товара в админке нет» (404) и «админка не
@@ -388,7 +396,9 @@ async function productRef(slug: string): Promise<RefResult> {
   if (hit && Date.now() - hit.at < REF_TTL_MS) return { ok: true, ref: hit.ref }
 
   const res = await admik<AdmikProductDetail>(`/products/${encodeURIComponent(slug)}`)
-  if (!res.ok) return { ok: false, code: res.code === 'not-found' ? 'unavailable' : res.code }
+  if (!res.ok) {
+    return { ok: false, code: res.code === 'not-found' ? 'unavailable' : res.code, retryAfter: res.retryAfter }
+  }
   if (!res.data || typeof res.data.id !== 'string') return { ok: false, code: 'unavailable' }
 
   const ref: ProductRef = {
@@ -406,7 +416,7 @@ export type AdmikLine = { productId?: string; variantId?: string; qty: number }
 
 export type ResolveResult =
   | { ok: true; lines: AdmikLine[] }
-  | { ok: false; code: ApiErrorCode; slugs: string[] }
+  | { ok: false; code: ApiErrorCode; slugs: string[]; retryAfter?: number }
 
 /**
  * Разворачивает позиции витрины в позиции админки.
@@ -424,7 +434,7 @@ export async function resolveItems(
   const resolved = await Promise.all(
     items.map(async (item) => {
       const found = await productRef(item.slug)
-      if (!found.ok) return { slug: item.slug, line: null, code: found.code }
+      if (!found.ok) return { slug: item.slug, line: null, code: found.code, retryAfter: found.retryAfter }
 
       const ref = found.ref
       const local = catalog.find((p) => p.slug === item.slug)
@@ -444,11 +454,24 @@ export async function resolveItems(
   // Недоступность конкретных позиций называем по именам, остальное — общей
   // бедой связи: перечислять slug-и при упавшей админке значит врать.
   const broken = resolved.find((r) => r.code && r.code !== 'unavailable')
-  if (broken?.code) return { ok: false, code: broken.code, slugs: [] }
+  if (broken?.code) {
+    // Срок у `rate` (429) — дальше, в `Retry-After` ответа ручки (`resolveFail`).
+    const retryAfter = 'retryAfter' in broken ? broken.retryAfter : undefined
+    return { ok: false, code: broken.code, slugs: [], retryAfter }
+  }
 
   const bad = resolved.filter((r) => r.line === null).map((r) => r.slug)
   if (bad.length) return { ok: false, code: 'unavailable', slugs: bad }
   return { ok: true, lines: resolved.map((r) => r.line as AdmikLine) }
+}
+
+/**
+ * Позиции не развернулись → ответ ручки: снятые позиции — 422 с их slug,
+ * лимит ключа (`rate`) — 429 со сроком, прочие беды связи — 502.
+ */
+export function resolveFail(refs: Extract<ResolveResult, { ok: false }>): Response {
+  if (refs.code === 'rate') return errJson('rate', 429, undefined, refs.retryAfter)
+  return errJson(refs.code, refs.code === 'unavailable' ? 422 : 502, refs.slugs)
 }
 
 /* ─── Ответы ручек витрины ─────────────────────────────────────────────────
@@ -464,7 +487,7 @@ export function errJson(
   code: ApiErrorCode,
   status: number,
   slugs?: string[],
-  /** Для `busy`: через сколько секунд можно сменить способ оплаты. */
+  /** Для `busy`: через сколько секунд можно сменить способ оплаты; для `rate` — повторить запрос. */
   retryAfter?: number,
   /** Для `promo`: почему админка не приняла промокод. */
   promoReason?: PromoReason,
@@ -487,12 +510,37 @@ export function errJson(
   )
 }
 
-/** Отказ админки → отказ витрины тем же кодом состояния. */
+/**
+ * Отказ админки → отказ витрины тем же кодом состояния. У `rate` (429) срок
+ * админки идёт дальше — заголовком `Retry-After` и полем `retryAfter`:
+ * покупатель видит «повторите через N с», а не «магазин не ответил».
+ */
 export function failJson(
-  res: { status: number; code: ApiErrorCode },
+  res: { status: number; code: ApiErrorCode; retryAfter?: number },
   override?: Partial<Record<ApiErrorCode, ApiErrorCode>>,
 ): Response {
-  return errJson(override?.[res.code] ?? res.code, res.status)
+  const code = override?.[res.code] ?? res.code
+  return errJson(code, res.status, undefined, code === 'rate' ? res.retryAfter : undefined)
+}
+
+/**
+ * Лимит по IP покупателя (lib/rate-limit, аудит D-01) — первой строкой ручки:
+ * `const over = overLimit(request, 'cities'); if (over) return over`.
+ * Бюджет кончился — 429 `rate` с `Retry-After`, до админки запрос не доходит;
+ * иначе `null`. В журнал — только первый отказ окна: бот, который долбит
+ * ручку, засыпал бы журнал так же, как раньше выжигал ключ.
+ */
+export function overLimit(request: Request, route: LimitRoute): Response | null {
+  const ip = clientIp(request.headers)
+  const verdict = limiter().hit(route, ip)
+  if (verdict.ok) return null
+  if (verdict.first) {
+    const b = BUDGETS[route]
+    console.warn(
+      `[limit] ${route}: ${ip} — больше ${b.limit} за ${b.windowMs / 1000} с, отказываем до конца окна (${verdict.retryAfter} с)`,
+    )
+  }
+  return errJson('rate', 429, undefined, verdict.retryAfter)
 }
 
 /** Тело запроса. Невалидный JSON — ошибка витрины, а не покупателя. */
