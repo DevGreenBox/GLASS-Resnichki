@@ -1,6 +1,6 @@
-import { headers } from 'next/headers'
+import { cookies, headers } from 'next/headers'
 import { redirect } from 'next/navigation'
-import { pickLocale } from '@/lib/i18n'
+import { LANG_COOKIE, preferredLocale } from '@/lib/i18n'
 
 /**
  * Статус заказа без языкового префикса: `/orders/<номер>?token=<ключ>`.
@@ -14,11 +14,11 @@ import { pickLocale } from '@/lib/i18n'
  * доступа, и страница статуса сказала бы «заказ не найден» — ровно тому
  * покупателю, который пришёл по правильной ссылке.
  *
- * Язык — по заголовку браузера, как на корне сайта: сервер не знает, на каком
- * языке заказ оформляли, — в заказе админки языка нет, а браузер помнит его в
- * localStorage, которого здесь не видно. Если помнит, страница заказа сама
- * переведёт на язык заказа (`orderLang`, OrderStatusView). Выбор покупателя
- * витрина всё равно переспросит и запомнит.
+ * Язык — как на корне сайта: выбранный переключателем (cookie), иначе по
+ * заголовку браузера. Сервер не знает, на каком языке заказ оформляли, — в
+ * заказе админки языка нет, а браузер помнит его в localStorage, которого
+ * здесь не видно. Если помнит, страница заказа сама переведёт на язык заказа
+ * (`orderLang`, OrderStatusView).
  */
 export default async function OrderRedirect({
   params,
@@ -30,7 +30,8 @@ export default async function OrderRedirect({
   const { number } = await params
   const query = await searchParams
   const h = await headers()
-  const lang = pickLocale(h.get('accept-language'))
+  const c = await cookies()
+  const lang = preferredLocale(c.get(LANG_COOKIE)?.value, h.get('accept-language'))
 
   const search = new URLSearchParams()
   for (const [key, value] of Object.entries(query)) {

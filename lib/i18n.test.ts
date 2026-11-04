@@ -6,7 +6,18 @@
 
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { CURRENCIES, SHOP_CURRENCY, chargeAmounts, formatAmount, formatPrice, shownPrice } from './i18n.ts'
+import {
+  CURRENCIES,
+  LANG_COOKIE,
+  SHOP_CURRENCY,
+  chargeAmounts,
+  formatAmount,
+  formatPrice,
+  langCookie,
+  langHref,
+  preferredLocale,
+  shownPrice,
+} from './i18n.ts'
 
 describe('shownPrice: цена прайса в валюте витрины', () => {
   it('в рублях — как есть, без «≈»: это и есть сумма списания', () => {
@@ -40,5 +51,58 @@ describe('chargeAmounts: сумма к списанию и справочный 
   })
   it('магазин считает не в рублях — сумма в его валюте, справочной нет: курса от неё у витрины нет', () => {
     assert.deepEqual(chargeAmounts(7857, 'KZT', 'AED', 'ru'), { charge: formatAmount(7857, 'KZT', 'ru'), approx: null })
+  })
+})
+
+describe('formatPrice: незнакомая валюта не даёт NaN (E-13)', () => {
+  it('валюта не из списка — цена в рублях, а не «NaN» и не исключение', () => {
+    const odd = 'GBP' as (typeof CURRENCIES)[number]
+    assert.equal(formatPrice(1290, odd, 'ru'), formatPrice(1290, 'RUB', 'ru'))
+    assert.doesNotThrow(() => formatPrice(1290, '' as (typeof CURRENCIES)[number], 'en'))
+  })
+})
+
+describe('langHref: переключатель языка сохраняет адрес (E-12)', () => {
+  it('меняет только язык; путь, фильтры, поиск и якорь — те же', () => {
+    assert.equal(
+      langHref('en', '/ru/catalog', '?cat=lashes&len=8-14&stock=1&sort=price-up', ''),
+      '/en/catalog?cat=lashes&len=8-14&stock=1&sort=price-up',
+    )
+    assert.equal(langHref('ar', '/ru/catalog', '?q=клей', '#grid'), `/ar/catalog?q=${encodeURIComponent('клей')}#grid`)
+    assert.equal(langHref('en', '/ru', '', ''), '/en')
+    assert.equal(langHref('ru', '/en/', '', '#looks'), '/ru#looks')
+  })
+
+  it('ключ заказа (`token`) в новый адрес не переносится, остальное — да', () => {
+    assert.equal(
+      langHref('en', '/ru/orders/GLS-2026-000101', '?token=secret&payment=failed', ''),
+      '/en/orders/GLS-2026-000101?payment=failed',
+    )
+    assert.equal(langHref('en', '/ru/orders/GLS-1', '?token=secret', ''), '/en/orders/GLS-1')
+  })
+
+  it('пустой якорь «#» не дописывается', () => {
+    assert.equal(langHref('en', '/ru/cart', '?', '#'), '/en/cart')
+  })
+})
+
+describe('preferredLocale: выбранный язык сильнее языка браузера (E-12)', () => {
+  it('сохранённый выбор — он; нет или не наш — по заголовку браузера', () => {
+    assert.equal(preferredLocale('en', 'ru-RU,ru;q=0.9'), 'en')
+    assert.equal(preferredLocale('ar', null), 'ar')
+    assert.equal(preferredLocale(undefined, 'ru-RU,ru;q=0.9'), 'ru')
+    assert.equal(preferredLocale('de', 'ru-RU'), 'ru')
+    assert.equal(preferredLocale('', 'en-US'), 'en')
+  })
+
+  it('cookie выбора: имя, год жизни, весь сайт; Secure — только по https', () => {
+    assert.equal(LANG_COOKIE, 'glass_lang')
+    const plain = langCookie('en', false)
+    assert.match(plain, /^glass_lang=en; /)
+    assert.match(plain, /Max-Age=31536000/)
+    assert.match(plain, /Path=\//)
+    assert.match(plain, /SameSite=Lax/)
+    assert.doesNotMatch(plain, /Secure/)
+    assert.match(langCookie('ar', true), /; Secure$/)
   })
 })

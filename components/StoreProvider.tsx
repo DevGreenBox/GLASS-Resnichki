@@ -1,11 +1,14 @@
 'use client'
 
 import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
-import { COUNTRIES, type Currency, type Locale, pickCountry, shownPrice } from '@/lib/i18n'
+import { COUNTRIES, CURRENCIES, type Currency, type Locale, pickCountry, shownPrice } from '@/lib/i18n'
 import { useCatalog } from '@/components/CatalogProvider'
 import { PRICE_BLANK } from '@/lib/content'
-import { STORE_KEY, rereadStore, type StoreSignal } from '@/lib/store-sync'
+import { STORE_KEY, parseStore, rereadStore, type StoreSignal } from '@/lib/store-sync'
 import { storedPromo } from '@/lib/checkout-pay'
+
+/** Коды стран витрины — для разбора хранилища (`parseStore`). */
+const COUNTRY_CODES = COUNTRIES.map((c) => c.code)
 
 /**
  * Состояние витрины: корзина, избранное, валюта, страна, промокод.
@@ -80,65 +83,49 @@ export function StoreProvider({ locale, children }: { locale: Locale; children: 
   const [addedAt, setAddedAt] = useState(0)
 
   /* Строка хранилища → память вкладки: при монтировании и при перечитывании.
+     `false` — строка не JSON-объект, читать нечего (lib/store-sync, `parseStore`).
 
      Каталог — свежий: `useEffectEvent` видит последнюю отрисовку, а эффекты,
      которые зовут `load`, от каталога не зависят — хранилище не перечитывается
      заново при каждом его обновлении. На монтировании это тот же каталог, что
      пришёл с первой отрисовкой.
 
-     Поля, которых в строке нет, получают значения по умолчанию, а не остаются
-     прежними: после заказа в хранилище `promo: null`, и разморозка из bfcache
-     должна снять промокод вместе с позициями. На монтировании это то же
-     самое — память и так в значениях по умолчанию. */
-  const load = useEffectEvent((raw: string) => {
-    const s = JSON.parse(raw)
-    seen.current = raw
-    // Строки, которым больше нечего соответствовать, выбрасываются при
-    // чтении. Ассортимент меняется, а корзина живёт в браузере годами: без
-    // этой чистки счётчик в шапке продолжал считать снятый с продажи
-    // артикул, страница корзины показывала «пусто», и убрать его было
-    // нечем — кнопки «убрать» у невидимой строки нет.
-    //
-    // Сверять не с чем, пока каталог не прочитан: тогда храним как есть.
-    const known = catalog.ok ? catalog.products : null
+     Поля, которых в строке нет или которые испорчены, получают значения по
+     умолчанию, а не остаются прежними: после заказа в хранилище `promo: null`,
+     и разморозка из bfcache должна снять промокод вместе с позициями. На
+     монтировании это то же самое — память и так в значениях по умолчанию.
+     Каждое поле разбирается само по себе: одна битая строка корзины больше не
+     стирает корзину, избранное и валюту целиком (аудит E-13). */
+  const load = useEffectEvent((raw: string): boolean => {
+    /* Строки, которым больше нечего соответствовать, выбрасываются при
+       чтении. Ассортимент меняется, а корзина живёт в браузере годами: без
+       этой чистки счётчик в шапке продолжал считать снятый с продажи
+       артикул, страница корзины показывала «пусто», и убрать его было
+       нечем — кнопки «убрать» у невидимой строки нет. Сверять не с чем, пока
+       каталог не прочитан: тогда храним как есть.
 
-    /* Товар по ключу строки.
        Ключ товара сменился вместе с источником каталога: раньше это был
        внутренний id файла витрины (артикул Gold Apple, `glass-…`), теперь
-       slug товара в админке. У корзин и избранного в браузерах покупателей
-       лежат старые ключи, и выбросить их значило бы молча опустошить
-       корзину всем, кто не успел оформить заказ до выкатки. Артикул при
-       этом не менялся — по нему товар и находится. Через несколько месяцев
-       поиск по артикулу можно убрать: таких строк в хранилищах не
-       останется. */
-    const find = (key: string) =>
-      known?.find((p) => p.id === key || p.variants.some((v) => v.sku === key))
-
-    setCart(
-      Array.isArray(s.cart)
-        ? (s.cart as CartLine[]).flatMap((l) => {
-            if (known === null) return [l]
-            const p = find(l.id) ?? known.find((x) => x.variants.some((v) => v.sku === l.variant))
-            if (!p || !p.variants.some((v) => v.sku === l.variant)) return []
-            return [{ ...l, id: p.id }]
-          })
-        : [],
-    )
-    // То же и с избранным: отметка на исчезнувшем товаре открывается в
-    // пустой список и снять её невозможно.
-    setFavorites(
-      Array.isArray(s.favorites)
-        ? (s.favorites as string[]).flatMap((id) => {
-            if (known === null) return [id]
-            const p = find(id)
-            return p ? [p.id] : []
-          })
-        : [],
-    )
-    if (typeof s.currency === 'string') setCurrency(s.currency)
-    if (typeof s.country === 'string') setCountryState(s.country)
-    setPromo(storedPromo(s.promo))
-    setRegionAsked(s.regionAsked !== false)
+       slug товара в админке. По артикулу варианта старые строки находятся и
+       переводятся на slug (`parseStore`); через несколько месяцев таких
+       строк в хранилищах не останется. */
+    const s = parseStore(raw, {
+      currencies: CURRENCIES,
+      countries: COUNTRY_CODES,
+      known: catalog.ok ? catalog.products : null,
+      promo: storedPromo,
+    })
+    if (!s) return false
+    seen.current = raw
+    setCart(s.cart)
+    setFavorites(s.favorites)
+    // Валюта не из списка — валюта страны, страны нет — рубли.
+    const home = COUNTRIES.find((x) => x.code === s.country)
+    setCurrency(s.currency ?? home?.currency ?? 'RUB')
+    setCountryState(s.country ?? 'RU')
+    setPromo(s.promo)
+    setRegionAsked(s.regionAsked)
+    return true
   })
 
   /* Читаем один раз после монтирования: на сервере localStorage нет,
@@ -154,7 +141,9 @@ export function StoreProvider({ locale, children }: { locale: Locale; children: 
   useEffect(() => {
     try {
       const raw = localStorage.getItem(STORE_KEY)
-      if (!raw) {
+      // Строка не читается (битый JSON) — как первое посещение: сохранить
+      // из неё нечего, а страну лучше угадать и переспросить.
+      if (!raw || !load(raw)) {
         // Первое посещение: угадываем страну по языку браузера и по витрине,
         // которая уже открыта. Витрина важнее: с телефоном на английском
         // русской посетительнице подставлялась Испания с евро. Геолокации по
@@ -171,7 +160,6 @@ export function StoreProvider({ locale, children }: { locale: Locale; children: 
         }
         setRegionAsked(false)
       }
-      if (raw) load(raw)
     } catch {
       // Повреждённое или недоступное хранилище не должно ронять витрину.
     }

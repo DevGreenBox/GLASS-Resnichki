@@ -1,39 +1,21 @@
-import Link from 'next/link'
-import { CONTENT } from '@/lib/content'
-import { DEFAULT_LOCALE } from '@/lib/i18n'
-import { Header } from '@/components/site/Header'
+import { LOCALES, type Locale } from '@/lib/i18n'
 import { Footer } from '@/components/site/Footer'
+import { NotFoundView } from '@/components/site/NotFoundView'
 
 /**
- * Ненайденная страница внутри витрины.
+ * Ненайденная страница внутри витрины: снятый товар (`notFound()` карточки),
+ * опечатка в адресе под языком (`app/[lang]/[...missing]`).
  *
- * Язык здесь недоступен: not-found.tsx не получает params, а читать URL на
- * сервере нельзя. Берём язык по умолчанию — это ошибка адреса, и главное
- * здесь одно: вывести человека обратно в каталог, а не оставить в тупике.
+ * Язык — языка адреса, а не по умолчанию (аудит E-11): not-found.tsx не
+ * получает params, и язык берёт клиентское тело из параметров маршрута
+ * (`NotFoundView`). Подвал серверный — он идёт готовым на каждом языке, и тело
+ * показывает свой: страница редкая, а лишние два подвала в ответе дешевле,
+ * чем русский подвал на арабской 404.
  */
 export default function NotFound() {
-  const lang = DEFAULT_LOCALE
-  const t = CONTENT[lang]
-
-  return (
-    <>
-      <Header lang={lang} />
-      <main id="main" tabIndex={-1}>
-        <section className="wrap sec-tall">
-          <p className="t-hero">404</p>
-          <h1 className="t-h2 mt-6">{t.notFound.title}</h1>
-          <p className="t-lead t-muted mt-4">{t.notFound.note}</p>
-          <div className="mt-10 flex flex-wrap gap-4">
-            <Link href={`/${lang}/catalog`} className="btn">
-              {t.notFound.cta}
-            </Link>
-            <Link href={`/${lang}`} className="btn btn-ghost">
-              {t.notFound.home}
-            </Link>
-          </div>
-        </section>
-      </main>
-      <Footer lang={lang} />
-    </>
-  )
+  const footers = Object.fromEntries(LOCALES.map((l) => [l, <Footer key={l} lang={l} />])) as Record<
+    Locale,
+    React.ReactNode
+  >
+  return <NotFoundView footers={footers} />
 }

@@ -7,6 +7,9 @@ import {
   CURRENCIES,
   LOCALES,
   LOCALE_NAME,
+  isLocale,
+  langCookie,
+  langHref,
   type Currency,
   type Locale,
 } from '@/lib/i18n'
@@ -45,9 +48,17 @@ export function Switchers({
   // max-w-full и min-w-0 обязательны: нативный <select> просит ширину по самому
   // длинному варианту списка, и «United Arab Emirates» распирал колонку футера
   // на 1024 — страница получала горизонтальную прокрутку.
+
+  // Язык меняет только префикс: фильтры каталога, поиск, `?payment=` страницы
+  // заказа и якорь переезжают с ним, ключ заказа — нет (`langHref`, аудит
+  // E-12). Адрес читается в момент нажатия, а не `useSearchParams`: тот
+  // требовал бы Suspense вокруг шапки и подвала на каждой странице. Выбор
+  // запоминается cookie: по ней корень сайта и ссылка из письма открывают
+  // выбранный язык, а не язык браузера (`preferredLocale`).
   const switchLang = (next: string) => {
-    const rest = pathname.split('/').slice(2).join('/')
-    router.push(`/${next}${rest ? `/${rest}` : ''}`)
+    if (!isLocale(next)) return
+    document.cookie = langCookie(next, location.protocol === 'https:')
+    router.push(langHref(next, pathname, location.search, location.hash))
   }
 
   return (

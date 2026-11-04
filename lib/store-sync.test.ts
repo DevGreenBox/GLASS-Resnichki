@@ -6,7 +6,9 @@
 
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { STORE_KEY, rereadStore } from './store-sync.ts'
+import { STORE_KEY, parseStore, rereadStore } from './store-sync.ts'
+import { COUNTRIES, CURRENCIES } from './i18n.ts'
+import { storedPromo } from './checkout-pay.ts'
 
 /** Корзина до оформления — её помнит страница, замороженная в bfcache. */
 const before = JSON.stringify({
@@ -57,5 +59,111 @@ describe('rereadStore: хранилище пусто или недоступно
   })
   it('вкладка хранилища ещё не видела (seen: null) — перечитать то, что есть', () => {
     assert.equal(rereadStore({ type: 'pageshow', persisted: true }, after, null), after)
+  })
+})
+
+describe('parseStore: испорченное или старое хранилище не роняет витрину и не стирает корзину (E-13)', () => {
+  const opts = { currencies: CURRENCIES, countries: COUNTRIES.map((c) => c.code), known: null, promo: storedPromo }
+  const LASH = { id: 'arrow-look', variants: [{ sku: 'AL-MIX' }, { sku: 'AL-MIX2' }] }
+  const GLUE = { id: 'lash-glue', variants: [{ sku: 'LG-5' }] }
+  const parse = (s: unknown, known: (typeof LASH)[] | null = null) =>
+    parseStore(typeof s === 'string' ? s : JSON.stringify(s), { ...opts, known })
+
+  it('битый JSON или не объект — `null`: как первое посещение, а не исключение', () => {
+    assert.equal(parse('{"cart": [1, 2'), null)
+    assert.equal(parse('null'), null)
+    assert.equal(parse('[1,2,3]'), null)
+    assert.equal(parse('"строка"'), null)
+  })
+
+  it('незнакомая или пустая валюта — `null` (цены не NaN и не RangeError); знакомая — как есть', () => {
+    assert.equal(parse({ currency: 'GBP' })?.currency, null)
+    assert.equal(parse({ currency: '' })?.currency, null)
+    assert.equal(parse({ currency: 42 })?.currency, null)
+    assert.equal(parse({ currency: 'toString' })?.currency, null)
+    assert.equal(parse({ currency: 'AED' })?.currency, 'AED')
+  })
+
+  it('страна только из списка витрины', () => {
+    assert.equal(parse({ country: 'KZ' })?.country, 'KZ')
+    assert.equal(parse({ country: 'XX' })?.country, null)
+    assert.equal(parse({ country: null })?.country, null)
+  })
+
+  it('одна битая строка корзины не уносит остальные, избранное и валюту', () => {
+    const s = parse({
+      cart: [
+        null,
+        { id: 'arrow-look', variant: 'AL-MIX', qty: 2 },
+        { id: 'lash-glue' },
+        { id: 7, variant: 'X', qty: 1 },
+        { id: 'lash-glue', variant: 'LG-5', qty: 0 },
+        { id: 'lash-glue', variant: 'LG-5', qty: -3 },
+        { id: 'lash-glue', variant: 'LG-5', qty: 1.5 },
+        'arrow-look',
+        { id: 'lash-glue', variant: 'LG-5', qty: 1 },
+      ],
+      favorites: ['arrow-look', null, 5, 'lash-glue', 'arrow-look'],
+      currency: 'KZT',
+      country: 'KZ',
+      regionAsked: true,
+    })
+    assert.deepEqual(s?.cart, [
+      { id: 'arrow-look', variant: 'AL-MIX', qty: 2 },
+      { id: 'lash-glue', variant: 'LG-5', qty: 1 },
+    ])
+    assert.deepEqual(s?.favorites, ['arrow-look', 'lash-glue'])
+    assert.equal(s?.currency, 'KZT')
+    assert.equal(s?.country, 'KZ')
+  })
+
+  it('корзина не массивом — пустая корзина, остальное цело', () => {
+    const s = parse({ cart: { a: 1 }, favorites: 'arrow-look', currency: 'EUR' })
+    assert.deepEqual(s?.cart, [])
+    assert.deepEqual(s?.favorites, [])
+    assert.equal(s?.currency, 'EUR')
+  })
+
+  it('количество строкой (старый формат) читается числом; больше 99 — 99, как у «+»', () => {
+    const s = parse({ cart: [{ id: 'a', variant: 'A1', qty: '3' }, { id: 'b', variant: 'B1', qty: 500 }] })
+    assert.deepEqual(s?.cart, [
+      { id: 'a', variant: 'A1', qty: 3 },
+      { id: 'b', variant: 'B1', qty: 99 },
+    ])
+  })
+
+  it('каталог прочитан: снятое выбрасывается, старый ключ (артикул) переводится на slug, двойники сливаются', () => {
+    const s = parse(
+      {
+        cart: [
+          { id: 'AL-MIX', variant: 'AL-MIX', qty: 1 },
+          { id: 'arrow-look', variant: 'AL-MIX', qty: 2 },
+          { id: 'gone-item', variant: 'G-1', qty: 1 },
+          { id: 'lash-glue', variant: 'NO-SUCH-SKU', qty: 1 },
+          { id: 'glass-old-id', variant: 'LG-5', qty: 1 },
+        ],
+        favorites: ['AL-MIX2', 'gone-item', 'lash-glue'],
+      },
+      [LASH, GLUE],
+    )
+    assert.deepEqual(s?.cart, [
+      { id: 'arrow-look', variant: 'AL-MIX', qty: 3 },
+      { id: 'lash-glue', variant: 'LG-5', qty: 1 },
+    ])
+    assert.deepEqual(s?.favorites, ['arrow-look', 'lash-glue'])
+  })
+
+  it('каталога нет (админка не ответила) — строки правильной формы хранятся как есть', () => {
+    const s = parse({ cart: [{ id: 'gone-item', variant: 'G-1', qty: 1 }], favorites: ['gone-item'] })
+    assert.deepEqual(s?.cart, [{ id: 'gone-item', variant: 'G-1', qty: 1 }])
+    assert.deepEqual(s?.favorites, ['gone-item'])
+  })
+
+  it('промокод и переспрос региона: мусор — значения по умолчанию', () => {
+    assert.equal(parse({ promo: 'QA150' })?.promo, 'QA150')
+    assert.equal(parse({ promo: { code: 1 } })?.promo, null)
+    assert.equal(parse({ regionAsked: false })?.regionAsked, false)
+    assert.equal(parse({ regionAsked: 'нет' })?.regionAsked, true)
+    assert.equal(parse({})?.regionAsked, true)
   })
 })

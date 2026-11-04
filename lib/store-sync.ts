@@ -14,6 +14,8 @@
  *   а следующая запись здесь затирала его (аудит A-15).
  */
 
+import type { Currency } from './i18n'
+
 /** Ключ корзины, избранного, валюты, страны и промокода в localStorage. */
 export const STORE_KEY = 'glass.store.v1'
 
@@ -44,4 +46,113 @@ export function rereadStore(signal: StoreSignal, raw: string | null, seen: strin
       ? signal.persisted
       : signal.local && (signal.key === STORE_KEY || signal.key === null)
   return due && raw !== null && raw !== seen ? raw : null
+}
+
+/* ─── Разбор строки хранилища ──────────────────────────────────────────── */
+
+/** Строка корзины, как её хранит `StoreProvider`. */
+export type StoredLine = { id: string; variant: string; qty: number }
+
+/**
+ * Хранилище после разбора. `currency` и `country` — `null`, когда их нет или
+ * они не из списков витрины: тогда `StoreProvider` берёт значения по умолчанию.
+ */
+export type StoredState = {
+  cart: StoredLine[]
+  favorites: string[]
+  currency: Currency | null
+  country: string | null
+  promo: string | null
+  regionAsked: boolean
+}
+
+/** Товар каталога — ровно то, по чему сверяются строки корзины и избранного. */
+type KnownProduct = { id: string; variants: readonly { sku: string }[] }
+
+/** Больше 99 штук одной позиции корзина не держит — как «+» и `add`. */
+const QTY_MAX = 99
+
+/**
+ * Строка хранилища → корзина, избранное, валюта, страна, промокод, переспрос
+ * региона. `null` — строка не JSON-объект: читать нечего, это первое посещение.
+ *
+ * Каждое поле разбирается само по себе, и испорченное поле не уносит соседние
+ * (аудит E-13). Раньше одна строка корзины `null` роняла чтение целиком:
+ * исключение глоталось, и следующая запись сохраняла пустые корзину,
+ * избранное и рубли поверх всего, что лежало. А валюта не из списка (снятая с
+ * витрины, пустая) давала `NaN` во всех ценах или `RangeError` при отрисовке.
+ *
+ * - Валюта — только из `currencies`, страна — только из `countries`.
+ * - Строка корзины — только правильной формы: `id` и `variant` строками,
+ *   количество целым больше нуля (строкой — тоже: «3» читается тройкой),
+ *   больше 99 — 99. Остальные строки выбрасываются, годные остаются.
+ * - Каталог прочитан (`known`) — строки и избранное сверяются с ним: снятое с
+ *   продажи выбрасывается, старый ключ (артикул, внутренний id файла витрины)
+ *   переводится на slug админки. Две строки, сошедшиеся на одном товаре и
+ *   варианте, сливаются в одну: иначе в корзине две одинаковые строки с
+ *   одним ключом. Каталога нет (админка не ответила) — сверять не с чем, и
+ *   строки хранятся как есть.
+ * - Промокод разбирает `promo` (`storedPromo`): своих правил у этого файла нет.
+ *
+ * Импорты здесь только типовые: списки и разбор промокода приходят
+ * параметрами — файл исполняет `node --test` без сборки.
+ */
+export function parseStore(
+  raw: string,
+  opts: {
+    currencies: readonly string[]
+    countries: readonly string[]
+    known: readonly KnownProduct[] | null
+    promo: (raw: unknown) => string | null
+  },
+): StoredState | null {
+  let s: unknown
+  try {
+    s = JSON.parse(raw)
+  } catch {
+    return null
+  }
+  if (!s || typeof s !== 'object' || Array.isArray(s)) return null
+  const o = s as Record<string, unknown>
+  const { known } = opts
+
+  // Товар по ключу строки: slug админки или прежний ключ — артикул варианта.
+  const find = (key: string) => known?.find((p) => p.id === key || p.variants.some((v) => v.sku === key))
+
+  const cart: StoredLine[] = []
+  for (const l of Array.isArray(o.cart) ? o.cart : []) {
+    if (!l || typeof l !== 'object') continue
+    const { id, variant } = l as Record<string, unknown>
+    const n = Number((l as Record<string, unknown>).qty)
+    if (typeof id !== 'string' || !id || typeof variant !== 'string' || !variant) continue
+    if (!Number.isInteger(n) || n <= 0) continue
+    let line: StoredLine = { id, variant, qty: Math.min(QTY_MAX, n) }
+    if (known) {
+      const p = find(id) ?? known.find((x) => x.variants.some((v) => v.sku === variant))
+      if (!p || !p.variants.some((v) => v.sku === variant)) continue
+      line = { ...line, id: p.id }
+    }
+    const twin = cart.find((x) => x.id === line.id && x.variant === line.variant)
+    if (twin) twin.qty = Math.min(QTY_MAX, twin.qty + line.qty)
+    else cart.push(line)
+  }
+
+  const favorites: string[] = []
+  for (const id of Array.isArray(o.favorites) ? o.favorites : []) {
+    if (typeof id !== 'string' || !id) continue
+    const key = known ? find(id)?.id : id
+    if (key && !favorites.includes(key)) favorites.push(key)
+  }
+
+  const pick = (v: unknown, list: readonly string[]) =>
+    typeof v === 'string' && list.includes(v) ? v : null
+
+  return {
+    cart,
+    favorites,
+    currency: pick(o.currency, opts.currencies) as Currency | null,
+    country: pick(o.country, opts.countries),
+    promo: opts.promo(o.promo),
+    regionAsked: o.regionAsked !== false,
+  }
 }

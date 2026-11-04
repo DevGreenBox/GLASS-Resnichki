@@ -60,11 +60,15 @@ export const INTL_LOCALE: Record<Locale, string> = { ru: 'ru-RU', en: 'en-US', a
  * версии это важнее всего, там порядок другой.
  */
 export function formatPrice(rub: number, currency: Currency, locale: Locale): string {
-  const value = rub * RATES[currency]
+  // Валюта приходит из хранилища браузера, а там бывает что угодно: валюта,
+  // снятая с витрины, или пустая строка. Курса к ней нет — цена была `NaN`, а
+  // пустой код ронял отрисовку (`RangeError`, аудит E-13). Такая — в рублях.
+  const cur: Currency = Object.hasOwn(RATES, currency) ? currency : 'RUB'
+  const value = rub * RATES[cur]
   return new Intl.NumberFormat(INTL_LOCALE[locale], {
     style: 'currency',
-    currency,
-    maximumFractionDigits: currency === 'RUB' || currency === 'KZT' ? 0 : 2,
+    currency: cur,
+    maximumFractionDigits: cur === 'RUB' || cur === 'KZT' ? 0 : 2,
   }).format(value)
 }
 
@@ -101,7 +105,8 @@ export const SHOP_CURRENCY = 'RUB'
  */
 export function shownPrice(rub: number, currency: Currency, locale: Locale): string {
   const value = formatPrice(rub, currency, locale)
-  return currency === SHOP_CURRENCY ? value : `≈ ${value}`
+  // Валюта без курса (`formatPrice` показал её в рублях) — без «≈»: это рубли.
+  return currency === SHOP_CURRENCY || !Object.hasOwn(RATES, currency) ? value :`≈ ${value}`
 }
 
 /**
@@ -311,6 +316,49 @@ export function pickLocale(acceptLanguage: string | null): Locale {
   }
   // Язык есть, но не наш: немцу или французу английская витрина ближе русской.
   return 'en'
+}
+
+/* ─── Выбранный язык ───────────────────────────────────────────────────── */
+
+/**
+ * Cookie выбранного языка. Язык, выбранный переключателем, сильнее языка
+ * браузера: покупательница с русским браузером выбрала English — при
+ * следующем заходе на корень сайта или по ссылке из письма (`/orders/…`) её
+ * встречает английская витрина, а не снова русская (аудит E-12). Валюта и
+ * страна живут в localStorage, но корень и ссылку из письма переводит на язык
+ * сервер, а ему видна только cookie.
+ */
+export const LANG_COOKIE = 'glass_lang'
+
+/** Строка для `document.cookie`: год, весь сайт, без доступа с чужих сайтов. */
+export function langCookie(lang: Locale, secure: boolean): string {
+  return `${LANG_COOKIE}=${lang}; Max-Age=31536000; Path=/; SameSite=Lax${secure ? '; Secure' : ''}`
+}
+
+/** Язык для корня сайта и ссылки из письма: выбранный — он, иначе по заголовку браузера. */
+export function preferredLocale(chosen: string | undefined, acceptLanguage: string | null): Locale {
+  return chosen && isLocale(chosen) ? chosen : pickLocale(acceptLanguage)
+}
+
+/**
+ * Параметры адреса, которые на другой язык не переносятся. `token` — ключ
+ * доступа к заказу из ссылки письма: страница заказа убирает его из адреса,
+ * и новый адрес не должен вернуть его в историю браузера и журналы.
+ */
+const LANG_DROP = ['token']
+
+/**
+ * Адрес той же страницы на другом языке: путь, фильтры каталога, поиск
+ * (`?q=`), `?payment=failed` страницы заказа и якорь — те же; меняется только
+ * языковой префикс. Раньше переключатель отдавал один путь, и фильтры с
+ * поиском терялись (аудит E-12).
+ */
+export function langHref(next: Locale, pathname: string, search: string, hash: string): string {
+  const rest = pathname.split('/').slice(2).filter(Boolean).join('/')
+  const params = new URLSearchParams(search)
+  for (const key of LANG_DROP) params.delete(key)
+  const query = params.toString()
+  return `/${next}${rest ? `/${rest}` : ''}${query ? `?${query}` : ''}${hash && hash !== '#' ? hash : ''}`
 }
 
 /**
