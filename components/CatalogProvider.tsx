@@ -1,7 +1,7 @@
 'use client'
 
 import { createContext, useContext, useMemo } from 'react'
-import { setRuntimeCatalog, type Product } from '@/lib/catalog'
+import type { Product } from '@/lib/catalog'
 
 /**
  * Каталог в браузере.
@@ -16,10 +16,10 @@ import { setRuntimeCatalog, type Product } from '@/lib/catalog'
  * Провайдер стоит выше `StoreProvider`: корзина и избранное при чтении из
  * localStorage сверяются с каталогом, и каталог должен быть у них на руках.
  *
- * Заодно провайдер наполняет рантайм-массив `PRODUCTS` — см. комментарий в
- * `lib/catalog.ts`. Это нужно одному компоненту оформления заказа, который по
- * условиям работы править нельзя; делается в теле отрисовки, до детей, потому
- * что к моменту их отрисовки массив обязан быть полным — и при SSR тоже.
+ * Каталог у каждого языка свой (админка переводит названия), поэтому живёт он
+ * только здесь, в контексте отрисовки. Модульного массива, общего для всех
+ * запросов сервера, больше нет: оформление читало его, а каждая отрисовка
+ * перезаписывала его каталогом своего языка (аудит E-16).
  */
 
 export type Catalog = {
@@ -42,8 +42,6 @@ export function CatalogProvider({
   ok: boolean
   children: React.ReactNode
 }) {
-  setRuntimeCatalog(products)
-
   const value = useMemo<Catalog>(() => ({ products, ok }), [products, ok])
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

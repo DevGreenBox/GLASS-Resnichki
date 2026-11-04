@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { CONTENT } from '@/lib/content'
 import type { Locale } from '@/lib/i18n'
 import { bySlug } from '@/lib/catalog'
+import { kitToAdd } from '@/lib/kit'
 import { useCatalog } from '@/components/CatalogProvider'
 import { useStore } from '@/components/StoreProvider'
 
@@ -21,6 +22,10 @@ import { useStore } from '@/components/StoreProvider'
  * повторное нажатие удваивало бы заказ молча, а состояние «уже собран»
  * читается из самой корзины, а не из памяти компонента — поэтому переживает
  * перезагрузку страницы и возврат на неё из каталога.
+ *
+ * Уже лежащее в корзине кнопка не кладёт второй раз — добавляет только
+ * недостающее (`kitToAdd`): при одних ресницах в корзине она добавляла вторую
+ * пачку вместе с клеем и пинцетом (аудит E-17).
  */
 const KIT = ['lash-glue', 'tweezers-curved']
 
@@ -52,10 +57,7 @@ export function KitButton({ lang }: { lang: Locale }) {
       type="button"
       className="btn btn-wide"
       onClick={() => {
-        for (const p of inStock) {
-          const v = p.variants.find((x) => x.inStock)
-          if (v) add(p.id, v.sku)
-        }
+        for (const l of kitToAdd(inStock, cart)) add(l.id, l.sku)
       }}
     >
       {t.blocks.kitCta}

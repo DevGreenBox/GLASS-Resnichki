@@ -15,7 +15,7 @@ import {
   formatLength,
   type Locale,
 } from '@/lib/i18n'
-import { PRODUCTS } from '@/lib/catalog'
+import { useCatalog } from '@/components/CatalogProvider'
 import { useStore } from '@/components/StoreProvider'
 import { Choice } from '@/components/site/Choice'
 import { PaymentChoice } from '@/components/site/PaymentChoice'
@@ -142,6 +142,11 @@ export function CheckoutView({
   const c = t.checkout
   const router = useRouter()
   const { cart, promo, applyPromo, clearPromo, currency, country, setCountry, ready, clear } = useStore()
+  // Каталог — языка этой страницы, из провайдера. Раньше оформление читало
+  // общий для всего сервера массив, который каждая отрисовка перезаписывала
+  // каталогом своего языка: при одновременных /ru/checkout и /en/… названия
+  // приходили на чужом языке, и HTML расходился с браузером (аудит E-16).
+  const { products } = useCatalog()
 
   /* ─── Что заказываем ──────────────────────────────────────────────────── */
 
@@ -152,16 +157,16 @@ export function CheckoutView({
     () =>
       cart
         .map((l) => {
-          const product = PRODUCTS.find((p) => p.id === l.id)
+          const product = products.find((p) => p.id === l.id)
           return product ? { slug: product.slug, sku: l.variant, qty: l.qty } : null
         })
         .filter((i): i is CheckoutItem => i !== null),
-    [cart],
+    [cart, products],
   )
 
   const rows = cart
     .map((l) => {
-      const product = PRODUCTS.find((p) => p.id === l.id)
+      const product = products.find((p) => p.id === l.id)
       if (!product) return null
       const info = product.variants.find((v) => v.sku === l.variant)
       return { ...l, product, info }
@@ -579,7 +584,7 @@ export function CheckoutView({
       case 'no-stock': {
         // Админка назвала позицию (`issues`, docs/21 §2) — называем и мы.
         const names = badSlugs
-          .map((slug) => PRODUCTS.find((p) => p.slug === slug)?.name[lang] ?? slug)
+          .map((slug) => products.find((p) => p.slug === slug)?.name[lang] ?? slug)
           .join(', ')
         return names ? c.errStockItems.replace('{items}', names) : c.errStock
       }
@@ -588,7 +593,7 @@ export function CheckoutView({
         return c.errInvalid
       case 'unavailable': {
         const names = badSlugs
-          .map((slug) => PRODUCTS.find((p) => p.slug === slug)?.name[lang] ?? slug)
+          .map((slug) => products.find((p) => p.slug === slug)?.name[lang] ?? slug)
           .join(', ')
         return names ? `${c.errUnavailable}: ${names}` : c.errUnavailable
       }

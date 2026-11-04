@@ -22,7 +22,6 @@
  *      админка не дала ни одной; нет ни тех, ни других — честная заглушка
  *      `PhotoBlank`. Загрузят съёмку в админку — локальные перестанут
  *      использоваться сами, без правки кода.
- *   4. РАНТАЙМ-КАТАЛОГ (`PRODUCTS`) — совместимость для браузера, см. ниже.
  */
 
 import type { Locale } from './i18n'
@@ -143,25 +142,6 @@ export const COLLECTION_SLUGS = [
   'caramel-glaze',
   'sun-glare',
 ]
-
-/* ─── Рантайм-каталог для браузера ─────────────────────────────────────────
-
-   Каталог приезжает с сервера пропсами в `components/CatalogProvider.tsx`, и
-   клиентские блоки читают его хуком `useCatalog()`. Этот массив — второй путь
-   к тем же данным, ровно для одного случая: `components/site/CheckoutView.tsx`
-   править по условиям задачи нельзя, а он читает каталог импортом `PRODUCTS`.
-   Провайдер наполняет массив до отрисовки детей, поэтому импорт продолжает
-   работать как раньше — и на сервере при SSR, и в браузере.
-
-   Содержимое одно на всю витрину и не зависит от посетителя, поэтому запись
-   из разных запросов не мешает друг другу. В новом коде пользоваться
-   `useCatalog()`: массив — совместимость, а не интерфейс. */
-export const PRODUCTS: Product[] = []
-
-/** Наполняет рантайм-каталог. Зовёт только `CatalogProvider`. */
-export function setRuntimeCatalog(products: Product[]): void {
-  PRODUCTS.splice(0, PRODUCTS.length, ...products)
-}
 
 export function bySlug(products: Product[], slug: string): Product | undefined {
   return products.find((p) => p.slug === slug)
