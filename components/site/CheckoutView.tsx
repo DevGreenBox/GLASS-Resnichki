@@ -23,6 +23,7 @@ import { PhotoBlank } from '@/components/site/PhotoBlank'
 import { Select } from '@/components/site/Select'
 import { saveOrder } from '@/lib/orders-store'
 import {
+  NO_COUNTRY_PROVIDERS,
   NO_PROVIDERS,
   canChooseProvider,
   isApiError,
@@ -33,13 +34,13 @@ import {
   type CdekCity,
   type CdekPvz,
   type CheckoutItem,
+  type CountryProviders,
   type DeliveryChoice,
   type DeliveryType,
   type OrderCreated,
-  type PaymentProviders,
   type Quote,
 } from '@/lib/checkout'
-import { newIdempotencyKey } from '@/lib/checkout-pay'
+import { newIdempotencyKey, pickProvider, providersFor } from '@/lib/checkout-pay'
 import {
   CITY_MIN,
   cityProblem,
@@ -97,13 +98,13 @@ function staleQuote(prev: QuoteState): QuoteState {
 export function CheckoutView({
   lang,
   online = false,
-  providers = NO_PROVIDERS,
+  providers = NO_COUNTRY_PROVIDERS,
   contacts = { phone: null, email: null },
 }: {
   lang: Locale
   online?: boolean
-  /** Способы онлайн-оплаты из админки; читаются, только когда `online`. */
-  providers?: PaymentProviders
+  /** Способы онлайн-оплаты из админки по странам; читаются, только когда `online`. */
+  providers?: CountryProviders
   /** Телефон и почта продавца из админки — для стран, где заказ принимает менеджер. */
   contacts?: Pick<Seller, 'phone' | 'email'>
 }) {
@@ -216,13 +217,21 @@ export function CheckoutView({
   const [promoInput, setPromoInput] = useState(promo ?? '')
   const [appliedPromo, setAppliedPromo] = useState(promo ?? '')
 
-  // Способ онлайн-оплаты. Выбор показывается, когда магазин предлагает два и
-  // больше; отмечен заранее тот, что админка назвала способом по умолчанию.
-  // Без выбора способ в заказ не уходит — его решает админка.
-  const choosePay = online && canChooseProvider(providers)
-  const [provider, setProvider] = useState(providers.default ?? providers.providers[0] ?? '')
+  // Способ онлайн-оплаты. Список — страны покупателя (у России свой, у
+  // остальных свой), и смена страны здесь же меняет его в той же отрисовке:
+  // списки всех стран оформления пришли со страницей. Выбор показывается,
+  // когда страна предлагает два способа и больше; отмечен выбранный
+  // покупателем, если страна его предлагает, иначе её способ по умолчанию
+  // (`pickProvider`). Без выбора способ в заказ не уходит — его решает админка.
+  // Пустой список (`none`) — онлайн-оплаты у страны нет: заказ оформляется,
+  // и магазин свяжется с покупателем сам.
+  const payList = online ? providersFor(providers, country).providers : NO_PROVIDERS
+  const noOnline = online && payList.none === true
+  const choosePay = online && canChooseProvider(payList)
+  const [picked, setProvider] = useState('')
+  const provider = pickProvider(payList, picked)
   const onlyPay =
-    online && providers.providers.length === 1 ? providerText(lang, providers.providers[0]) : null
+    online && payList.providers.length === 1 ? providerText(lang, payList.providers[0]) : null
 
   /* ─── Серверный расчёт ────────────────────────────────────────────────── */
 
@@ -525,7 +534,9 @@ export function CheckoutView({
 
       const order = (payload as { data: OrderCreated }).data
       // Токен — единственный ключ к статусу заказа, и выдаётся он один раз.
-      saveOrder(order.number, order.accessToken)
+      // Страна — рядом: «Оплатить» на странице заказа возьмёт способы той же
+      // страны, что предлагались здесь.
+      saveOrder(order.number, order.accessToken, country)
       setSent(true)
       clear()
       if (order.paymentUrl) {
@@ -1010,12 +1021,19 @@ export function CheckoutView({
                   тогда способ просто назван. Списка нет вовсе (старая админка,
                   модуль оплаты выключен) — пишем, как до выбора, без имени
                   сервиса: какой откроется, решит админка. */}
-              {choosePay ? (
+              {noOnline ? (
+                // Онлайн-оплаты у страны нет: «Перейти к оплате» вело бы в
+                // тупик. Заказ оформляется, оплату магазин обсудит сам.
+                <>
+                  <p className="t-nav mt-4">{c.paymentNone}</p>
+                  <p className="t-label t-muted mt-2 max-w-xl">{c.paymentNoneNote}</p>
+                </>
+              ) : choosePay ? (
                 <>
                   <PaymentChoice
                     lang={lang}
                     name="co-pay"
-                    providers={providers.providers}
+                    providers={payList.providers}
                     value={provider}
                     onChange={setProvider}
                     className="mt-6"
@@ -1166,7 +1184,7 @@ export function CheckoutView({
                     ? line.kind === 'pending'
                       ? c.calcDelivery
                       : c.recalc
-                    : online
+                    : online && !noOnline
                       ? c.submitPay
                       : c.submit}
               </button>

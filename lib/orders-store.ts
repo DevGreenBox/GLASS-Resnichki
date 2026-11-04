@@ -24,9 +24,17 @@ const LIMIT = 10
  * Переходы внутри сайта вкладку не перезагружают, поэтому ключ доживает и до
  * «заказ принят» после оформления.
  */
-const memory = new Map<string, string>()
+const memory = new Map<string, { token: string; country?: string }>()
 
-export type SavedOrder = { number: string; token: string; at: number }
+/**
+ * `country` — страна, с которой заказ оформляли. Способы онлайн-оплаты у
+ * каждой страны свои (docs/35 §5-тер админки), и «Оплатить» на странице
+ * заказа должно предложить и запросить у админки способ той же страны. В
+ * заказе админки страны нет, поэтому помнит её только браузер; заказ,
+ * открытый ссылкой из письма на другом устройстве, платится без страны — по
+ * правилу «остальных стран».
+ */
+export type SavedOrder = { number: string; token: string; at: number; country?: string }
 
 function read(): SavedOrder[] {
   try {
@@ -44,11 +52,16 @@ function read(): SavedOrder[] {
   }
 }
 
-export function saveOrder(number: string, token: string): void {
+export function saveOrder(number: string, token: string, country?: string): void {
   if (!number || !token) return
-  memory.set(number, token)
+  const saved = read()
+  // Ссылка из письма приходит без страны: страну, сохранённую при оформлении,
+  // повторное сохранение ключа не стирает.
+  const known = country || memory.get(number)?.country || saved.find((o) => o.number === number)?.country
+  const place = known ? { country: known } : {}
+  memory.set(number, { token, ...place })
   try {
-    const next = [{ number, token, at: Date.now() }, ...read().filter((o) => o.number !== number)]
+    const next = [{ number, token, at: Date.now(), ...place }, ...saved.filter((o) => o.number !== number)]
     localStorage.setItem(KEY, JSON.stringify(next.slice(0, LIMIT)))
   } catch {
     /* не сохранилось — до закрытия вкладки ключ держит `memory`, дальше — ссылка из письма */
@@ -56,7 +69,13 @@ export function saveOrder(number: string, token: string): void {
 }
 
 export function orderToken(number: string): string | null {
-  return memory.get(number) ?? read().find((o) => o.number === number)?.token ?? null
+  return memory.get(number)?.token ?? read().find((o) => o.number === number)?.token ?? null
+}
+
+/** Страна, с которой заказ оформляли в этом браузере; нет — `null`. */
+export function orderCountry(number: string): string | null {
+  const country = memory.get(number)?.country ?? read().find((o) => o.number === number)?.country
+  return typeof country === 'string' && country ? country : null
 }
 
 export function lastOrder(): SavedOrder | null {

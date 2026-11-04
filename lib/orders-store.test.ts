@@ -6,7 +6,7 @@
 
 import { afterEach, describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { orderToken, saveOrder } from './orders-store.ts'
+import { orderCountry, orderToken, saveOrder } from './orders-store.ts'
 
 /** Хранилище, к которому браузер не пускает: любое обращение бросает, как SecurityError. */
 function denyStorage() {
@@ -48,6 +48,35 @@ describe('orders-store', () => {
     saveOrder('GLS-2026-000102', 'tok-102')
     assert.match(data.get('glass.orders.v1') ?? '', /tok-102/)
     assert.equal(orderToken('GLS-2026-000102'), 'tok-102')
+  })
+
+  it('страна оформления хранится рядом с ключом — для оплаты со страницы заказа', () => {
+    const data = fakeStorage()
+    saveOrder('GLS-2026-000104', 'tok-104', 'BY')
+    assert.equal(orderCountry('GLS-2026-000104'), 'BY')
+    assert.match(data.get('glass.orders.v1') ?? '', /"country":"BY"/)
+    assert.equal(orderCountry('GLS-2026-000998'), null)
+  })
+
+  it('ссылка из письма приходит без страны — сохранённая страна заказа не теряется', () => {
+    fakeStorage()
+    saveOrder('GLS-2026-000105', 'tok-105', 'RU')
+    saveOrder('GLS-2026-000105', 'tok-105')
+    assert.equal(orderCountry('GLS-2026-000105'), 'RU')
+    assert.equal(orderToken('GLS-2026-000105'), 'tok-105')
+  })
+
+  it('хранилище запрещено — страну до конца жизни вкладки держит память', () => {
+    denyStorage()
+    saveOrder('GLS-2026-000106', 'tok-106', 'KZ')
+    saveOrder('GLS-2026-000106', 'tok-106')
+    assert.equal(orderCountry('GLS-2026-000106'), 'KZ')
+  })
+
+  it('заказ без страны (оформлен до неё) — страны нет', () => {
+    fakeStorage()
+    saveOrder('GLS-2026-000107', 'tok-107')
+    assert.equal(orderCountry('GLS-2026-000107'), null)
   })
 
   it('пустой номер или ключ не сохраняются', () => {

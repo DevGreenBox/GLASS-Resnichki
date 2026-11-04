@@ -6,10 +6,10 @@ import { useEffect, useState } from 'react'
 import { CONTENT } from '@/lib/content'
 import { INTL_LOCALE, formatAmount, formatPrice, type Locale } from '@/lib/i18n'
 import { useStore } from '@/components/StoreProvider'
-import { orderToken, saveOrder } from '@/lib/orders-store'
-import type { ApiErrorCode, OrderState, PaymentProviders } from '@/lib/checkout'
-import { NO_PROVIDERS, isApiError, isPayable } from '@/lib/checkout'
-import { orderPayNote, paymentFlag } from '@/lib/checkout-pay'
+import { orderCountry, orderToken, saveOrder } from '@/lib/orders-store'
+import type { ApiErrorCode, CountryProviders, OrderState } from '@/lib/checkout'
+import { NO_COUNTRY_PROVIDERS, isApiError, isPayable } from '@/lib/checkout'
+import { orderPayNote, paymentFlag, providersFor } from '@/lib/checkout-pay'
 import { PayButton } from '@/components/site/PayButton'
 
 /**
@@ -64,12 +64,12 @@ type State =
 export function OrderStatusView({
   lang,
   number,
-  providers = NO_PROVIDERS,
+  providers = NO_COUNTRY_PROVIDERS,
 }: {
   lang: Locale
   number: string
-  /** Способы онлайн-оплаты магазина — для выбора у кнопки «Оплатить». */
-  providers?: PaymentProviders
+  /** Способы онлайн-оплаты магазина по странам — для выбора у кнопки «Оплатить». */
+  providers?: CountryProviders
 }) {
   const t = CONTENT[lang]
   const s = t.checkout.status
@@ -112,6 +112,10 @@ export function OrderStatusView({
     return () => ctrl.abort()
   }, [number, fromLink, pathname, router, attempt])
 
+  // Способы — страны, с которой заказ оформляли в этом браузере; заказ из
+  // письма на другом устройстве — без страны (lib/checkout-pay, `providersFor`).
+  // Читаем, когда заказ уже загружен: это бывает только в браузере.
+  const pay = state.kind === 'ok' ? providersFor(providers, orderCountry(number)) : null
   // Что писать над «Оплатить» и перечитывать ли заказ — по признаку и статусу.
   const note =
     state.kind === 'ok'
@@ -119,6 +123,7 @@ export function OrderStatusView({
           paymentStatus: state.order.paymentStatus,
           paymentProvider: state.order.paymentProvider,
           flag,
+          none: pay?.providers.none,
         })
       : null
   const polling = state.kind === 'ok' && isPayable(state.order) && note?.poll === true && polls < POLLS
@@ -204,20 +209,25 @@ export function OrderStatusView({
 
             {/* Онлайн-оплата не прошла или не начиналась — заказ сохранён, и
                 его можно оплатить отсюда, не оформляя заново. Вслух сразу —
-                только отказ банка; после «Вернуться в магазин» тревоги нет. */}
-            {isPayable(state.order) && note ? (
+                только отказ банка; после «Вернуться в магазин» тревоги нет.
+                Онлайн-оплаты у страны заказа нет — кнопки нет, а текст
+                говорит, что магазин свяжется сам. */}
+            {isPayable(state.order) && note && pay ? (
               <div className="mt-10 border-t border-[var(--color-rule)] pt-8">
                 <p className="t-lead max-w-xl" role={note.alert ? 'alert' : undefined}>
                   {t.checkout.pay[note.text]}
                 </p>
-                <PayButton
-                  lang={lang}
-                  number={number}
-                  providers={providers}
-                  current={state.order.paymentProvider ?? null}
-                  lock={note.lock}
-                  onConflict={() => setAttempt((n) => n + 1)}
-                />
+                {pay.providers.none ? null : (
+                  <PayButton
+                    lang={lang}
+                    number={number}
+                    providers={pay.providers}
+                    country={pay.country}
+                    current={state.order.paymentProvider ?? null}
+                    lock={note.lock}
+                    onConflict={() => setAttempt((n) => n + 1)}
+                  />
+                )}
               </div>
             ) : null}
 

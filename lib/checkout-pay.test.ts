@@ -13,7 +13,10 @@ import {
   orderRefusal,
   payFailure,
   paymentFlag,
+  paymentCountry,
   paymentInitRequest,
+  pickProvider,
+  providersFor,
   retryAfterSeconds,
   waitMinutes,
 } from './checkout-pay.ts'
@@ -135,6 +138,67 @@ describe('paymentInitRequest: куда просить ссылку', () => {
       assert.notEqual(paymentInitRequest(base, p).path, '/payments/tbank/init')
     }
   })
+  it('страна покупателя уходит полем country — с выбором способа и без', () => {
+    assert.equal(paymentInitRequest(base, 'tbank', 'RU').body.country, 'RU')
+    assert.equal(paymentInitRequest(base, undefined, 'BY').body.country, 'BY')
+    assert.equal('provider' in paymentInitRequest(base, undefined, 'BY').body, false)
+  })
+  it('страны нет — поля нет: админка возьмёт правило «остальных стран»', () => {
+    assert.equal('country' in paymentInitRequest(base, 'prodamus').body, false)
+    assert.equal('country' in paymentInitRequest(base, 'prodamus', undefined).body, false)
+  })
+})
+
+describe('paymentCountry: страна покупателя для списка способов и выдачи ссылки', () => {
+  it('код ISO из двух букв — прописными', () => {
+    assert.equal(paymentCountry('RU'), 'RU')
+    assert.equal(paymentCountry('by'), 'BY')
+    assert.equal(paymentCountry(' kz '), 'KZ')
+  })
+  it('не код страны — страны нет: админка ответила бы 400', () => {
+    for (const v of ['', 'RUS', 'R', 'R1', '__proto__', 'constructor', null, undefined, 7, { code: 'RU' }]) {
+      assert.equal(paymentCountry(v), undefined)
+    }
+  })
+})
+
+describe('providersFor: список способов и страна для оплаты — одной парой', () => {
+  const ru = { providers: ['tbank'], default: 'tbank' }
+  const by = { providers: [], default: null, none: true as const }
+  const rest = { providers: ['prodamus'], default: 'prodamus' }
+  const all = { byCountry: { RU: ru, BY: by }, rest }
+  it('страна со своим списком — её список и она же в выдачу ссылки', () => {
+    assert.deepEqual(providersFor(all, 'RU'), { providers: ru, country: 'RU' })
+    assert.deepEqual(providersFor(all, 'ru'), { providers: ru, country: 'RU' })
+  })
+  it('пустой список страны — он и есть ответ, а не правило «остальных»', () => {
+    assert.deepEqual(providersFor(all, 'BY'), { providers: by, country: 'BY' })
+  })
+  it('страны нет или для неё нет списка — правило «остальных стран», и страна не уходит', () => {
+    assert.deepEqual(providersFor(all, null), { providers: rest })
+    assert.deepEqual(providersFor(all, undefined), { providers: rest })
+    assert.deepEqual(providersFor(all, 'ES'), { providers: rest })
+    assert.deepEqual(providersFor(all, 'constructor'), { providers: rest })
+    assert.deepEqual(providersFor(all, 'toString'), { providers: rest })
+  })
+})
+
+describe('pickProvider: отмеченный способ после смены страны', () => {
+  const two = { providers: ['tbank', 'prodamus'], default: 'tbank' }
+  it('выбранный есть в списке страны — остаётся', () => {
+    assert.equal(pickProvider(two, 'prodamus'), 'prodamus')
+  })
+  it('выбранного у страны нет — способ страны по умолчанию', () => {
+    assert.equal(pickProvider({ providers: ['prodamus'], default: 'prodamus' }, 'tbank'), 'prodamus')
+    assert.equal(pickProvider(two, ''), 'tbank')
+  })
+  it('способ по умолчанию не из списка — первый', () => {
+    assert.equal(pickProvider({ providers: ['prodamus', 'tbank'], default: 'ozon' }, 'ozon'), 'prodamus')
+  })
+  it('список пуст — отмечать нечего', () => {
+    assert.equal(pickProvider({ providers: [], default: null, none: true }, 'tbank'), '')
+    assert.equal(pickProvider({ providers: [], default: null }, ''), '')
+  })
 })
 
 describe('payFailure: отказ выдать ссылку → что сказать у кнопки', () => {
@@ -179,6 +243,18 @@ describe('donePayView: «заказ принят» после оформлени
   it('деньги у банка (authorized) — ждём, даже если ссылка «не выдалась»', () => {
     assert.deepEqual(donePayView({ ...base, paymentStatus: 'authorized', flag: 'error' }), { text: 'pending', poll: true })
   })
+  it('онлайн-оплаты у страны нет — «заказ сохранён, магазин свяжется», без повтора и без ожидания банка', () => {
+    const none = { ...base, none: true }
+    assert.deepEqual(donePayView({ ...none, paymentProvider: null }), { text: 'unavailable', poll: false })
+    assert.deepEqual(donePayView({ ...none, flag: 'error' }), { text: 'unavailable', poll: false })
+    assert.deepEqual(donePayView({ ...none, paymentStatus: 'failed' }), { text: 'unavailable', poll: false })
+    assert.deepEqual(donePayView(none), { text: 'unavailable', poll: false })
+  })
+  it('онлайн-оплаты нет, а деньги уже пришли — итог оплаты важнее', () => {
+    const none = { ...base, none: true }
+    assert.deepEqual(donePayView({ ...none, paymentStatus: 'paid' }), { text: 'paid', poll: false })
+    assert.deepEqual(donePayView({ ...none, paymentStatus: 'authorized' }), { text: 'pending', poll: true })
+  })
 })
 
 describe('orderPayNote: страница заказа с кнопкой «Оплатить»', () => {
@@ -213,6 +289,13 @@ describe('orderPayNote: страница заказа с кнопкой «Опл
   })
   it('return без способа у заказа — закреплять нечего', () => {
     assert.equal(orderPayNote({ paymentStatus: 'pending', paymentProvider: null, flag: 'return' }).lock, false)
+  })
+  it('онлайн-оплаты у страны нет — «магазин свяжется», без тревоги, без закрепления и опроса', () => {
+    const off = { text: 'unavailable', alert: false, lock: false, poll: false }
+    for (const flag of [null, 'failed', 'return'] as const) {
+      assert.deepEqual(orderPayNote({ paymentStatus: 'pending', paymentProvider: 'prodamus', flag, none: true }), off)
+    }
+    assert.deepEqual(orderPayNote({ paymentStatus: 'failed', paymentProvider: null, flag: null, none: true }), off)
   })
 })
 

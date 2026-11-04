@@ -8,7 +8,7 @@
  * его же берут браузерные компоненты и серверные ручки.
  */
 
-import type { ApiErrorCode } from './checkout'
+import type { ApiErrorCode, CountryProviders, PaymentProviders } from './checkout'
 
 /* ─── Признак в адресе ─────────────────────────────────────────────────── */
 
@@ -84,6 +84,49 @@ export function orderRefusal(detail: { code?: string; message?: string } | undef
   return 'invalid'
 }
 
+/* ─── Способы по стране покупателя ─────────────────────────────────────── */
+
+/**
+ * Страна покупателя для админки: код ISO из двух букв, прописными. Не код —
+ * страны нет: админка на такой ответила бы 400, а без страны отдаёт правило
+ * «остальных стран» (`*`).
+ */
+export function paymentCountry(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined
+  const code = raw.trim().toUpperCase()
+  return /^[A-Z]{2}$/.test(code) ? code : undefined
+}
+
+/**
+ * Список способов и страна для выдачи ссылки — одной парой (docs/21 §4
+ * админки): способ из списка России, запрошенный без страны, админка
+ * проверит по правилу `*` и откажет 422. Поэтому страна уходит в
+ * `/payments/init` только та, по которой взят список. Для страны списка нет
+ * (страна заказа не сохранилась в браузере, страна выпала из оформления на
+ * сайте) — список «остальных стран», и страна не уходит вовсе.
+ */
+export function providersFor(
+  all: CountryProviders,
+  country: string | null | undefined,
+): { providers: PaymentProviders; country?: string } {
+  const code = paymentCountry(country)
+  if (code && Object.prototype.hasOwnProperty.call(all.byCountry, code)) {
+    return { providers: all.byCountry[code], country: code }
+  }
+  return { providers: all.rest }
+}
+
+/**
+ * Какой способ отмечен. Выбор покупателя держится, пока страна его
+ * предлагает; сменил страну, и способа у неё нет (Т-Банк — только России) —
+ * отмечен способ страны по умолчанию, а не пропавшая радиокнопка.
+ */
+export function pickProvider(list: PaymentProviders, picked: string): string {
+  if (picked && list.providers.includes(picked)) return picked
+  if (list.default && list.providers.includes(list.default)) return list.default
+  return list.providers[0] ?? ''
+}
+
 /* ─── Ссылка на оплату ─────────────────────────────────────────────────── */
 
 /**
@@ -94,12 +137,19 @@ export function orderRefusal(detail: { code?: string; message?: string } | undef
  * задумалась дольше 2,5 с), и покупатель магазина с Продамусом по умолчанию
  * молча попадал в Т-Банк. Без `provider` админка сама берёт способ, которым
  * заказ уже начинали оплачивать, иначе способ магазина по умолчанию.
+ *
+ * `country` — та же страна, по которой витрина взяла список способов
+ * (`providersFor`). Без неё админка проверяет способ по правилу `*`.
  */
 export function paymentInitRequest(
   base: Record<string, string>,
   provider?: string,
+  country?: string,
 ): { path: '/payments/init'; body: Record<string, string> } {
-  return { path: '/payments/init', body: provider ? { ...base, provider } : base }
+  return {
+    path: '/payments/init',
+    body: { ...base, ...(provider ? { provider } : {}), ...(country ? { country } : {}) },
+  }
 }
 
 /** Что сказать у кнопки «Оплатить», когда ссылку не выдали. */
@@ -141,6 +191,10 @@ export function payFailure(status: number, payload: unknown, canChoose: boolean)
  * был. Тогда «ждём подтверждения от банка» — неправда (аудит B-04): сразу
  * «не удалось открыть оплату» и повтор. `undefined` — админка поля не отдаёт
  * (старее выбора способа), и судить по нему нельзя.
+ *
+ * `none` — онлайн-оплаты у страны покупателя нет (пустой список админки):
+ * «попробуйте ещё раз» вело бы в тупик, повторять нечем. Тогда честно —
+ * «заказ сохранён, магазин свяжется с вами». Пришедшие деньги важнее.
  */
 export function donePayView(args: {
   paymentStatus: string
@@ -148,13 +202,15 @@ export function donePayView(args: {
   flag: PaymentFlag
   polls: number
   max: number
-}): { text: 'paid' | 'failed' | 'notOpened' | 'pending' | 'pendingLong'; poll: boolean } {
+  none?: boolean
+}): { text: 'paid' | 'failed' | 'notOpened' | 'pending' | 'pendingLong' | 'unavailable'; poll: boolean } {
   const { paymentStatus: status } = args
   if (status === 'paid') return { text: 'paid', poll: false }
-  if (status === 'failed') return { text: 'failed', poll: false }
   const waitBank = args.polls < args.max
   // Деньги уже у банка: подтверждение в пути, что бы ни случилось со ссылкой.
   if (status === 'authorized') return waitBank ? { text: 'pending', poll: true } : { text: 'pendingLong', poll: false }
+  if (args.none) return { text: 'unavailable', poll: false }
+  if (status === 'failed') return { text: 'failed', poll: false }
   if (args.flag === 'error' || args.paymentProvider === null) return { text: 'notOpened', poll: false }
   if (status === 'pending' && waitBank) return { text: 'pending', poll: true }
   return { text: 'pendingLong', poll: false }
@@ -171,12 +227,17 @@ export function donePayView(args: {
  * оплатой (аудит B-06; админка в это время другой способ и не выдаст).
  * `poll` — перечитать заказ несколько раз: уведомление об оплате могло
  * задержаться, и «статус обновится сам» должно сбыться на экране.
+ *
+ * `none` — онлайн-оплаты у страны покупателя нет: кнопки «Оплатить» не будет,
+ * и над её местом — «заказ сохранён, магазин свяжется с вами» (docs/21 §4).
  */
 export function orderPayNote(args: {
   paymentStatus: string
   paymentProvider?: string | null
   flag: PaymentFlag
-}): { text: 'failed' | 'returned' | 'unpaid'; alert: boolean; lock: boolean; poll: boolean } {
+  none?: boolean
+}): { text: 'failed' | 'returned' | 'unpaid' | 'unavailable'; alert: boolean; lock: boolean; poll: boolean } {
+  if (args.none) return { text: 'unavailable', alert: false, lock: false, poll: false }
   if (args.flag === 'failed' || args.paymentStatus === 'failed') {
     return { text: 'failed', alert: args.flag === 'failed', lock: false, poll: false }
   }

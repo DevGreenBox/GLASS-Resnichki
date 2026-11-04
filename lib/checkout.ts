@@ -84,8 +84,10 @@ export type OrderRequest = {
   lang: Locale
   /**
    * Страна покупателя (ISO). Ручка заказа принимает только страны, где заказ
-   * оформляется на сайте (`servedOnline`); в админку поле не уходит — в её
-   * схеме заказа страны пока нет.
+   * оформляется на сайте (`servedOnline`). В заказ админки поле не уходит — в
+   * её схеме заказа страны пока нет, — а в выдачу ссылки на оплату уходит
+   * (`country` в `/payments/init`): по ней админка решает, каким способом
+   * платить.
    */
   country: string
   /**
@@ -229,10 +231,27 @@ export function validPhone(v: string): boolean {
  * порядке показа и тот, что отмечен заранее. Пустой список — админка списка не
  * дала (модуль выключен, админка старее выбора, не ответила): тогда выбора нет,
  * и способ решает сама админка.
+ *
+ * `none` — другое дело: админка ответила, и ответила пустым списком. Онлайн-
+ * оплаты у покупателя этой страны нет (docs/21 §4 админки), ссылку она не
+ * выдаст никаким способом, и предлагать «Оплатить» значит вести в тупик.
  */
-export type PaymentProviders = { providers: string[]; default: string | null }
+export type PaymentProviders = { providers: string[]; default: string | null; none?: true }
 
 export const NO_PROVIDERS: PaymentProviders = { providers: [], default: null }
+
+/** Ответ админки «онлайн-оплаты у этой страны нет» — пустой список, а не сбой. */
+export const NO_ONLINE: PaymentProviders = { providers: [], default: null, none: true }
+
+/**
+ * Списки способов по стране покупателя (docs/35 §5-тер админки: России —
+ * Т-Банк, остальным — Продамус). `byCountry` — для стран, где заказ
+ * оформляется на сайте; `rest` — без страны, по правилу «остальных стран»
+ * (`*`): для заказа, у которого страна в браузере не сохранилась.
+ */
+export type CountryProviders = { byCountry: Record<string, PaymentProviders>; rest: PaymentProviders }
+
+export const NO_COUNTRY_PROVIDERS: CountryProviders = { byCountry: {}, rest: NO_PROVIDERS }
 
 /**
  * Код провайдера по форме, а не по списку: список знает админка, и она же

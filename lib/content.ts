@@ -364,6 +364,13 @@ type Dict = {
      */
     paymentNote: string
     /**
+     * Онлайн-оплаты у страны покупателя нет: админка ответила ей пустым
+     * списком способов (docs/21 §4 админки). Заказ оформляется, оплату
+     * магазин обсудит с покупателем сам.
+     */
+    paymentNone: string
+    paymentNoneNote: string
+    /**
      * Способы онлайн-оплаты по коду провайдера админки. Код, которого здесь нет,
      * показывается как `providerOther` — см. `providerText`. Обещать можно
      * только то, что включено у магазина: у Продамуса это карты российских
@@ -461,6 +468,11 @@ type Dict = {
       returned: string
       /** Заказ создан, а ссылку на оплату админка не выдала: банка покупатель не видел. */
       notOpened: string
+      /**
+       * Онлайн-оплаты у страны заказа нет — вместо кнопки «Оплатить».
+       * Текст из контракта админки (docs/21 §4).
+       */
+      unavailable: string
       /** Подпись выбора способа у кнопки «Оплатить». */
       method: string
       errConflict: string
@@ -878,6 +890,8 @@ const ru: Dict = {
     paymentOnlineNote:
       'После подтверждения откроется защищённая платёжная страница. Списание в рублях; платёжные данные остаются у платёжного сервиса и вашего банка — магазин их не получает.',
     paymentNote: 'Списание в рублях. Платёжные данные остаются у платёжного сервиса и вашего банка — магазин их не получает.',
+    paymentNone: 'Онлайн-оплата сейчас недоступна',
+    paymentNoneNote: 'Заказ можно оформить: он сохранится, и магазин свяжется с вами, чтобы договориться об оплате.',
     providers: {
       tbank: { title: 'Банковской картой', note: 'Оплата на защищённой странице Т-Банка' },
       prodamus: {
@@ -956,6 +970,7 @@ const ru: Dict = {
       unpaid: 'Заказ ждёт оплаты.',
       returned: 'Заказ ждёт оплаты. Если вы уже оплатили — статус обновится сам.',
       notOpened: 'Не удалось открыть оплату. Заказ сохранён — попробуйте ещё раз.',
+      unavailable: 'Онлайн-оплата сейчас недоступна, заказ сохранён — магазин свяжется с вами.',
       method: 'Способ оплаты',
       errConflict: 'Заказ уже оплачен или оплата идёт прямо сейчас. Обновите страницу через минуту.',
       errPay: 'Не удалось открыть оплату. Попробуйте ещё раз или напишите нам — заказ сохранён.',
@@ -1367,6 +1382,8 @@ const en: Dict = {
     paymentOnlineNote:
       'After you confirm, a secure payment page opens. Charged in roubles; your payment details stay with the payment provider and your bank — the shop never receives them.',
     paymentNote: 'Charged in roubles. Your payment details stay with the payment provider and your bank — the shop never receives them.',
+    paymentNone: 'Online payment is not available right now',
+    paymentNoneNote: 'You can still place the order: it will be saved, and the shop will contact you to arrange payment.',
     providers: {
       tbank: { title: 'By bank card', note: 'Paid on a secure T-Bank page' },
       prodamus: {
@@ -1445,6 +1462,7 @@ const en: Dict = {
       unpaid: 'The order is awaiting payment.',
       returned: 'The order is awaiting payment. If you have already paid, the status will update on its own.',
       notOpened: 'We could not open the payment page. Your order is saved — please try again.',
+      unavailable: 'Online payment is not available right now. Your order is saved — the shop will contact you.',
       method: 'Payment method',
       errConflict: 'The order is already paid or a payment is in progress. Refresh the page in a minute.',
       errPay: 'Could not open the payment. Try again or write to us — your order is saved.',
@@ -1856,6 +1874,8 @@ const ar: Dict = {
     paymentOnlineNote:
       'بعد التأكيد تُفتح صفحة دفع آمنة. يُخصم المبلغ بالروبل، وتبقى بيانات الدفع لدى مزوّد خدمة الدفع ومصرفك ولا يتلقّاها المتجر.',
     paymentNote: 'يُخصم المبلغ بالروبل. تبقى بيانات الدفع لدى مزوّد خدمة الدفع ومصرفك ولا يتلقّاها المتجر.',
+    paymentNone: 'الدفع الإلكتروني غير متاح الآن',
+    paymentNoneNote: 'يمكنك إتمام الطلب: سيُحفظ طلبك وسيتواصل معك المتجر للاتفاق على الدفع.',
     providers: {
       tbank: { title: 'بالبطاقة المصرفية', note: 'الدفع عبر صفحة آمنة لبنك T-Bank' },
       prodamus: {
@@ -1934,6 +1954,7 @@ const ar: Dict = {
       unpaid: 'الطلب بانتظار الدفع.',
       returned: 'الطلب بانتظار الدفع. إذا كنت قد دفعت بالفعل فستتحدّث الحالة تلقائياً.',
       notOpened: 'تعذّر فتح صفحة الدفع. طلبك محفوظ — حاول مرة أخرى.',
+      unavailable: 'الدفع الإلكتروني غير متاح الآن. طلبك محفوظ — سيتواصل معك المتجر.',
       method: 'طريقة الدفع',
       errConflict: 'الطلب مدفوع بالفعل أو أن الدفع جارٍ الآن. حدّث الصفحة بعد دقيقة.',
       errPay: 'تعذّر فتح صفحة الدفع. حاول مرة أخرى أو راسلنا — طلبك محفوظ.',

@@ -13,12 +13,18 @@
  * оплачивают другим способом, не оформляя заново. Без поля админка продолжит
  * тем способом, которым заказ уже начинали оплачивать.
  *
+ * `country` в теле — страна, с которой заказ оформляли (браузер помнит её
+ * рядом с ключом заказа, lib/orders-store), та же, по которой у кнопки взят
+ * список способов. Уходит в админку как есть: способ, закрытый для страны,
+ * она не выдаст. Нет страны — правило «остальных стран».
+ *
  * Ключ заказа — заголовком `X-Order-Token`, как у статуса заказа: в адресе он
  * осел бы в журналах и в Referer. Сумму витрина не передаёт — её считает
  * админка по заказу в базе.
  */
 
 import { errJson, failJson, initPayment, okJson, parseProvider, readJson } from '@/lib/admik'
+import { paymentCountry } from '@/lib/checkout-pay'
 import { LOCALES } from '@/lib/i18n'
 
 export const dynamic = 'force-dynamic'
@@ -35,7 +41,14 @@ export async function POST(
   const body = (await readJson(request)) ?? {}
   const lang = LOCALES.find((l) => l === body.lang) ?? LOCALES[0]
 
-  const res = await initPayment(request, lang, number, token, parseProvider(body.provider))
+  const res = await initPayment(
+    request,
+    lang,
+    number,
+    token,
+    parseProvider(body.provider),
+    paymentCountry(body.country),
+  )
   if (!res.ok) {
     // 409 у этой ручки админки — «уже оплачен», «оплата идёт» или «заказ
     // изменился», а не нехватка остатка, как у оформления. 409 со сроком

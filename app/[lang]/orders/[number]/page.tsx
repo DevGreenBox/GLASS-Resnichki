@@ -7,8 +7,8 @@ import { Header } from '@/components/site/Header'
 import { Footer } from '@/components/site/Footer'
 import { OrderStatusView } from '@/components/site/OrderStatusView'
 import { isOnlinePayment, paymentMethod } from '@/lib/admik'
-import { getPaymentProviders } from '@/lib/admik-payments'
-import { NO_PROVIDERS } from '@/lib/checkout'
+import { getCountryProviders } from '@/lib/admik-payments'
+import { NO_COUNTRY_PROVIDERS } from '@/lib/checkout'
 
 /**
  * Статус заказа: `/<язык>/orders/<номер>`.
@@ -25,7 +25,9 @@ import { NO_PROVIDERS } from '@/lib/checkout'
  * Список способов онлайн-оплаты сервер берёт заранее (под минутным кэшем,
  * lib/admik-payments): кнопка «Оплатить» даёт выбрать способ сразу, без
  * второго запроса из браузера и без выбора, появляющегося через секунду.
- * Магазин принимает оплату при получении — кнопки нет, и список не нужен.
+ * Списки — по странам: страну заказа помнит только браузер, и кнопка берёт
+ * список своей страны сама. Магазин принимает оплату при получении — кнопки
+ * нет, и список не нужен.
  */
 export async function generateMetadata({
   params,
@@ -49,7 +51,7 @@ export default async function OrderPage({
 }) {
   const { lang, number } = await params
   if (!isLocale(lang)) notFound()
-  const providers = isOnlinePayment(paymentMethod()) ? await getPaymentProviders() : NO_PROVIDERS
+  const providers = isOnlinePayment(paymentMethod()) ? await getCountryProviders() : NO_COUNTRY_PROVIDERS
 
   return (
     <>

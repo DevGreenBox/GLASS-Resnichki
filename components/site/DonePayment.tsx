@@ -3,9 +3,9 @@
 import { useEffect, useState } from 'react'
 import { CONTENT } from '@/lib/content'
 import type { Locale } from '@/lib/i18n'
-import { orderToken } from '@/lib/orders-store'
-import { NO_PROVIDERS, isPayable, type OrderState, type PaymentProviders } from '@/lib/checkout'
-import { donePayView, type PaymentFlag } from '@/lib/checkout-pay'
+import { orderCountry, orderToken } from '@/lib/orders-store'
+import { NO_COUNTRY_PROVIDERS, isPayable, type CountryProviders, type OrderState } from '@/lib/checkout'
+import { donePayView, providersFor, type PaymentFlag } from '@/lib/checkout-pay'
 import { PayButton } from '@/components/site/PayButton'
 
 /** Сколько раз перечитать заказ, пока банк не подтвердил оплату, и с каким шагом. */
@@ -26,18 +26,22 @@ const POLL_MS = 3000
  * оплаты) — сразу «не удалось открыть оплату» и повтор, без «ждём
  * подтверждения от банка» (аудит B-04). Правило — lib/checkout-pay.
  *
+ * Способы у кнопки — страны, с которой заказ оформлен (браузер помнит её
+ * рядом с ключом). Онлайн-оплаты у этой страны нет — ни повтора, ни «не
+ * удалось открыть»: «заказ сохранён, магазин свяжется с вами».
+ *
  * Заказ «при получении» здесь ничего не показывает: платить онлайн нечего.
  */
 export function DonePayment({
   lang,
   number,
-  providers = NO_PROVIDERS,
+  providers = NO_COUNTRY_PROVIDERS,
   flag = null,
 }: {
   lang: Locale
   number: string
-  /** Способы онлайн-оплаты магазина — для выбора у кнопки «Оплатить». */
-  providers?: PaymentProviders
+  /** Способы онлайн-оплаты магазина по странам — для выбора у кнопки «Оплатить». */
+  providers?: CountryProviders
   /** Признак `payment=` в адресе: `error` — оформление не получило ссылку. */
   flag?: PaymentFlag
 }) {
@@ -66,6 +70,9 @@ export function DonePayment({
     return () => ctrl.abort()
   }, [number, polls, reload])
 
+  // Страну читаем, когда заказ уже загружен: это происходит только в
+  // браузере, и разметка сервера с первой отрисовкой не разойдётся.
+  const pay = order ? providersFor(providers, orderCountry(number)) : null
   const view = order
     ? donePayView({
         paymentStatus: order.paymentStatus,
@@ -73,6 +80,7 @@ export function DonePayment({
         flag,
         polls,
         max: POLLS,
+        none: pay?.providers.none,
       })
     : null
   const waiting = view?.poll ?? false
@@ -92,11 +100,12 @@ export function DonePayment({
       <p className={view.text === 'paid' ? 't-h3' : 't-lead'} aria-live="polite">
         {p[view.text]}
       </p>
-      {isPayable(order) && !waiting ? (
+      {isPayable(order) && !waiting && pay && !pay.providers.none ? (
         <PayButton
           lang={lang}
           number={number}
-          providers={providers}
+          providers={pay.providers}
+          country={pay.country}
           current={order.paymentProvider ?? null}
           label={view.text === 'notOpened' ? CONTENT[lang].checkout.status.retry : undefined}
           onConflict={() => {

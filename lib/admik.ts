@@ -313,7 +313,9 @@ export type AdmikPayment = { provider?: unknown; paymentUrl?: unknown }
  * Ручка одна — `/payments/init` (lib/checkout-pay, `paymentInitRequest`).
  * `provider` — когда покупатель выбирал; без него админка продолжит способом,
  * которым заказ уже начинали оплачивать, иначе возьмёт способ магазина по
- * умолчанию. Список способов (`GET /payments/providers`) здесь больше не
+ * умолчанию. `country` — страна покупателя, та же, по которой взят список
+ * способов: способ, закрытый для неё, админка не выдаст (422); без страны
+ * проверяет по правилу «остальных стран». Список способов (`GET /payments/providers`) здесь больше не
  * нужен: раньше пустой список — холодный кэш, медленный ответ — уводил в
  * старую `/payments/tbank/init`, то есть в Т-Банк мимо Продамуса магазина по
  * умолчанию (аудит B-10). Выбор способа на экране список по-прежнему решает.
@@ -332,8 +334,9 @@ export async function initPayment(
   number: string,
   accessToken: string,
   provider?: string,
+  country?: string,
 ): Promise<AdmikResult<AdmikPayment>> {
-  const req = paymentInitRequest(paymentInitBody(request, lang, number, accessToken), provider)
+  const req = paymentInitRequest(paymentInitBody(request, lang, number, accessToken), provider, country)
   const res = await admik<AdmikPayment>(req.path, { method: 'POST', body: req.body })
   if (res.ok && provider && res.data?.provider !== provider) {
     console.error(

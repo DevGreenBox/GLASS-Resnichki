@@ -7,8 +7,8 @@ import { Header } from '@/components/site/Header'
 import { Footer } from '@/components/site/Footer'
 import { DonePayment } from '@/components/site/DonePayment'
 import { isOnlinePayment, paymentMethod } from '@/lib/admik'
-import { getPaymentProviders } from '@/lib/admik-payments'
-import { NO_PROVIDERS } from '@/lib/checkout'
+import { getCountryProviders } from '@/lib/admik-payments'
+import { NO_COUNTRY_PROVIDERS } from '@/lib/checkout'
 import { paymentFlag } from '@/lib/checkout-pay'
 
 /**
@@ -19,9 +19,10 @@ import { paymentFlag } from '@/lib/checkout-pay'
  * этой страницы ключу не место — она открыта в истории браузера и попадает в
  * журналы, а заказ по ключу открывается без всякой проверки.
  *
- * Страница серверная: кроме номера, ей нужен только список способов
- * онлайн-оплаты — для выбора у кнопки «Оплатить», если оплата не прошла. При
- * оплате на месте его не спрашиваем: кнопки «Оплатить» там не бывает.
+ * Страница серверная: кроме номера, ей нужны только списки способов
+ * онлайн-оплаты по странам — для выбора у кнопки «Оплатить», если оплата не
+ * прошла (страну заказа помнит браузер). При оплате на месте их не
+ * спрашиваем: кнопки «Оплатить» там не бывает.
  * `payment=error` ставит оформление, когда заказ создан, а ссылку на оплату
  * админка не выдала: тогда сразу «не удалось открыть оплату» и повтор.
  */
@@ -49,7 +50,7 @@ export default async function CheckoutDonePage({
   if (!isLocale(lang)) notFound()
   const { number, payment } = await searchParams
   const providers =
-    number && isOnlinePayment(paymentMethod()) ? await getPaymentProviders() : NO_PROVIDERS
+    number && isOnlinePayment(paymentMethod()) ? await getCountryProviders() : NO_COUNTRY_PROVIDERS
   const t = CONTENT[lang]
   const d = t.checkout.done
 

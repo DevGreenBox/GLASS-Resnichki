@@ -19,6 +19,13 @@
  * в БД, витрина её не передаёт. Ссылку выдать не удалось — заказ всё равно
  * создан, и ответ говорит об этом признаком `paymentError`.
  *
+ * Страна покупателя уходит и в ссылку (`country` в `/payments/init`): способы
+ * у каждой страны свои, и список на оформлении взят по ней же. Админка
+ * ответила стране пустым списком — онлайн-оплаты у неё нет: заказ создаётся,
+ * а ссылку не просим вовсе (админка откажет 422). Это не сбой — признака
+ * `paymentError` нет, и «заказ принят» пишет «магазин свяжется с вами», а не
+ * «не удалось открыть оплату» с повтором, который не сработает никогда.
+ *
  * Отказ админки в заказе (422) называем по причине: нулевой итог при
  * онлайн-оплате, выключенный приём платежей, доставка, промокод, позиция
  * (lib/checkout-pay, `orderRefusal`). Раньше на всё это покупатель читал
@@ -49,6 +56,7 @@ import {
   str,
 } from '@/lib/admik'
 import { getCatalog } from '@/lib/admik-catalog'
+import { getPaymentProviders } from '@/lib/admik-payments'
 import { validEmail, validName, validPhone, type OrderCreated } from '@/lib/checkout'
 import { orderRefusal } from '@/lib/checkout-pay'
 import { servedOnline } from '@/lib/checkout-delivery'
@@ -159,10 +167,12 @@ export async function POST(request: Request): Promise<Response> {
     currency: typeof res.data?.currency === 'string' ? res.data.currency : 'RUB',
   }
 
-  if (isOnlinePayment(method)) {
+  // Онлайн-оплаты у страны нет (пустой список админки, под тем же кэшем, что
+  // на оформлении) — ссылку не просим: заказ ждёт, пока магазин свяжется.
+  if (isOnlinePayment(method) && !(await getPaymentProviders(country)).none) {
     // На повтор оформления (тот же Idempotency-Key, админка вернула прежний
     // заказ) админка отдаёт ту же живую ссылку, а не создаёт второй платёж.
-    const pay = await initPayment(request, lang, number, accessToken, provider)
+    const pay = await initPayment(request, lang, number, accessToken, provider, country)
     // Заказ уже создан, и отменять его из-за неудавшейся инициации оплаты
     // нельзя. Витрина покажет «заказ принят» с «не удалось открыть оплату» и
     // кнопкой повтора — покупатель повторит сам, а в журнале останется причина.

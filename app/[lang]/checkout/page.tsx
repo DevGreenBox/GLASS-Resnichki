@@ -6,9 +6,9 @@ import { Header } from '@/components/site/Header'
 import { Footer } from '@/components/site/Footer'
 import { CheckoutView } from '@/components/site/CheckoutView'
 import { isOnlinePayment, paymentMethod } from '@/lib/admik'
-import { getPaymentProviders } from '@/lib/admik-payments'
+import { getCountryProviders } from '@/lib/admik-payments'
 import { getSeller } from '@/lib/admik-seller'
-import { NO_PROVIDERS } from '@/lib/checkout'
+import { NO_COUNTRY_PROVIDERS } from '@/lib/checkout'
 
 /*
   Способ оплаты задаёт окружение сервера (ADMIK_PAYMENT_METHOD), а у [lang]
@@ -19,7 +19,8 @@ import { NO_PROVIDERS } from '@/lib/checkout'
   Список способов онлайн-оплаты (Т-Банк, Продамус) — из админки, под минутным
   кэшем (lib/admik-payments): `revalidate` у запроса действует и на
   динамической странице, поэтому, пока админка отдаёт список, открытие
-  оформления не стоит ей запроса.
+  оформления не стоит ей запроса. Списки — по каждой стране, где заказ
+  оформляется на сайте: страну покупатель выбирает здесь же, в браузере.
 */
 export const dynamic = 'force-dynamic'
 
@@ -49,7 +50,7 @@ export default async function CheckoutPage({ params }: { params: Promise<{ lang:
   if (!isLocale(lang)) notFound()
   const online = isOnlinePayment(paymentMethod())
   // При оплате на месте выбирать нечего — и спрашивать админку незачем.
-  const providers = online ? await getPaymentProviders() : NO_PROVIDERS
+  const providers = online ? await getCountryProviders() : NO_COUNTRY_PROVIDERS
   // Контакты продавца — для стран, куда заказ пока принимает менеджер. Подвал
   // зовёт тот же `getSeller` (React `cache`), лишнего запроса в админку нет.
   // В браузер уходят только телефон и почта: пропсы клиентского компонента

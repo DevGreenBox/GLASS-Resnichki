@@ -31,6 +31,10 @@ import { PaymentChoice } from '@/components/site/PaymentChoice'
  * кнопкой «сменить способ можно через N мин, если уже оплатили — не платите
  * повторно», а кнопка открывает ту же ссылку. Другой способ в этот момент не
  * предлагаем — вторая оплата стала бы двойной (аудит B-06).
+ *
+ * Страна (`country`) — та, по которой родитель взял `providers` (lib/checkout-pay,
+ * `providersFor`): с ней же уходит запрос ссылки, иначе админка проверит
+ * способ по правилу «остальных стран» и откажет в способе из списка страны.
  */
 export function PayButton({
   lang,
@@ -41,12 +45,15 @@ export function PayButton({
   current = null,
   lock = false,
   label,
+  country,
 }: {
   lang: Locale
   number: string
   onConflict?: () => void
   ghost?: boolean
   providers?: PaymentProviders
+  /** Страна покупателя, по которой взят `providers`; нет — без страны. */
+  country?: string
   /** Кем заказ начинали оплачивать — `paymentProvider` заказа. */
   current?: string | null
   /** Платить тем же способом (`current`), без выбора. */
@@ -79,7 +86,7 @@ export function PayButton({
       const res = await fetch(`/api/orders/${encodeURIComponent(number)}/pay`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-order-token': token },
-        body: JSON.stringify({ lang, ...(send ? { provider: send } : {}) }),
+        body: JSON.stringify({ lang, ...(send ? { provider: send } : {}), ...(country ? { country } : {}) }),
       })
       const payload: unknown = await res.json().catch(() => null)
       const url = (payload as { data?: { paymentUrl?: unknown } } | null)?.data?.paymentUrl
