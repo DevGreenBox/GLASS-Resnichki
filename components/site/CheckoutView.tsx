@@ -20,6 +20,7 @@ import { useStore } from '@/components/StoreProvider'
 import { Choice } from '@/components/site/Choice'
 import { PaymentChoice } from '@/components/site/PaymentChoice'
 import { PhotoBlank } from '@/components/site/PhotoBlank'
+import { PvzList } from '@/components/site/PvzList'
 import { RecentOrders, useRecentOrders } from '@/components/site/RecentOrders'
 import { Select } from '@/components/site/Select'
 import { SellerContacts } from '@/components/site/SellerContacts'
@@ -53,11 +54,15 @@ import {
 import { usePageRestore } from '@/lib/page-restore'
 import {
   CITY_MIN,
+  cityExample,
+  cityLabel,
   cityProblem,
+  citySearch,
   cityState,
   deliveryChoice,
   deliveryLine,
   emptyPlace,
+  foldTwins,
   pickCity,
   placeIn,
   pvzState,
@@ -183,9 +188,19 @@ export function CheckoutView({
     состояние под сменившееся значение, без эффекта и без кадра с Москвой
     «из Испании». Расчёт сбрасывается вместе с ним: его ключ — тело запроса,
     а в нём теперь нет доставки.
+
+    Город и пункт после сброса — новые, пустые поля: «выберите город из
+    списка» под ними — как под любым незаполненным полем, после ухода из
+    него или отправки. Раньше поле, тронутое ещё в прежней стране, краснело
+    сразу после смены страны, до всяких действий покупателя (живая проверка
+    04.11.2026).
   */
   const [placeState, setPlace] = useState<Place>(() => emptyPlace(country))
-  if (placeState.country !== country) setPlace(emptyPlace(country))
+  if (placeState.country !== country) {
+    setPlace(emptyPlace(country))
+    setTouched((prev) => ({ ...prev, city: false, pvz: false }))
+    setQuiet((prev) => ({ ...prev, city: true, pvz: true }))
+  }
   const place = placeIn(placeState, country)
   const { city, input: cityInput, pvzCode } = place
 
@@ -212,13 +227,18 @@ export function CheckoutView({
   // Повтор пунктов выдачи, как и подсказок, — сменой числа.
   const [pvzTry, setPvzTry] = useState(0)
 
-  const cityQuery = cityInput.trim()
+  // Ищем по названию: регион, который встал в поле с выбранной подсказкой,
+  // поиску не нужен (`citySearch`).
+  const cityQuery = citySearch(cityInput)
   // Подсказки ищутся в стране покупателя: «Минск» у белоруса — столица, а не
   // посёлок под Красноярском. Поле есть только в странах, где заказ
   // оформляется на сайте, а это все — зона СДЭК.
   const hintCountry = country
   const cityNow = cityState({ query: cityQuery, country: hintCountry, cityCode: city.code, hints: cityHints })
-  const suggestions = listOpen && cityNow === 'pick' ? cityHints.items : []
+  // Двойники «Краснодарский · Краснодарский край» — одной строкой (`foldTwins`).
+  const suggestions = listOpen && cityNow === 'pick' ? foldTwins(cityHints.items) : []
+  // Пример города для подсказки и пустого поля — из страны покупателя.
+  const example = cityExample(country)
   const pvzNow = pvzState({ cityCode: city.code, pvzCode, loaded: pvzData })
   const points = delivery === 'pvz' && (pvzNow === 'pick' || pvzNow === 'chosen') ? (pvzData?.points ?? []) : []
 
@@ -462,7 +482,7 @@ export function CheckoutView({
     name: validName(name) ? '' : c.badName,
     email: validEmail(email) ? '' : c.badEmail,
     phone: validPhone(phone) ? '' : c.badPhone,
-    city: cityIssue ? c[cityIssue.text] : '',
+    city: cityIssue ? c[cityIssue.text].replace('{city}', example) : '',
     address: delivery === 'courier' && !address.trim() ? c.badAddress : '',
     // Пока город не выбран, пунктов на экране нет, и просить пункт рано:
     // ошибку и фокус забирает поле «Город». Красная строка «выберите пункт» —
@@ -776,7 +796,10 @@ export function CheckoutView({
           ) : null}
 
           {/* ─── Доставка ─── */}
-          <fieldset className={served ? 'mt-12 border-t border-[var(--color-rule)] pt-8' : undefined}>
+          {/* `min-w-0`: у fieldset по умолчанию `min-inline-size: min-content`,
+              и самая длинная строка внутри раздвигала всю колонку формы —
+              в Москве страница становилась шире 390 px. */}
+          <fieldset className={`min-w-0${served ? ' mt-12 border-t border-[var(--color-rule)] pt-8' : ''}`}>
             <legend className="t-h3">{c.delivery}</legend>
 
             {/* Страна — здесь же, а не только в подвале: от неё зависят
@@ -834,7 +857,8 @@ export function CheckoutView({
                   <Field
                     id="co-city"
                     label={c.city}
-                    hint={c.cityHint}
+                    hint={c.cityHint.replace('{city}', example)}
+                    placeholder={example}
                     value={cityInput}
                     onChange={(v) => {
                       // Любая правка снимает выбор: код был у выбранного
@@ -899,7 +923,7 @@ export function CheckoutView({
                               document.getElementById('co-city')?.focus()
                             }}
                           >
-                            {item.region ? `${item.name} · ${item.region}` : item.name}
+                            {cityLabel(item)}
                           </button>
                         </li>
                       ))}
@@ -970,26 +994,18 @@ export function CheckoutView({
                         </button>
                       </>
                     ) : (
-                      <div
-                        className="mt-2 flex max-h-72 flex-col gap-px overflow-y-auto"
-                        role="group"
-                        aria-labelledby="co-pvz-label"
-                      >
-                        {points.map((point) => (
-                          <Choice
-                            key={point.code}
-                            name="co-pvz"
-                            id={point.code === points[0].code ? 'co-pvz' : undefined}
-                            checked={pvzCode === point.code}
-                            onChange={() => {
-                              setPlace((p) => ({ ...placeIn(p, country), pvzCode: point.code }))
-                              setTouched((prev) => ({ ...prev, pvz: true }))
-                            }}
-                            title={point.address}
-                            note={point.workTime ?? undefined}
-                          />
-                        ))}
-                      </div>
+                      // Поиск и показ по страницам — свои у каждого города: `key`.
+                      <PvzList
+                        key={city.code}
+                        lang={lang}
+                        points={points}
+                        value={pvzCode}
+                        labelId="co-pvz-label"
+                        onPick={(code) => {
+                          setPlace((p) => ({ ...placeIn(p, country), pvzCode: code }))
+                          setTouched((prev) => ({ ...prev, pvz: true }))
+                        }}
+                      />
                     )}
                     {pvzNow === 'pick' && shows('pvz') ? (
                       <p className="t-label pt-2" style={{ color: 'var(--color-sale)' }}>

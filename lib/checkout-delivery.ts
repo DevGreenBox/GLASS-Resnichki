@@ -14,7 +14,7 @@
  * Импорты здесь только типовые: файл исполняет `node --test` без сборки.
  */
 
-import type { CdekCity, CheckoutItem, DeliveryChoice, DeliveryType, Quote } from './checkout'
+import type { CdekCity, CdekPvz, CheckoutItem, DeliveryChoice, DeliveryType, Quote } from './checkout'
 
 /* ─── Страна ───────────────────────────────────────────────────────────── */
 
@@ -73,9 +73,84 @@ export function typeCity(place: Place, input: string): Place {
   return { ...place, input, city: { name: input, code: null }, pvzCode: '' }
 }
 
-/** Выбор подсказки. Пункт прежнего города к новому не относится. */
-export function pickCity(place: Place, item: Pick<CdekCity, 'name' | 'code'>): Place {
-  return { ...place, input: item.name, city: { name: item.name, code: item.code }, pvzCode: '' }
+/**
+ * Выбор подсказки. Пункт прежнего города к новому не относится.
+ *
+ * В поле встаёт подсказка целиком, с регионом (`cityLabel`): «Октябрьских» у
+ * СДЭК десятки, и голое название после выбора не говорило, который из них
+ * выбран. В расчёт и заказ уходят название и код — без региона.
+ */
+export function pickCity(place: Place, item: Pick<CdekCity, 'name' | 'code' | 'region'>): Place {
+  return { ...place, input: cityLabel(item), city: { name: item.name, code: item.code }, pvzCode: '' }
+}
+
+/* ─── Подсказки города ─────────────────────────────────────────────────── */
+
+/**
+ * Разделитель названия и региона в подсказке и в поле. В названиях городов
+ * СДЭК средней точки не бывает, поэтому по ней же поле и разбирается обратно
+ * (`citySearch`).
+ */
+const CITY_SEP = ' · '
+
+/**
+ * Подсказка словами: «Октябрьский · Башкортостан». Регион, совпавший с
+ * названием (у Москвы и Петербурга СДЭК так и пишет), не повторяем: «Москва ·
+ * Москва» ничего не различает.
+ */
+export function cityLabel(item: Pick<CdekCity, 'name' | 'region'>): string {
+  const region = item.region?.trim()
+  return region && region !== item.name.trim() ? `${item.name}${CITY_SEP}${region}` : item.name
+}
+
+/**
+ * Что искать по тексту поля. После выбора в поле «Октябрьский · Башкортостан»;
+ * покупатель стёр букву региона — ищем снова «Октябрьский», а не всю строку:
+ * такой у СДЭК нет, и под полем встало бы «такого города нет».
+ */
+export function citySearch(input: string): string {
+  const at = input.indexOf(CITY_SEP.trim())
+  return (at < 0 ? input : input.slice(0, at)).trim()
+}
+
+const fold = (s: string | null | undefined) => (s ?? '').trim().toLowerCase().replaceAll('ё', 'е')
+
+/**
+ * Подсказки без двойников. СДЭК отдаёт, например, два «Краснодарский ·
+ * Краснодарский край» с разными кодами (живая проверка 04.11.2026): район,
+ * который их различает, админка из ответа СДЭК не передаёт — у витрины есть
+ * только название, регион и код. Код покупателю ничего не говорит, и две
+ * одинаковые строки выбрать осмысленно нельзя, поэтому остаётся первая: СДЭК
+ * ставит крупный населённый пункт раньше. Одноимённые города разных регионов
+ * («Октябрьский» в Башкортостане и в Подмосковье) различает регион — они
+ * остаются оба.
+ */
+export function foldTwins<T extends Pick<CdekCity, 'name' | 'region'>>(items: readonly T[]): T[] {
+  const seen = new Set<string>()
+  return items.filter((item) => {
+    const key = `${fold(item.name)}|${fold(item.region)}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
+/**
+ * Пример города в подсказке «введите по-русски, например …» и в пустом поле —
+ * в стране покупателя: «Алматы» россиянину звучало странно (живая проверка
+ * 04.11.2026). Названия — как их знает СДЭК, по-русски, на всех трёх
+ * витринах: так их и надо вводить.
+ */
+const CITY_EXAMPLE: Readonly<Record<string, string>> = {
+  RU: 'Москва',
+  BY: 'Минск',
+  KZ: 'Алматы',
+  AM: 'Ереван',
+  KG: 'Бишкек',
+}
+
+export function cityExample(country: string): string {
+  return CITY_EXAMPLE[country] ?? CITY_EXAMPLE.RU
 }
 
 /* ─── Доставка в расчёте ───────────────────────────────────────────────── */
@@ -223,6 +298,65 @@ export function pvzState(args: {
   if (fresh.failed) return 'failed'
   if (!fresh.points.length) return 'empty'
   return args.pvzCode ? 'chosen' : 'pick'
+}
+
+/**
+ * Сколько пунктов показывать сразу и сколько добавляет «Показать ещё». В
+ * Москве у СДЭК 512 пунктов (живая проверка 04.11.2026): все разом — это
+ * полтысячи радиокнопок в рамке высотой в пять, и свой пункт искали
+ * прокруткой.
+ */
+export const PVZ_PAGE = 30
+
+/** С какого числа пунктов над списком строка поиска. В городе с тремя пунктами она только мешает. */
+export const PVZ_SEARCH_FROM = 10
+
+/** Текст для сравнения: регистр, «ё», знаки препинания и лишние пробелы не важны. */
+function plain(s: string): string {
+  return fold(s)
+    .replace(/[.,;:!?«»"'()[\]/\\№#–—-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/**
+ * Пункты, подходящие под строку поиска. Каждое слово запроса должно найтись в
+ * адресе, названии или коде пункта — в любом порядке: «братиславская 14»,
+ * «109451», «марьино» (метро СДЭК пишет в названии пункта не всегда, отдельно
+ * его админка не передаёт). Пустая строка — все пункты.
+ */
+export function filterPoints<T extends Pick<CdekPvz, 'code' | 'name' | 'address'>>(
+  points: readonly T[],
+  query: string,
+): T[] {
+  const words = plain(query).split(' ').filter(Boolean)
+  if (!words.length) return [...points]
+  return points.filter((p) => {
+    const text = plain(`${p.address} ${p.name} ${p.code}`)
+    return words.every((w) => text.includes(w))
+  })
+}
+
+/**
+ * Что видно в списке пунктов: подходящие под поиск, не больше `shown`.
+ * Выбранный пункт виден всегда — первым, если поиск или предел его скрыли:
+ * иначе выбор был бы, а отмеченной строки на экране — нет. `found` — сколько
+ * подходит под поиск, `rest` — сколько из них ещё не показано.
+ */
+export function pvzView<T extends Pick<CdekPvz, 'code' | 'name' | 'address'>>(args: {
+  points: readonly T[]
+  query: string
+  shown: number
+  chosen: string
+}): { list: T[]; found: number; rest: number } {
+  const found = filterPoints(args.points, args.query)
+  const page = found.slice(0, Math.max(0, args.shown))
+  const chosen = args.chosen ? args.points.find((p) => p.code === args.chosen) : undefined
+  return {
+    list: chosen && !page.includes(chosen) ? [chosen, ...page] : page,
+    found: found.length,
+    rest: found.length - page.length,
+  }
 }
 
 /* ─── Строка «Доставка» ────────────────────────────────────────────────── */

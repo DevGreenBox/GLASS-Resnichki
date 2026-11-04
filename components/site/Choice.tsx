@@ -12,10 +12,18 @@ import { useId } from 'react'
  * Радиокнопка настоящая, а не нарисованная: строки с одним `name` — одна
  * группа, и браузер сам водит по ней стрелками, а Tab попадает в отмеченную.
  *
- * `note` — короткая справка справа (часы пункта выдачи), `hint` — строка под
- * названием (что откроется при оплате). Подсказка подключена описанием, а не
- * именем: экранный диктор называет пункт коротко — «Картой или по СБП,
- * переключатель», — а пояснение читает следом, отдельно от имени.
+ * `hint` — строка под названием: что откроется при оплате, тип и часы пункта
+ * выдачи. Подсказка подключена описанием, а не именем: экранный диктор
+ * называет пункт коротко — «Картой или по СБП, переключатель», — а пояснение
+ * читает следом, отдельно от имени.
+ *
+ * Справки сбоку от названия нет намеренно. Часы пункта выдачи стояли там
+ * колонкой, которая не сжимается, и на 390 px зажимали адрес в 170 px, а сами
+ * обрезались рамкой — в арабской витрине левой (живая проверка 04.11.2026).
+ * Всё, что длиннее слова, идёт строкой под названием и переносится.
+ *
+ * `title` и `hint` — не только строки: адрес пункта на кириллице в арабской
+ * витрине передаётся в `<bdi>`, иначе индекс уезжает в конец строки.
  *
  * `disabled` — пока выбранное уже ушло на сервер (заказ отправляется): строка
  * не должна обещать, что выбор ещё можно поменять.
@@ -26,7 +34,6 @@ export function Choice({
   checked,
   onChange,
   title,
-  note,
   hint,
   disabled = false,
 }: {
@@ -34,9 +41,8 @@ export function Choice({
   id?: string
   checked: boolean
   onChange: () => void
-  title: string
-  note?: string
-  hint?: string
+  title: React.ReactNode
+  hint?: React.ReactNode
   disabled?: boolean
 }) {
   const uid = useId()
@@ -45,33 +51,30 @@ export function Choice({
 
   return (
     <label
-      className={`flex items-start justify-between gap-4 border px-3 py-3 ${disabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}
+      className={`flex items-start gap-3 border px-3 py-3 ${disabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}
       style={{ borderColor: checked ? 'var(--color-ink)' : 'var(--color-rule)' }}
     >
-      <span className="flex items-start gap-3">
-        <input
-          type="radio"
-          id={id}
-          name={name}
-          checked={checked}
-          onChange={onChange}
-          disabled={disabled}
-          aria-labelledby={hint ? titleId : undefined}
-          aria-describedby={hint ? hintId : undefined}
-          className="mt-1 accent-[var(--color-ink)]"
-        />
-        <span>
-          <span id={titleId} className="t-nav block">
-            {title}
-          </span>
-          {hint ? (
-            <span id={hintId} className="t-label t-muted block pt-1">
-              {hint}
-            </span>
-          ) : null}
+      <input
+        type="radio"
+        id={id}
+        name={name}
+        checked={checked}
+        onChange={onChange}
+        disabled={disabled}
+        aria-labelledby={hint ? titleId : undefined}
+        aria-describedby={hint ? hintId : undefined}
+        className="mt-1 shrink-0 accent-[var(--color-ink)]"
+      />
+      <span className="min-w-0 wrap-break-word">
+        <span id={titleId} className="t-nav block">
+          {title}
         </span>
+        {hint ? (
+          <span id={hintId} className="t-label t-muted block pt-1">
+            {hint}
+          </span>
+        ) : null}
       </span>
-      {note ? <span className="t-label t-muted shrink-0">{note}</span> : null}
     </label>
   )
 }

@@ -144,7 +144,17 @@ export type OrderState = {
 }
 
 export type CdekCity = { code: number; name: string; region: string | null }
-export type CdekPvz = { code: string; name: string; address: string; workTime: string | null }
+/**
+ * Пункт выдачи СДЭК. `kind` — пункт с сотрудником или постамат (у админки
+ * `type: PVZ | POSTAMAT`); `null` — админка тип не назвала.
+ */
+export type CdekPvz = {
+  code: string
+  name: string
+  address: string
+  workTime: string | null
+  kind: 'pvz' | 'postamat' | null
+}
 
 /**
  * Код ошибки, который витрина переводит в человеческую строку.

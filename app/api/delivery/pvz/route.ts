@@ -11,7 +11,10 @@ import type { CdekPvz } from '@/lib/checkout'
 
 export const dynamic = 'force-dynamic'
 
-type AdmikPvz = { code?: unknown; name?: unknown; address?: unknown; workTime?: unknown }
+type AdmikPvz = { code?: unknown; name?: unknown; address?: unknown; workTime?: unknown; type?: unknown }
+
+/** Тип пункта у админки (`PVZ | POSTAMAT`, docs/21 §3) → наш; незнакомый — не называем. */
+const KINDS: Readonly<Record<string, CdekPvz['kind']>> = { PVZ: 'pvz', POSTAMAT: 'postamat' }
 
 export async function GET(request: Request): Promise<Response> {
   const raw = new URL(request.url).searchParams.get('city_code') ?? ''
@@ -30,6 +33,7 @@ export async function GET(request: Request): Promise<Response> {
       name: typeof p.name === 'string' ? p.name : '',
       address: typeof p.address === 'string' ? p.address : '',
       workTime: typeof p.workTime === 'string' ? p.workTime : null,
+      kind: typeof p.type === 'string' && Object.hasOwn(KINDS, p.type) ? KINDS[p.type] : null,
     }))
     .filter((p) => p.code && p.address)
   return okJson(points)

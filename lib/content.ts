@@ -332,9 +332,13 @@ type Dict = {
     courier: string
     pvz: string
     city: string
+    /** `{city}` — пример города в стране покупателя (`cityExample`), по-русски. */
     cityHint: string
     cityEmpty: string
-    /** Подсказок нет, а город написан не по-русски: СДЭК знает только кириллицу. */
+    /**
+     * Подсказок нет, а город написан не по-русски: СДЭК знает только кириллицу.
+     * `{city}` — пример, как в `cityHint`.
+     */
     cityLatin: string
     /** Подсказки городов не загрузились — рядом кнопка повтора. */
     cityFailed: string
@@ -349,6 +353,19 @@ type Dict = {
     /** Кнопка в городе без пунктов: переключает на курьера. */
     toCourier: string
     pvzLoading: string
+    /** Имя строки поиска пунктов — для экранного диктора. */
+    pvzSearch: string
+    /** Пустая строка поиска пунктов: что в неё писать. */
+    pvzSearchHint: string
+    /** `{n}` — сколько пунктов подошло под поиск. */
+    pvzFound: string
+    pvzNone: string
+    /** Поиска нет, показаны не все: `{shown}` из `{total}`. */
+    pvzShown: string
+    /** «Показать ещё»: `{n}` — сколько добавится. */
+    pvzMore: string
+    /** Тип пункта под адресом: с сотрудником или постамат. */
+    pvzKind: { pvz: string; postamat: string }
     comment: string
     commentHint: string
     payment: string
@@ -920,7 +937,7 @@ const ru: Dict = {
     city: 'Город',
     cityHint: 'Начните вводить название и выберите из списка.',
     cityEmpty: 'Такого города у СДЭК нет',
-    cityLatin: 'Введите название города по-русски, например «Алматы»',
+    cityLatin: 'Введите название города по-русски, например «{city}»',
     cityFailed: 'Список городов не загрузился',
     address: 'Улица, дом, квартира',
     pvzTitle: 'Пункт выдачи',
@@ -930,6 +947,13 @@ const ru: Dict = {
     pvzFailed: 'Пункты выдачи не загрузились',
     toCourier: 'Доставить курьером до адреса',
     pvzLoading: 'Загружаем пункты выдачи…',
+    pvzSearch: 'Найти пункт выдачи',
+    pvzSearchHint: 'Улица, метро, индекс',
+    pvzFound: 'Найдено: {n}',
+    pvzNone: 'По этому запросу пунктов нет',
+    pvzShown: 'Показаны {shown} из {total}',
+    pvzMore: 'Показать ещё {n}',
+    pvzKind: { pvz: 'Пункт выдачи', postamat: 'Постамат' },
     comment: 'Комментарий к заказу',
     commentHint: 'Необязательно. Что важно знать сборщику или курьеру.',
     payment: 'Оплата',
@@ -1440,9 +1464,9 @@ const en: Dict = {
     courier: 'Courier to your address',
     pvz: 'CDEK pickup point',
     city: 'City',
-    cityHint: 'Type the name in Russian, e.g. “Алматы”, and pick it from the list.',
+    cityHint: 'Type the name in Russian, e.g. “{city}”, and pick it from the list.',
     cityEmpty: 'CDEK has no such city',
-    cityLatin: 'Type the city name in Russian, e.g. “Алматы”',
+    cityLatin: 'Type the city name in Russian, e.g. “{city}”',
     cityFailed: 'The city list did not load',
     address: 'Street, building, apartment',
     pvzTitle: 'Pickup point',
@@ -1452,6 +1476,13 @@ const en: Dict = {
     pvzFailed: 'The pickup points did not load',
     toCourier: 'Deliver by courier instead',
     pvzLoading: 'Loading pickup points…',
+    pvzSearch: 'Find a pickup point',
+    pvzSearchHint: 'Street, metro, postcode',
+    pvzFound: 'Found: {n}',
+    pvzNone: 'No pickup points match',
+    pvzShown: 'Showing {shown} of {total}',
+    pvzMore: 'Show {n} more',
+    pvzKind: { pvz: 'Pickup point', postamat: 'Parcel locker' },
     comment: 'Order comment',
     commentHint: 'Optional. Anything the packer or the courier should know.',
     payment: 'Payment',
@@ -1962,9 +1993,9 @@ const ar: Dict = {
     courier: 'توصيل للباب',
     pvz: 'نقطة استلام CDEK',
     city: 'المدينة',
-    cityHint: 'اكتب الاسم بالروسية، مثل «Алматы»، واختره من القائمة.',
+    cityHint: 'اكتب الاسم بالروسية، مثل «{city}»، واختره من القائمة.',
     cityEmpty: 'لا توجد هذه المدينة في CDEK',
-    cityLatin: 'اكتب اسم المدينة بالروسية، مثل «Алматы»',
+    cityLatin: 'اكتب اسم المدينة بالروسية، مثل «{city}»',
     cityFailed: 'لم تُحمَّل قائمة المدن',
     address: 'الشارع والمبنى والشقة',
     pvzTitle: 'نقطة الاستلام',
@@ -1974,6 +2005,13 @@ const ar: Dict = {
     pvzFailed: 'لم تُحمَّل نقاط الاستلام',
     toCourier: 'التوصيل للباب بدلاً من ذلك',
     pvzLoading: 'جارٍ تحميل نقاط الاستلام…',
+    pvzSearch: 'ابحث عن نقطة استلام',
+    pvzSearchHint: 'الشارع، المترو، الرمز البريدي',
+    pvzFound: 'النتائج: {n}',
+    pvzNone: 'لا توجد نقاط مطابقة لبحثك',
+    pvzShown: 'يُعرض {shown} من {total}',
+    pvzMore: 'عرض {n} أخرى',
+    pvzKind: { pvz: 'نقطة استلام', postamat: 'خزانة طرود' },
     comment: 'ملاحظة على الطلب',
     commentHint: 'اختياري. ما يهمّ مُعِدّ الطلب أو المندوب معرفته.',
     payment: 'الدفع',
