@@ -5,7 +5,15 @@ import { CONTENT, type Seller } from '@/lib/content'
 import type { Locale } from '@/lib/i18n'
 import { orderCountry, orderToken } from '@/lib/orders-store'
 import { NO_COUNTRY_PROVIDERS, isPayable, type CountryProviders, type OrderState } from '@/lib/checkout'
-import { donePayView, pollStep, providersFor, shopContacts, type PaymentFlag } from '@/lib/checkout-pay'
+import {
+  doneCancelled,
+  donePayView,
+  payTextShown,
+  pollStep,
+  providersFor,
+  shopContacts,
+  type PaymentFlag,
+} from '@/lib/checkout-pay'
 import { usePageRestore } from '@/lib/page-restore'
 import { OrderCancelled } from '@/components/site/OrderCancelled'
 import { PayButton } from '@/components/site/PayButton'
@@ -17,7 +25,8 @@ import { PayButton } from '@/components/site/PayButton'
 const FAST = { count: 12, ms: 3000 }
 
 /**
- * Итог онлайн-оплаты на странице «заказ принят».
+ * Итог онлайн-оплаты на странице «заказ принят» — вместе с заголовком и
+ * номером заказа над ним.
  *
  * Сюда банк возвращает покупателя после оплаты, и почти всегда — раньше, чем
  * до магазина доходит уведомление банка: в первые секунды заказ ещё «ожидает
@@ -44,11 +53,17 @@ const FAST = { count: 12, ms: 3000 }
  * Заказ отменён, не дождавшись денег (автоотмена админки через два часа,
  * docs/21 §2), — ни ожидания банка, ни опроса, ни «Оплатить»: «заказ
  * отменён: оплата не поступила» и «Оформить заново». Обещание страницы «мы
- * свяжемся, чтобы подтвердить» (`children`) тогда не показывается.
+ * свяжемся, чтобы подтвердить» (`children`) тогда не показывается, а
+ * заголовок — «Заказ отменён», а не «Заказ принят». Поэтому заголовок здесь, а
+ * не на сервере: статус заказа знает только браузер (ключ к заказу лежит в
+ * нём). Сервер и первая отрисовка — «Заказ принят», как почти всегда и есть;
+ * у отменённого заказа заголовок сменится вместе с блоком отмены, одним
+ * кадром, когда заказ прочитан.
  *
  * У кнопки «Оплатить» своё сообщение (отказ в смене способа, «оплата уже
- * идёт») — тогда «оплата не прошла, попробуйте ещё раз» над ней прячется:
- * тревога на экране одна, и та, что новее.
+ * идёт», «оплата проверяется») — тогда «оплата не прошла» и «не удалось
+ * открыть оплату» над ней прячутся: тревога на экране одна, и та, что новее
+ * (`payTextShown`).
  *
  * Заказ «при получении» здесь ничего не показывает: платить онлайн нечего.
  */
@@ -72,6 +87,7 @@ export function DonePayment({
   children?: React.ReactNode
 }) {
   const p = CONTENT[lang].checkout.pay
+  const d = CONTENT[lang].checkout.done
   const [order, setOrder] = useState<OrderState | null>(null)
   const [polls, setPolls] = useState(0)
   /** Перечитать заказ вне очереди опроса: банк сказал «уже оплачен», покупатель вернулся. */
@@ -133,7 +149,7 @@ export function DonePayment({
   }, [waiting, polls, step.delay])
 
   const online = order ? order.paymentMethod === 'card' || order.paymentMethod === 'sbp' : false
-  const cancelled = online && view?.text === 'cancelled'
+  const cancelled = doneCancelled(order?.paymentMethod, view?.text)
 
   // Итог оплаты: пока заказ не прочитан или платить онлайн нечего — пусто.
   const block =
@@ -146,12 +162,12 @@ export function DonePayment({
         {/* Вслух — только итог оплаты: он меняется сам, пока страница опрашивает
             заказ. Выбор способа и кнопка в живую область не входят, иначе
             диктор зачитывал бы всю радиогруппу при каждом её появлении.
-            «Оплата не прошла» уступает место сообщению кнопки, если оно есть. */}
-        {view.text === 'failed' && buttonSays ? null : (
+            Тревога страницы уступает место сообщению кнопки, если оно есть. */}
+        {payTextShown(view.text, buttonSays) ? (
           <p className={view.text === 'paid' ? 't-h3' : 't-lead'} aria-live="polite">
             {p[view.text]}
           </p>
-        )}
+        ) : null}
         {view.text === 'stale' ? (
           // Опрос кончился: перечитать сейчас и снова ждать банк — реже, без
           // частой минуты, в которую кнопка «Оплатить» прячется.
@@ -192,6 +208,11 @@ export function DonePayment({
 
   return (
     <>
+      <h1 className="t-h2">{cancelled ? d.cancelledTitle : d.title}</h1>
+      <p className="mt-8">
+        <span className="t-label t-muted block">{d.number}</span>
+        <span className="t-h3 block pt-1">{number}</span>
+      </p>
       {block}
       {cancelled ? null : children}
     </>

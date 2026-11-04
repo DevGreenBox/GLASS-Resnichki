@@ -1,15 +1,20 @@
 'use client'
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { COUNTRIES, type Currency, type Locale, formatPrice, pickCountry } from '@/lib/i18n'
 import { useCatalog } from '@/components/CatalogProvider'
 import { PRICE_BLANK } from '@/lib/content'
+import { STORE_KEY, rereadStore, type StoreSignal } from '@/lib/store-sync'
 
 /**
  * Состояние витрины: корзина, избранное, валюта, страна, промокод.
  *
  * Всё держится в localStorage — так требует бриф для гостя. Точка синхронизации
  * с бэкендом после авторизации одна: `hydrate`.
+ *
+ * Хранилище читается при монтировании и перечитывается, когда память вкладки
+ * могла от него отстать: страница разморожена из bfcache или хранилище
+ * поменяла другая вкладка (lib/store-sync).
  */
 
 export type CartLine = { id: string; variant: string; qty: number }
@@ -48,17 +53,14 @@ export function promoDiscount(code: string | null): number {
   return code ? (PROMOS[code] ?? 0) : 0
 }
 
-const KEY = 'glass.store.v1'
-
 export function StoreProvider({ locale, children }: { locale: Locale; children: React.ReactNode }) {
   /* Каталог нужен при чтении хранилища: строки, которым больше нечего
      соответствовать, выбрасываются. Когда админка не ответила, каталога у нас
      нет — и чистить нечем: иначе первая же недоступность админки опустошила бы
      корзины всем посетителям. Поэтому `ok` проверяется ниже перед чисткой. */
   const catalog = useCatalog()
-  /* Снимок на монтировании: хранилище читается один раз, и перечитывать его
-     при обновлении каталога не нужно — поэтому не зависимость, а ref. */
-  const atMount = useRef(catalog)
+  /** Последняя строка хранилища, которую вкладка прочитала или записала. */
+  const seen = useRef<string | null>(null)
   const [cart, setCart] = useState<CartLine[]>([])
   const [favorites, setFavorites] = useState<string[]>([])
   const [currency, setCurrency] = useState<Currency>('RUB')
@@ -68,6 +70,68 @@ export function StoreProvider({ locale, children }: { locale: Locale; children: 
   const [promo, setPromo] = useState<string | null>(null)
   const [ready, setReady] = useState(false)
   const [addedAt, setAddedAt] = useState(0)
+
+  /* Строка хранилища → память вкладки: при монтировании и при перечитывании.
+
+     Каталог — свежий: `useEffectEvent` видит последнюю отрисовку, а эффекты,
+     которые зовут `load`, от каталога не зависят — хранилище не перечитывается
+     заново при каждом его обновлении. На монтировании это тот же каталог, что
+     пришёл с первой отрисовкой.
+
+     Поля, которых в строке нет, получают значения по умолчанию, а не остаются
+     прежними: после заказа в хранилище `promo: null`, и разморозка из bfcache
+     должна снять промокод вместе с позициями. На монтировании это то же
+     самое — память и так в значениях по умолчанию. */
+  const load = useEffectEvent((raw: string) => {
+    const s = JSON.parse(raw)
+    seen.current = raw
+    // Строки, которым больше нечего соответствовать, выбрасываются при
+    // чтении. Ассортимент меняется, а корзина живёт в браузере годами: без
+    // этой чистки счётчик в шапке продолжал считать снятый с продажи
+    // артикул, страница корзины показывала «пусто», и убрать его было
+    // нечем — кнопки «убрать» у невидимой строки нет.
+    //
+    // Сверять не с чем, пока каталог не прочитан: тогда храним как есть.
+    const known = catalog.ok ? catalog.products : null
+
+    /* Товар по ключу строки.
+       Ключ товара сменился вместе с источником каталога: раньше это был
+       внутренний id файла витрины (артикул Gold Apple, `glass-…`), теперь
+       slug товара в админке. У корзин и избранного в браузерах покупателей
+       лежат старые ключи, и выбросить их значило бы молча опустошить
+       корзину всем, кто не успел оформить заказ до выкатки. Артикул при
+       этом не менялся — по нему товар и находится. Через несколько месяцев
+       поиск по артикулу можно убрать: таких строк в хранилищах не
+       останется. */
+    const find = (key: string) =>
+      known?.find((p) => p.id === key || p.variants.some((v) => v.sku === key))
+
+    setCart(
+      Array.isArray(s.cart)
+        ? (s.cart as CartLine[]).flatMap((l) => {
+            if (known === null) return [l]
+            const p = find(l.id) ?? known.find((x) => x.variants.some((v) => v.sku === l.variant))
+            if (!p || !p.variants.some((v) => v.sku === l.variant)) return []
+            return [{ ...l, id: p.id }]
+          })
+        : [],
+    )
+    // То же и с избранным: отметка на исчезнувшем товаре открывается в
+    // пустой список и снять её невозможно.
+    setFavorites(
+      Array.isArray(s.favorites)
+        ? (s.favorites as string[]).flatMap((id) => {
+            if (known === null) return [id]
+            const p = find(id)
+            return p ? [p.id] : []
+          })
+        : [],
+    )
+    if (typeof s.currency === 'string') setCurrency(s.currency)
+    if (typeof s.country === 'string') setCountryState(s.country)
+    setPromo(typeof s.promo === 'string' ? s.promo : null)
+    setRegionAsked(s.regionAsked !== false)
+  })
 
   /* Читаем один раз после монтирования: на сервере localStorage нет,
      а расхождение разметки дороже, чем один кадр без корзины.
@@ -81,7 +145,7 @@ export function StoreProvider({ locale, children }: { locale: Locale; children: 
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     try {
-      const raw = localStorage.getItem(KEY)
+      const raw = localStorage.getItem(STORE_KEY)
       if (!raw) {
         // Первое посещение: угадываем страну по языку браузера и по витрине,
         // которая уже открыта. Витрина важнее: с телефоном на английском
@@ -99,55 +163,7 @@ export function StoreProvider({ locale, children }: { locale: Locale; children: 
         }
         setRegionAsked(false)
       }
-      if (raw) {
-        const s = JSON.parse(raw)
-        // Строки, которым больше нечего соответствовать, выбрасываются при
-        // чтении. Ассортимент меняется, а корзина живёт в браузере годами: без
-        // этой чистки счётчик в шапке продолжал считать снятый с продажи
-        // артикул, страница корзины показывала «пусто», и убрать его было
-        // нечем — кнопки «убрать» у невидимой строки нет.
-        //
-        // Сверять не с чем, пока каталог не прочитан: тогда храним как есть.
-        const known = atMount.current.ok ? atMount.current.products : null
-
-        /* Товар по ключу строки.
-           Ключ товара сменился вместе с источником каталога: раньше это был
-           внутренний id файла витрины (артикул Gold Apple, `glass-…`), теперь
-           slug товара в админке. У корзин и избранного в браузерах покупателей
-           лежат старые ключи, и выбросить их значило бы молча опустошить
-           корзину всем, кто не успел оформить заказ до выкатки. Артикул при
-           этом не менялся — по нему товар и находится. Через несколько месяцев
-           поиск по артикулу можно убрать: таких строк в хранилищах не
-           останется. */
-        const find = (key: string) =>
-          known?.find((p) => p.id === key || p.variants.some((v) => v.sku === key))
-
-        if (Array.isArray(s.cart)) {
-          setCart(
-            (s.cart as CartLine[]).flatMap((l) => {
-              if (known === null) return [l]
-              const p = find(l.id) ?? known.find((x) => x.variants.some((v) => v.sku === l.variant))
-              if (!p || !p.variants.some((v) => v.sku === l.variant)) return []
-              return [{ ...l, id: p.id }]
-            }),
-          )
-        }
-        // То же и с избранным: отметка на исчезнувшем товаре открывается в
-        // пустой список и снять её невозможно.
-        if (Array.isArray(s.favorites)) {
-          setFavorites(
-            (s.favorites as string[]).flatMap((id) => {
-              if (known === null) return [id]
-              const p = find(id)
-              return p ? [p.id] : []
-            }),
-          )
-        }
-        if (typeof s.currency === 'string') setCurrency(s.currency)
-        if (typeof s.country === 'string') setCountryState(s.country)
-        if (typeof s.promo === 'string') setPromo(s.promo)
-        if (s.regionAsked === false) setRegionAsked(false)
-      }
+      if (raw) load(raw)
     } catch {
       // Повреждённое или недоступное хранилище не должно ронять витрину.
     }
@@ -155,13 +171,46 @@ export function StoreProvider({ locale, children }: { locale: Locale; children: 
   }, [])
   /* eslint-enable react-hooks/set-state-in-effect */
 
+  /* Память вкладки отстала от хранилища — перечитываем (lib/store-sync).
+
+     Страница разморожена из bfcache («Назад»): эффекты не перезапускаются, и
+     корзина осталась той, что была в миг ухода, — даже если заказ её уже
+     забрал. «+» записывал уже заказанное обратно, «Оформить заказ» создавал
+     второй заказ (2б1, П-1). Хранилище поменяла другая вкладка — добавленное
+     там появляется и здесь, а не затирается следующей записью (A-15).
+
+     Петли записи и чтения нет: прочитанное вкладка помнит (`seen`) и ту же
+     строку второй раз не читает, а запись той же строки событие `storage`
+     в других вкладках не порождает. */
+  const reread = useEffectEvent((event: PageTransitionEvent | StorageEvent) => {
+    try {
+      const signal: StoreSignal =
+        event instanceof StorageEvent
+          ? { type: 'storage', key: event.key, local: event.storageArea === localStorage }
+          : { type: 'pageshow', persisted: event.persisted }
+      const raw = rereadStore(signal, localStorage.getItem(STORE_KEY), seen.current)
+      if (raw !== null) load(raw)
+    } catch {
+      // Хранилище запрещено или повреждено — остаёмся с тем, что в памяти.
+    }
+  })
+  useEffect(() => {
+    const onShow = (event: PageTransitionEvent) => reread(event)
+    const onStorage = (event: StorageEvent) => reread(event)
+    window.addEventListener('pageshow', onShow)
+    window.addEventListener('storage', onStorage)
+    return () => {
+      window.removeEventListener('pageshow', onShow)
+      window.removeEventListener('storage', onStorage)
+    }
+  }, [])
+
   useEffect(() => {
     if (!ready) return
+    const raw = JSON.stringify({ cart, favorites, currency, country, promo, regionAsked })
     try {
-      localStorage.setItem(
-        KEY,
-        JSON.stringify({ cart, favorites, currency, country, promo, regionAsked }),
-      )
+      localStorage.setItem(STORE_KEY, raw)
+      seen.current = raw
     } catch {
       /* приватный режим — просто не сохраняем */
     }

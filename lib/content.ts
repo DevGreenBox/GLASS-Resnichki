@@ -454,6 +454,8 @@ type Dict = {
     }
     done: {
       title: string
+      /** Заголовок вместо `title`, когда онлайн-заказ отменён без оплаты. */
+      cancelledTitle: string
       number: string
       lead: string
       note: string
@@ -1003,6 +1005,7 @@ const ru: Dict = {
     },
     done: {
       title: 'Заказ принят',
+      cancelledTitle: 'Заказ отменён',
       number: 'Номер заказа',
       lead: 'Мы свяжемся с вами, чтобы подтвердить состав и срок доставки.',
       note: 'Ссылка на заказ сохранена в этом браузере: с этого устройства статус откроется без номера и ключа.',
@@ -1524,6 +1527,7 @@ const en: Dict = {
     },
     done: {
       title: 'Order placed',
+      cancelledTitle: 'Order cancelled',
       number: 'Order number',
       lead: 'We will contact you to confirm the contents and the delivery date.',
       note: 'The link to the order is saved in this browser: from this device the status opens without the number or the key.',
@@ -2045,6 +2049,7 @@ const ar: Dict = {
     },
     done: {
       title: 'تم استلام الطلب',
+      cancelledTitle: 'أُلغي الطلب',
       number: 'رقم الطلب',
       lead: 'سنتواصل معك لتأكيد المحتويات وموعد التسليم.',
       note: 'رابط الطلب محفوظ في هذا المتصفّح: من هذا الجهاز تُفتح الحالة دون رقم أو مفتاح.',

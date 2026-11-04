@@ -65,16 +65,9 @@ export default async function CheckoutDonePage({
     <>
       <Header lang={lang} />
       <main id="main" tabIndex={-1} className="wrap sec-tall">
-        <h1 className="t-h2">{d.title}</h1>
-
-        {number ? (
-          <p className="mt-8">
-            <span className="t-label t-muted block">{d.number}</span>
-            <span className="t-h3 block pt-1">{number}</span>
-          </p>
-        ) : null}
-
-        {/* Итог онлайн-оплаты: сюда банк возвращает покупателя после формы. */}
+        {/* Итог онлайн-оплаты: сюда банк возвращает покупателя после формы.
+            Заголовок и номер — внутри: у отменённого заказа заголовок другой,
+            а статус заказа знает только браузер. */}
         {number ? (
           <DonePayment
             lang={lang}
@@ -86,7 +79,10 @@ export default async function CheckoutDonePage({
             <p className="t-lead mt-8 max-w-xl">{d.lead}</p>
           </DonePayment>
         ) : (
-          <p className="t-lead mt-8 max-w-xl">{d.lead}</p>
+          <>
+            <h1 className="t-h2">{d.title}</h1>
+            <p className="t-lead mt-8 max-w-xl">{d.lead}</p>
+          </>
         )}
         <p className="t-label t-muted mt-4 max-w-xl">{d.note}</p>
 

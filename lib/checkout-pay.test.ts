@@ -10,6 +10,7 @@ import {
   RETRY_AFTER_MAX,
   SLOW_POLL_MS,
   SLOW_POLLS,
+  doneCancelled,
   donePayView,
   newIdempotencyKey,
   orderPayNote,
@@ -18,6 +19,7 @@ import {
   payFailure,
   payLock,
   payStartProvider,
+  payTextShown,
   paymentFlag,
   paymentCountry,
   paymentInitRequest,
@@ -430,6 +432,42 @@ describe('donePayView: «заказ принят» после оформлени
   })
   it('статус не «отменён» — решает оплата, как раньше', () => {
     assert.deepEqual(donePayView({ ...base, status: 'new' }), { text: 'pending', poll: true, lock: true })
+  })
+})
+
+describe('payTextShown: одна тревога — текст страницы или сообщение кнопки «Оплатить»', () => {
+  it('у кнопки своё сообщение — «оплата не прошла» и «не удалось открыть оплату» уступают ему', () => {
+    assert.equal(payTextShown('failed', true), false)
+    // П-2: «не удалось открыть… попробуйте ещё раз» над «оплата проверяется — не платите повторно».
+    assert.equal(payTextShown('notOpened', true), false)
+  })
+  it('у кнопки сообщения нет — тревога страницы на месте', () => {
+    assert.equal(payTextShown('failed', false), true)
+    assert.equal(payTextShown('notOpened', false), true)
+  })
+  it('спокойные тексты и итог оплаты не прячутся: они не зовут платить ещё раз', () => {
+    for (const text of ['paid', 'unpaid', 'pending', 'pendingLong', 'stale', 'unavailable', 'returned']) {
+      assert.equal(payTextShown(text, true), true, text)
+    }
+  })
+})
+
+describe('doneCancelled: «заказ принят» об отменённом заказе — и заголовок «Заказ отменён»', () => {
+  it('онлайн-заказ отменён без денег — отмена: заголовок, блок «Оформить заново», без «мы свяжемся»', () => {
+    assert.equal(doneCancelled('card', 'cancelled'), true)
+    assert.equal(doneCancelled('sbp', 'cancelled'), true)
+  })
+  it('заказ не отменён или оплачен — «Заказ принят», как его рисует сервер', () => {
+    for (const text of ['paid', 'pending', 'notOpened', 'failed', 'unpaid', 'stale'] as const) {
+      assert.equal(doneCancelled('card', text), false, text)
+    }
+  })
+  it('заказ ещё не прочитан — «Заказ принят»: сервер статуса не знает, и разметка не расходится', () => {
+    assert.equal(doneCancelled(undefined, undefined), false)
+  })
+  it('заказ без онлайн-оплаты — блока отмены нет, и заголовок прежний', () => {
+    assert.equal(doneCancelled('invoice', 'cancelled'), false)
+    assert.equal(doneCancelled('cash', 'cancelled'), false)
   })
 })
 
