@@ -69,20 +69,91 @@ const BUSY_DEFAULT_MIN = 60
 /* ─── Отказ в заказе ───────────────────────────────────────────────────── */
 
 /**
- * Отказ админки в заказе (422) → код, который витрина переводит сама.
+ * Почему админка не приняла промокод при создании заказа (`promoReason`,
+ * docs/21 §2 админки). Текст покупателю витрина пишет сама, на его языке.
+ */
+export const PROMO_REASONS = [
+  'not_found',
+  'inactive',
+  'not_started',
+  'expired',
+  'below_min_total',
+  'below_min_qty',
+  'usage_limit_reached',
+  'per_customer_limit_reached',
+  'invalid_kind',
+] as const
+export type PromoReason = (typeof PROMO_REASONS)[number]
+
+/** Позиция, из-за которой отказ: `index` — номер в `items` запроса, с нуля. */
+export type RefusalIssue = { index: number; code: string }
+
+/**
+ * Отказ админки в заказе — то, что витрина из него берёт. С 04.11.2026
+ * (пачка 1г админки) кроме `code` и `message` в нём есть машинная причина
+ * `reason`, позиции `issues` и причина промокода `promoReason` (docs/21 §2).
+ * Старая админка отдаёт только `code` и `message`.
+ */
+export type RefusalDetail = {
+  code?: string
+  message?: string
+  reason?: string
+  issues?: RefusalIssue[]
+  promoReason?: PromoReason
+}
+
+/**
+ * Тело `error` из ответа админки → `RefusalDetail`. Чему верить нельзя, то
+ * отбрасывается: позиция без целого неотрицательного номера, причина
+ * промокода не из контракта, поле не той формы.
+ */
+export function readRefusal(raw: unknown): RefusalDetail {
+  if (typeof raw !== 'object' || raw === null) return {}
+  const e = raw as Record<string, unknown>
+  const out: RefusalDetail = {}
+  if (typeof e.code === 'string') out.code = e.code
+  if (typeof e.message === 'string') out.message = e.message
+  if (typeof e.reason === 'string') out.reason = e.reason
+  if (Array.isArray(e.issues)) {
+    const issues = e.issues.flatMap((i: unknown): RefusalIssue[] => {
+      const r = (typeof i === 'object' && i !== null ? i : {}) as { index?: unknown; code?: unknown }
+      return Number.isInteger(r.index) && (r.index as number) >= 0
+        ? [{ index: r.index as number, code: typeof r.code === 'string' ? r.code : '' }]
+        : []
+    })
+    if (issues.length) out.issues = issues
+  }
+  const promo = PROMO_REASONS.find((r) => r === e.promoReason)
+  if (promo) out.promoReason = promo
+  return out
+}
+
+/** Машинная причина отказа (`reason`) → код витрины. */
+const REFUSAL_REASONS: Record<string, ApiErrorCode> = {
+  out_of_stock: 'no-stock',
+  invalid_item: 'unavailable',
+  invalid_promo: 'promo',
+  delivery_unavailable: 'no-delivery',
+  payments_disabled: 'payments-off',
+  nothing_to_pay: 'nothing-to-pay',
+}
+
+/**
+ * Отказ админки в заказе (409, 422) → код, который витрина переводит сама.
  *
- * Админка отвечает на все такие отказы одним кодом `unprocessable`, а причину
- * пишет только словами, по-русски (docs/21 §2). Витрина говорит ещё
- * по-английски и по-арабски, поэтому причину узнаём по тексту и называем
- * своими словами. Если админка однажды начнёт отдавать машинный код причины
- * (`nothing_to_pay`, `payments_disabled`, …), он главнее текста.
+ * Сначала — машинная причина `reason` (с 04.11.2026, docs/21 §2): «решать по
+ * `reason`, а не по тексту». Её нет (админка старее) или она незнакома —
+ * причину узнаём по тексту, как раньше: админка пишет его только по-русски, а
+ * витрина говорит ещё по-английски и по-арабски.
  *
- * Порядок проверок важен: «Сумма заказа меньше минимальной для этого
+ * Порядок проверок текста важен: «Сумма заказа меньше минимальной для этого
  * промокода» — про промокод, а не про нулевой итог, а «Недостаточно единиц
  * товара для этого промокода» — тоже про промокод, а не про позицию.
  * Незнакомая причина — общий отказ (`invalid`).
  */
-export function orderRefusal(detail: { code?: string; message?: string } | undefined): ApiErrorCode {
+export function orderRefusal(detail: RefusalDetail | undefined): ApiErrorCode {
+  const byReason = detail?.reason ? REFUSAL_REASONS[detail.reason] : undefined
+  if (byReason) return byReason
   const code = detail?.code ?? ''
   const text = detail?.message ?? ''
   if (code === 'nothing_to_pay' || /онлайн нечего/i.test(text)) return 'nothing-to-pay'
@@ -91,6 +162,19 @@ export function orderRefusal(detail: { code?: string; message?: string } | undef
   if (code === 'delivery_unavailable' || code === 'delivery_calc_failed' || /доставк/i.test(text)) return 'no-delivery'
   if (code === 'invalid_item' || /товар|позиция недоступна/i.test(text)) return 'unavailable'
   return 'invalid'
+}
+
+/**
+ * Позиции отказа (`issues[].index` — номер в `items` запроса) → slug-и
+ * товаров корзины, чтобы назвать их покупателю: «Нет в наличии: …». Номер вне
+ * корзины пропускается; один товар двумя вариантами назван один раз.
+ */
+export function refusalSlugs(
+  detail: Pick<RefusalDetail, 'issues'> | undefined,
+  items: readonly { slug: string }[],
+): string[] {
+  const slugs = (detail?.issues ?? []).flatMap((i) => (items[i.index] ? [items[i.index].slug] : []))
+  return [...new Set(slugs)]
 }
 
 /* ─── Способы по стране покупателя ─────────────────────────────────────── */

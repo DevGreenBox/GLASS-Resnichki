@@ -7,6 +7,7 @@
  */
 
 import type { Locale, PluralForms } from './i18n'
+import type { PromoReason } from './checkout-pay'
 
 export const BRAND = 'GLASS'
 export const BRAND_SUB = 'OWM'
@@ -415,6 +416,17 @@ type Dict = {
     /** Промокод не прошёл проверку при создании заказа. */
     errPromo: string
     errOff: string
+    /**
+     * Позиции не хватило остатка (409 `out_of_stock`), и админка назвала её
+     * (`issues`, docs/21 §2): `{items}` — названия через запятую.
+     */
+    errStockItems: string
+    /**
+     * Почему не принят промокод (`promoReason`, docs/21 §2 админки) — вместо
+     * общего `errPromo`, а следом `promoDrop`: оформить можно и без него.
+     */
+    promoReasons: Record<PromoReason, string>
+    promoDrop: string
     /**
      * Страна, куда заказ пока принимает менеджер (`servedOnline`): вместо формы
      * адреса, доставки и оплаты. `{country}` в `title` и `intro` — название после
@@ -939,6 +951,19 @@ const ru: Dict = {
     errPaymentsOff: 'Онлайн-оплата сейчас недоступна. Напишите нам — оформим заказ вручную.',
     errPromo: 'Промокод не подходит к этому заказу. Уберите его или проверьте условия акции.',
     errOff: 'Оформление заказа пока не подключено. Напишите нам — соберём заказ вручную.',
+    errStockItems: 'Нет в наличии: {items}. Уберите позицию или уменьшите количество в корзине.',
+    promoReasons: {
+      not_found: 'Такого промокода нет.',
+      inactive: 'Промокод сейчас не действует.',
+      not_started: 'Акция по этому промокоду ещё не началась.',
+      expired: 'Срок действия промокода закончился.',
+      below_min_total: 'Сумма заказа меньше минимальной для этого промокода.',
+      below_min_qty: 'В заказе меньше товаров, чем нужно для этого промокода.',
+      usage_limit_reached: 'Лимит промокода исчерпан.',
+      per_customer_limit_reached: 'Вы уже воспользовались этим промокодом.',
+      invalid_kind: 'Этот промокод не подходит к заказу.',
+    },
+    promoDrop: 'Уберите его — заказ оформится без скидки.',
     manual: {
       title: 'Доставку в {country} пока оформляем через менеджера',
       note: 'Напишите или позвоните — менеджер посчитает доставку и расскажет, как оплатить заказ.',
@@ -1436,6 +1461,19 @@ const en: Dict = {
     errPaymentsOff: 'Online payment is not available right now. Write to us and we will place the order by hand.',
     errPromo: 'The promo code does not apply to this order. Remove it or check the terms of the offer.',
     errOff: 'Checkout is not connected yet. Write to us and we will put the order together by hand.',
+    errStockItems: 'Out of stock: {items}. Remove the item or lower the quantity in the cart.',
+    promoReasons: {
+      not_found: 'There is no such promo code.',
+      inactive: 'The promo code is not active right now.',
+      not_started: 'The offer for this promo code has not started yet.',
+      expired: 'The promo code has expired.',
+      below_min_total: 'The order total is below the minimum for this promo code.',
+      below_min_qty: 'The order has fewer items than this promo code requires.',
+      usage_limit_reached: 'The promo code has reached its usage limit.',
+      per_customer_limit_reached: 'You have already used this promo code.',
+      invalid_kind: 'This promo code does not apply to the order.',
+    },
+    promoDrop: 'Remove it to place the order without the discount.',
     manual: {
       title: 'Delivery to {country} is arranged through our manager for now',
       note: 'Write or call: the manager will work out the shipping and explain how to pay for the order.',
@@ -1933,6 +1971,19 @@ const ar: Dict = {
     errPaymentsOff: 'الدفع الإلكتروني غير متاح الآن. راسلنا وسنُتمّ الطلب يدوياً.',
     errPromo: 'رمز الخصم لا ينطبق على هذا الطلب. احذفه أو تحقّق من شروط العرض.',
     errOff: 'إتمام الطلب غير موصول بعد. راسلنا وسنجمع الطلب يدوياً.',
+    errStockItems: 'غير متوفر: {items}. احذف المنتج أو قلّل الكمية في السلة.',
+    promoReasons: {
+      not_found: 'لا يوجد رمز خصم كهذا.',
+      inactive: 'رمز الخصم غير فعّال الآن.',
+      not_started: 'لم يبدأ العرض الخاص بهذا الرمز بعد.',
+      expired: 'انتهت صلاحية رمز الخصم.',
+      below_min_total: 'مجموع الطلب أقل من الحد الأدنى لهذا الرمز.',
+      below_min_qty: 'عدد المنتجات في الطلب أقل مما يتطلّبه هذا الرمز.',
+      usage_limit_reached: 'استُنفد حدّ استخدام رمز الخصم.',
+      per_customer_limit_reached: 'لقد استخدمت هذا الرمز من قبل.',
+      invalid_kind: 'رمز الخصم هذا لا ينطبق على الطلب.',
+    },
+    promoDrop: 'احذفه ليُنشأ الطلب دون خصم.',
     manual: {
       title: 'نرتّب التوصيل إلى {country} حالياً عبر مدير المتجر',
       note: 'راسلنا أو اتصل بنا: سيحسب المدير تكلفة الشحن ويشرح لك طريقة دفع الطلب.',

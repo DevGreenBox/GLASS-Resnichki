@@ -32,10 +32,15 @@
  * пишет «магазин свяжется с вами», а не «не удалось открыть оплату» с
  * повтором, который не сработает никогда.
  *
- * Отказ админки в заказе (422) называем по причине: нулевой итог при
- * онлайн-оплате, выключенный приём платежей, доставка, промокод, позиция
- * (lib/checkout-pay, `orderRefusal`). Раньше на всё это покупатель читал
- * «проверьте поля и промокод» (аудит B-17).
+ * Отказ админки в заказе (409, 422) называем по причине: нулевой итог при
+ * онлайн-оплате, выключенный приём платежей, доставка, промокод, позиция,
+ * остаток (lib/checkout-pay, `orderRefusal`). Раньше на всё это покупатель
+ * читал «проверьте поля и промокод» (аудит B-17). С 04.11.2026 админка
+ * называет причину машинным кодом (`reason`, docs/21 §2) — по нему и решаем;
+ * текст — запасной путь для старой админки. Позиции отказа (`issues[].index`
+ * — номер в `items` запроса) уходят в браузер slug-ами: «Нет в наличии:
+ * <название>». Причина отказа промокода (`promoReason`) — полем: текст
+ * витрина пишет на языке покупателя.
  *
  * Куда везти. Правила формы оформления повторены здесь, а не только в
  * браузере: старая вкладка, закэшированный скрипт или запрос мимо формы не
@@ -64,7 +69,7 @@ import {
 import { getCatalog } from '@/lib/admik-catalog'
 import { getPaymentProviders } from '@/lib/admik-payments'
 import { validEmail, validName, validPhone, type OrderCreated } from '@/lib/checkout'
-import { orderPaymentMethod, orderRefusal, paymentUrl } from '@/lib/checkout-pay'
+import { orderPaymentMethod, orderRefusal, paymentUrl, refusalSlugs } from '@/lib/checkout-pay'
 import { servedOnline } from '@/lib/checkout-delivery'
 import { DEFAULT_LOCALE, LOCALES } from '@/lib/i18n'
 
@@ -151,12 +156,21 @@ export async function POST(request: Request): Promise<Response> {
     },
   })
   if (!res.ok) {
-    if (res.status === 422) {
-      const code = orderRefusal(res.detail)
-      // Текст админки — в журнал: по нему видно, что именно не понравилось,
-      // когда причина нам незнакома. Личных данных в нём нет.
-      console.error(`[checkout] админка не приняла заказ (422 → ${code}): ${res.detail?.message ?? '—'}`)
-      return errJson(code, 422)
+    if (res.status === 422 || res.status === 409) {
+      // 409 без причины — старая админка: у неё это только нехватка остатка.
+      const code = res.status === 409 && !res.detail?.reason ? 'no-stock' : orderRefusal(res.detail)
+      // Текст и причина админки — в журнал: по ним видно, что именно не
+      // понравилось, когда причина нам незнакома. Личных данных в них нет.
+      console.error(
+        `[checkout] админка не приняла заказ (${res.status} ${res.detail?.reason ?? '—'} → ${code}): ${res.detail?.message ?? '—'}`,
+      )
+      return errJson(
+        code,
+        res.status,
+        refusalSlugs(res.detail, items),
+        undefined,
+        code === 'promo' ? res.detail?.promoReason : undefined,
+      )
     }
     return failJson(res)
   }

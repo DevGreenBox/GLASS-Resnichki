@@ -40,7 +40,14 @@ import {
   type OrderCreated,
   type Quote,
 } from '@/lib/checkout'
-import { newIdempotencyKey, paymentUrl, pickProvider, providersFor, renewIdempotencyKey } from '@/lib/checkout-pay'
+import {
+  newIdempotencyKey,
+  paymentUrl,
+  pickProvider,
+  providersFor,
+  renewIdempotencyKey,
+  type PromoReason,
+} from '@/lib/checkout-pay'
 import { usePageRestore } from '@/lib/page-restore'
 import {
   CITY_MIN,
@@ -245,6 +252,8 @@ export function CheckoutView({
   /** Номер созданного заказа: страница уходит на «заказ принят» или в банк. */
   const [placed, setPlaced] = useState<string | null>(null)
   const [sendError, setSendError] = useState<ApiErrorCode | null>(null)
+  /** Почему админка не приняла промокод при отправке — если назвала причину. */
+  const [sendPromo, setSendPromo] = useState<PromoReason | null>(null)
   // Повтор расчёта: смена числа заново отправляет тот же запрос. Раньше
   // «Магазин не ответил. Попробуйте ещё раз» повторить было нечем (аудит A-12).
   const [quoteTry, setQuoteTry] = useState(0)
@@ -457,8 +466,13 @@ export function CheckoutView({
     switch (code) {
       case null:
         return ''
-      case 'no-stock':
-        return c.errStock
+      case 'no-stock': {
+        // Админка назвала позицию (`issues`, docs/21 §2) — называем и мы.
+        const names = badSlugs
+          .map((slug) => PRODUCTS.find((p) => p.slug === slug)?.name[lang] ?? slug)
+          .join(', ')
+        return names ? c.errStockItems.replace('{items}', names) : c.errStock
+      }
       case 'invalid':
       case 'bad-request':
         return c.errInvalid
@@ -484,7 +498,8 @@ export function CheckoutView({
       case 'payments-off':
         return c.errPaymentsOff
       case 'promo':
-        return c.errPromo
+        // Причина названа (`promoReason`) — она, и что делать: оформить без кода.
+        return sendPromo ? `${c.promoReasons[sendPromo]} ${c.promoDrop}` : c.errPromo
       case 'no-delivery':
         return c.deliveryUnknown
       default:
@@ -500,6 +515,7 @@ export function CheckoutView({
     setSubmitted(true)
     setQuiet({})
     setSendError(null)
+    setSendPromo(null)
     // Список подсказок закрывается: фокус уходит к первой ошибке, и висящий
     // список закрывал бы поля под «Городом».
     setListOpen(false)
@@ -542,6 +558,7 @@ export function CheckoutView({
         if (renewIdempotencyKey(res.status, payload)) setIdempotencyKey(newIdempotencyKey())
         setSendError(isApiError(payload) ? payload.error : 'upstream')
         setBadSlugs(isApiError(payload) ? (payload.slugs ?? []) : [])
+        setSendPromo(isApiError(payload) ? (payload.promoReason ?? null) : null)
         setSending(false)
         return
       }

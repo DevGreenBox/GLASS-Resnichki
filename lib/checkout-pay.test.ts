@@ -24,6 +24,8 @@ import {
   pickProvider,
   pollStep,
   providersFor,
+  readRefusal,
+  refusalSlugs,
   renewIdempotencyKey,
   retryAfterSeconds,
   shopContacts,
@@ -133,6 +135,104 @@ describe('orderRefusal: отказ админки в заказе (422) → ко
     assert.equal(orderRefusal({ code: 'unprocessable', message: 'Что-то новое.' }), 'invalid')
     assert.equal(orderRefusal(undefined), 'invalid')
     assert.equal(orderRefusal({}), 'invalid')
+  })
+  it('машинная причина админки (reason, с 04.11) — главнее текста', () => {
+    const cases = [
+      ['out_of_stock', 'no-stock'],
+      ['invalid_item', 'unavailable'],
+      ['invalid_promo', 'promo'],
+      ['delivery_unavailable', 'no-delivery'],
+      ['payments_disabled', 'payments-off'],
+      ['nothing_to_pay', 'nothing-to-pay'],
+    ] as const
+    for (const [reason, code] of cases) {
+      // Текст нарочно про другое: решает `reason`, а не слова.
+      assert.equal(orderRefusal({ code: 'unprocessable', message: 'Промокод не найден.', reason }), code, reason)
+    }
+  })
+  it('незнакомая причина — по тексту, как у старой админки', () => {
+    assert.equal(orderRefusal({ code: 'unprocessable', message: 'Лимит промокода исчерпан.', reason: 'new_reason' }), 'promo')
+    assert.equal(orderRefusal({ code: 'unprocessable', message: 'Что-то новое.', reason: 'new_reason' }), 'invalid')
+  })
+})
+
+describe('readRefusal: тело отказа админки → причина, позиции, причина промокода', () => {
+  it('всё, что прислала админка, — по полям', () => {
+    assert.deepEqual(
+      readRefusal({
+        code: 'conflict',
+        message: 'Недостаточно остатка: TLM-11C.',
+        reason: 'out_of_stock',
+        issues: [{ index: 1, code: 'out_of_stock' }],
+      }),
+      {
+        code: 'conflict',
+        message: 'Недостаточно остатка: TLM-11C.',
+        reason: 'out_of_stock',
+        issues: [{ index: 1, code: 'out_of_stock' }],
+      },
+    )
+    assert.deepEqual(readRefusal({ code: 'unprocessable', reason: 'invalid_promo', promoReason: 'expired' }), {
+      code: 'unprocessable',
+      reason: 'invalid_promo',
+      promoReason: 'expired',
+    })
+  })
+  it('старая админка — только код и текст', () => {
+    assert.deepEqual(readRefusal({ code: 'unprocessable', message: 'Товар больше не продаётся' }), {
+      code: 'unprocessable',
+      message: 'Товар больше не продаётся',
+    })
+  })
+  it('мусор отбрасывается: позиция без номера, чужая причина промокода, не объект', () => {
+    assert.deepEqual(
+      readRefusal({
+        code: 'unprocessable',
+        reason: 'invalid_item',
+        issues: [{ index: -1, code: 'inactive' }, { index: 'x' }, null, { index: 2, code: 'inactive' }, { index: 1.5, code: 'x' }],
+        promoReason: '<b>',
+      }),
+      { code: 'unprocessable', reason: 'invalid_item', issues: [{ index: 2, code: 'inactive' }] },
+    )
+    assert.deepEqual(readRefusal(null), {})
+    assert.deepEqual(readRefusal('Ошибка'), {})
+  })
+  it('все причины промокода из контракта docs/21 §2 — понимаем', () => {
+    for (const promoReason of [
+      'not_found',
+      'inactive',
+      'not_started',
+      'expired',
+      'below_min_total',
+      'below_min_qty',
+      'usage_limit_reached',
+      'per_customer_limit_reached',
+      'invalid_kind',
+    ]) {
+      assert.equal(readRefusal({ reason: 'invalid_promo', promoReason }).promoReason, promoReason)
+    }
+  })
+})
+
+describe('refusalSlugs: номер позиции в отказе → товар корзины', () => {
+  const items = [
+    { slug: 'lash-a', sku: 'A-11C' },
+    { slug: 'lash-b', sku: 'B-12D' },
+    { slug: 'lash-a', sku: 'A-12D' },
+  ]
+  it('index — номер в items запроса, с нуля', () => {
+    assert.deepEqual(refusalSlugs({ issues: [{ index: 1, code: 'out_of_stock' }] }, items), ['lash-b'])
+  })
+  it('один товар двумя вариантами — назван один раз', () => {
+    assert.deepEqual(
+      refusalSlugs({ issues: [{ index: 0, code: 'inactive' }, { index: 2, code: 'inactive' }] }, items),
+      ['lash-a'],
+    )
+  })
+  it('номер вне корзины или позиций нет — некого назвать', () => {
+    assert.deepEqual(refusalSlugs({ issues: [{ index: 3, code: 'out_of_stock' }] }, items), [])
+    assert.deepEqual(refusalSlugs({}, items), [])
+    assert.deepEqual(refusalSlugs(undefined, items), [])
   })
 })
 

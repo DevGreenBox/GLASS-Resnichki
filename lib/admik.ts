@@ -31,7 +31,7 @@
 
 import type { Product } from './catalog'
 import { isProviderCode, type ApiErrorCode, type CheckoutItem, type DeliveryChoice } from './checkout'
-import { paymentInitRequest, retryAfterSeconds } from './checkout-pay'
+import { paymentInitRequest, readRefusal, retryAfterSeconds, type PromoReason, type RefusalDetail } from './checkout-pay'
 
 // Ключ не должен попасть в браузерный бандл. Пакета `server-only` в
 // зависимостях нет, поэтому страховка своя: модуль падает громко, если его
@@ -157,14 +157,15 @@ export type AdmikResult<T> =
        */
       retryAfter?: number
       /**
-       * Код и текст отказа самой админки — только для сервера: по ним ручка
-       * заказа узнаёт причину 422 (lib/checkout-pay, `orderRefusal`). В
-       * браузер текст не уходит: он по-русски, а витрина говорит на трёх языках.
+       * Отказ самой админки — только для сервера: код, текст и, с 04.11.2026,
+       * машинная причина с позициями и причиной промокода (docs/21 §2). По ним
+       * ручка заказа называет причину отказа (lib/checkout-pay, `orderRefusal`).
+       * В браузер текст не уходит: он по-русски, а витрина говорит на трёх языках.
        */
-      detail?: { code?: string; message?: string }
+      detail?: RefusalDetail
     }
 
-/** Ответ админки: успех `{ data }`, ошибка `{ error: { code, message } }`. */
+/** Ответ админки: успех `{ data }`, ошибка `{ error: { code, message, …уточнения } }`. */
 type Envelope = { data?: unknown; error?: { code?: string; message?: string } }
 
 /**
@@ -289,10 +290,7 @@ export async function admik<T>(
       status: res.status,
       code: mapError(res.status, payload?.error?.code, path),
       ...(retryAfter ? { retryAfter } : {}),
-      detail: {
-        code: typeof payload?.error?.code === 'string' ? payload.error.code : undefined,
-        message: typeof payload?.error?.message === 'string' ? payload.error.message : undefined,
-      },
+      detail: readRefusal(payload?.error),
     }
   }
   return { ok: true, status: res.status, data: (payload?.data ?? null) as T }
@@ -468,13 +466,20 @@ export function errJson(
   slugs?: string[],
   /** Для `busy`: через сколько секунд можно сменить способ оплаты. */
   retryAfter?: number,
+  /** Для `promo`: почему админка не приняла промокод. */
+  promoReason?: PromoReason,
 ): Response {
   // «Не настроено» — всегда 501: это незаполненное окружение витрины, а не
   // отказ админки и не ошибка запроса. Иначе один и тот же случай приходил бы
   // в браузер то с 501, то с 502 — в зависимости от того, на каком шаге
   // выяснилось, что ходить некуда.
   return Response.json(
-    { error: code, ...(slugs?.length ? { slugs } : {}), ...(retryAfter ? { retryAfter } : {}) },
+    {
+      error: code,
+      ...(slugs?.length ? { slugs } : {}),
+      ...(retryAfter ? { retryAfter } : {}),
+      ...(promoReason ? { promoReason } : {}),
+    },
     {
       status: code === 'not-configured' ? 501 : status,
       ...(retryAfter ? { headers: { 'Retry-After': String(retryAfter) } } : {}),

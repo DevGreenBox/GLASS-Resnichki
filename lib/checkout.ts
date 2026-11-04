@@ -12,6 +12,7 @@
  */
 
 import type { Locale } from './i18n'
+import type { PromoReason } from './checkout-pay'
 
 /**
  * Способ доставки, который витрина умеет оформить.
@@ -193,6 +194,8 @@ export type ApiError = {
   slugs?: string[]
   /** Для 'busy': через сколько секунд можно сменить способ оплаты. */
   retryAfter?: number
+  /** Для 'promo': почему промокод не принят, если админка назвала причину. */
+  promoReason?: PromoReason
 }
 
 export function isApiError(v: unknown): v is ApiError {
