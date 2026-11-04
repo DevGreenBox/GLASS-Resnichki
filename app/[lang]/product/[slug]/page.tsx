@@ -5,7 +5,7 @@ import { CONTENT, BRAND, BRAND_SUB, MAKER, fillFree } from '@/lib/content'
 import { DEFAULT_LOCALE, LOCALES, isLocale, formatAmount, formatLength, type Locale } from '@/lib/i18n'
 import { bySlug, inStock } from '@/lib/catalog'
 import { getCatalog } from '@/lib/admik-catalog'
-import { getFreeDelivery } from '@/lib/admik-seller'
+import { getFreeDelivery, getSeller } from '@/lib/admik-seller'
 import { Header } from '@/components/site/Header'
 import { Footer } from '@/components/site/Footer'
 import { CatalogOffline } from '@/components/site/CatalogOffline'
@@ -13,6 +13,7 @@ import { RecentlyViewed } from '@/components/site/RecentlyViewed'
 import { ProductCard } from '@/components/site/ProductCard'
 import { ProductGallery } from '@/components/site/ProductGallery'
 import { ProductBuy } from '@/components/site/ProductBuy'
+import { SellerContacts } from '@/components/site/SellerContacts'
 
 /**
  * Все товары на всех трёх языках — витрина маленькая, собираем целиком.
@@ -102,6 +103,10 @@ export default async function ProductPage({
      рублях: в рублях её сравнивает админка. */
   const free = await getFreeDelivery()
   const freeSum = free ? formatAmount(free, 'RUB', lang) : null
+  /* Телефон и почта продавца — под условиями возврата: их уточняют у
+     менеджера (аудит E-01). Подвал зовёт тот же `getSeller` (React `cache`),
+     лишнего запроса в админку нет. */
+  const seller = await getSeller()
   /* Длина — как её набрали в админке, по-русски; на витрине — на языке
      страницы (`formatLength`, аудит E-10). */
   const lengths = uniq(product.variants.map((v) => formatLength(v.length, lang)))
@@ -324,6 +329,7 @@ export default async function ProductPage({
                       {par}
                     </p>
                   ))}
+                  <SellerContacts lang={lang} contacts={seller} className="" />
                   <p>
                     <Link href={`/${lang}/info/returns`} className="lnk tap-sm t-label">
                       {t.footer.returns}

@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import Image from 'next/image'
-import { BLANKS, CONTENT } from '@/lib/content'
+import { CONTENT } from '@/lib/content'
 import type { Locale } from '@/lib/i18n'
 import { bySlug, pickBySlugs, type Product } from '@/lib/catalog'
 import { lookQuery, visibleLooks } from '@/lib/looks'
@@ -18,9 +18,12 @@ import { KitButton } from '@/components/site/KitButton'
  * компоненты, а одна страница, разобранная на части. Порядок здесь — порядок
  * на экране, и читать его надо сверху вниз.
  *
- * Три блока структуры требуют съёмки, которой у бренда пока нет: «как это
- * выглядит», «до и после» и отзывы. Они собраны как явные слоты — рамка,
- * подпись и знак, — а не заполнены случайной картинкой и выдуманным текстом.
+ * Блоки, для которых у бренда нет материала, — «до и после» и отзывы — на
+ * витрине не рисуются вовсе, пока материала нет (аудит E-02). Раньше на их
+ * месте стояли пустые рамки с пометками для заказчика: «съёмку ждём от
+ * клиента», «— ОТЗЫВ —». Покупательнице это читалось как недоделанный сайт.
+ * Включаются они данными, а не правкой разметки: кадрами в `BEFORE_AFTER`
+ * и текстами в `CONTENT[lang].blocks.reviews`.
  */
 
 /* ─── Слот под материал, которого ещё нет ──────────────────────────────────
@@ -284,10 +287,26 @@ export function WhyBlock({ lang }: { lang: Locale }) {
 
 /* ─── 06. До и после ───────────────────────────────────────────────────────
    Самый сильный продающий блок структуры и единственный, который нечем
-   заполнить честно: нужен один глаз в двух состояниях. Два слота стоят
-   встык, без зазора — так видно, что это пара, а не две картинки. */
+   заполнить честно: нужен один глаз в двух состояниях. Два кадра стоят
+   встык, без зазора — так видно, что это пара, а не две картинки.
+
+   Съёмки у бренда пока нет, и блока на витрине нет (аудит E-02): пустые
+   рамки с подписью «съёмку ждём от клиента» были пометкой для заказчика, а не
+   текстом для покупательницы. */
+/**
+ * Кадры «до и после» — один глаз в двух состояниях, пути в public/media.
+ * `null` — съёмки нет, блок не рисуется. Придёт съёмка — вписать сюда оба
+ * кадра, и блок встанет на своё место на главной.
+ */
+const BEFORE_AFTER: { before: string; after: string } | null = null
+
 export function BeforeAfterBlock({ lang }: { lang: Locale }) {
   const t = CONTENT[lang]
+  if (!BEFORE_AFTER) return null
+  const shots = [
+    { label: t.blocks.baBefore, src: BEFORE_AFTER.before },
+    { label: t.blocks.baAfter, src: BEFORE_AFTER.after },
+  ]
 
   return (
     <section className="sec">
@@ -298,10 +317,18 @@ export function BeforeAfterBlock({ lang }: { lang: Locale }) {
         </div>
 
         <div className="mt-10 grid grid-cols-12 gap-x-[var(--col-gap)]">
-          {[t.blocks.baBefore, t.blocks.baAfter].map((label) => (
-            <figure key={label} className="col-span-6">
-              <Slot label={label} className="aspect-[4/5] sm:aspect-[3/2]" />
-              <figcaption className="t-label pt-3">{label}</figcaption>
+          {shots.map((shot) => (
+            <figure key={shot.label} className="col-span-6">
+              <span className="tile rise block aspect-[4/5] sm:aspect-[3/2]">
+                <Image
+                  src={shot.src}
+                  alt=""
+                  width={1200}
+                  height={800}
+                  sizes="50vw"
+                />
+              </span>
+              <figcaption className="t-label pt-3">{shot.label}</figcaption>
             </figure>
           ))}
         </div>
@@ -467,33 +494,46 @@ export function CategoriesBlock({ lang, products }: { lang: Locale; products: Pr
 
 /* ─── 08. Отзывы ───────────────────────────────────────────────────────────
    По структуре — важнее рассказа о себе. Настоящих отзывов у нас нет, и
-   выдумывать их запрещено брифом прямо. Поэтому здесь три пустых карточки
-   с подписью, объясняющей, что сюда встанет. */
+   выдумывать их запрещено брифом прямо. Раньше здесь стояли три пустые
+   рамки «— ОТЗЫВ —» с подписью «сюда встанут настоящие» — пометка для
+   заказчика на боевой странице (аудит E-02). Теперь блока нет, пока нет
+   отзывов: появятся в `CONTENT[lang].blocks.reviews` — блок встанет и на
+   главной, и в каталоге. */
 export function ReviewsBlock({ lang }: { lang: Locale }) {
   const t = CONTENT[lang]
+  const reviews = t.blocks.reviews
+  if (reviews.length === 0) return null
 
   return (
     <section className="sec border-t border-[var(--color-rule)]">
       <div className="wrap">
-        <div className="flex flex-wrap items-baseline justify-between gap-6">
-          <h2 className="t-h2">{t.blocks.reviewsTitle}</h2>
-          <p className="t-label t-muted max-w-sm">{t.blocks.reviewsNote}</p>
-        </div>
+        <h2 className="t-h2">{t.blocks.reviewsTitle}</h2>
 
-        {/* Ни звёзд, ни имени, ни текста: нарисованный рейтинг — это уже
-            выдуманный отзыв, даже если он серый. Карточка показывает только
-            форму будущего отзыва: кадр покупательницы и её слова. */}
-        {/* На телефоне остаётся одна рамка вместо трёх. Три одинаковых пустых
-            кадра не говорят ничего сверх одного, а в столбик они дают
-            полторы тысячи пикселей дырок в хвосте страницы. */}
-        <ul className="mt-10 grid gap-y-4 sm:grid-cols-12 sm:gap-x-[var(--col-gap)]">
-          {[0, 1, 2].map((i) => (
-            <li
-              key={i}
-              className={`border border-[var(--color-rule)] p-6 sm:col-span-4 ${i > 0 ? 'hidden sm:block' : ''}`}
-            >
-              <Slot label={BLANKS.review} className="aspect-square" />
-              <p className="t-lead t-muted mt-5">{BLANKS.review}</p>
+        {/* Ни звёзд, ни рейтинга: в отзыве только кадр покупательницы, её
+            слова и имя. На телефоне — лента, как у остальных рядов карточек;
+            ссылок внутри нет, поэтому лента фокусируема сама. */}
+        <ul
+          tabIndex={0}
+          aria-label={t.blocks.reviewsTitle}
+          className="mrail rail-cards mt-10 sm:grid sm:grid-cols-12 sm:gap-x-[var(--col-gap)] sm:gap-y-10"
+        >
+          {reviews.map((r) => (
+            <li key={`${r.name}:${r.text}`} className="sm:col-span-6 lg:col-span-4">
+              <figure>
+                {r.photo ? (
+                  <span className="tile rise block aspect-square">
+                    <Image
+                      src={r.photo}
+                      alt=""
+                      width={1200}
+                      height={1200}
+                      sizes="(max-width: 640px) 78vw, (max-width: 1024px) 50vw, 33vw"
+                    />
+                  </span>
+                ) : null}
+                <blockquote className={`t-lead ${r.photo ? 'mt-5' : ''}`}>{r.text}</blockquote>
+                <figcaption className="t-label t-muted mt-3">{r.name}</figcaption>
+              </figure>
             </li>
           ))}
         </ul>
@@ -543,8 +583,10 @@ export function StepsBlock({ lang }: { lang: Locale }) {
 
 /* ─── 10. Качество ─────────────────────────────────────────────────────────
    По структуре — рационализация уже принятого решения, поэтому не главный
-   блок и стоит поздно. Таблица честная: две строки заполнены, четыре ждут
-   данных бренда. Пустые строки видно, и это лучше выдуманного состава. */
+   блок и стоит поздно. В таблице только подтверждённое: строки без данных
+   бренда (сертификаты) не показываются вовсе — раньше там стояло
+   `— ДАННЫЕ —` (аудит E-02). Появятся документы — строка добавляется в
+   `CONTENT[lang].blocks.trust`. */
 export function TrustBlock({ lang }: { lang: Locale }) {
   const t = CONTENT[lang]
 

@@ -116,12 +116,6 @@ export const BLANKS = {
   email: '— EMAIL —',
   address: '— АДРЕС —',
   inn: '— РЕКВИЗИТЫ —',
-  /** Значение, которого у нас нет: материал, сертификат, порядок возврата. */
-  data: '— ДАННЫЕ —',
-  /** Срок доставки. Считает перевозчик по адресу, у нас его нет. */
-  term: '— СРОК —',
-  /** Настоящий отзыв покупателя. Выдумывать отзывы бриф запрещает прямо. */
-  review: '— ОТЗЫВ —',
 } as const
 
 type Dict = {
@@ -179,7 +173,14 @@ type Dict = {
     collectionsTitle: string
     collectionsNote: string
     reviewsTitle: string
-    reviewsNote: string
+    /**
+     * Настоящие отзывы покупательниц. Выдумывать их бриф запрещает прямо,
+     * поэтому пока массив пуст и блока отзывов на витрине нет вовсе (аудит
+     * E-02: раньше там стояли рамки «— ОТЗЫВ —»). Появятся тексты — вписать
+     * сюда, на каждом языке свои: непустой массив и включает блок.
+     * `photo` — путь к кадру в public/media, если покупательница его дала.
+     */
+    reviews: { text: string; name: string; photo?: string }[]
     stepsTitle: string
     steps: { title: string; body: string }[]
     trustTitle: string
@@ -757,14 +758,13 @@ const ru: Dict = {
       { title: 'REUSABLE', body: 'Линия FLAMBOYANCE рассчитана на повторное ношение.' },
     ],
     baTitle: 'До и после',
-    baNote: 'Пара кадров одного глаза. Съёмку ждём от клиента.',
+    baNote: 'Пара кадров одного глаза.',
     baBefore: 'До',
     baAfter: 'После',
     collectionsTitle: 'Коллекции',
-    collectionsNote: 'Шесть коллекций. Каждая — своя коробка.',
+    collectionsNote: 'Каждая — своя коробка.',
     reviewsTitle: 'Отзывы',
-    reviewsNote:
-      'Отзывы не выдуманы и не подставлены: сюда встанут настоящие — с фото и именем.',
+    reviews: [],
     stepsTitle: 'Как наносить',
     steps: [
       { title: 'Подбери размер', body: 'Короткие — во внутренний угол, длинные — во внешний.' },
@@ -772,14 +772,13 @@ const ru: Dict = {
       { title: 'Зафиксируй', body: 'Прижми пинцетом и дай схватиться.' },
     ],
     trustTitle: 'Качество',
-    trustNote: 'То, что подтверждено. Остальное ждёт данных от бренда.',
+    trustNote: 'То, что подтверждено.',
     trust: [
       { title: 'Цвет', body: 'Угольно-чёрный' },
       { title: 'Основание', body: 'Плоское' },
       { title: 'Материал', body: 'Синтетический шёлк' },
       { title: 'Производство', body: 'Китай' },
       { title: 'Комплектация', body: 'Ресницы. Клей отдельно' },
-      { title: 'Сертификаты', body: BLANKS.data },
     ],
     finalTitle: 'Твой взгляд.\nТвой образ.',
     finalCta: 'Выбрать ресницы',
@@ -809,7 +808,7 @@ const ru: Dict = {
       title: 'Доставка и оплата',
       lead: 'По России, Беларуси, Казахстану, Армении и Кыргызстану — СДЭК. В другие страны заказ оформляет менеджер: напишите нам.',
       body: [
-        'СДЭК везёт заказ курьером до двери или до пункта выдачи. Стоимость считается на оформлении — по городу, выбранному из списка.',
+        'СДЭК везёт заказ курьером до двери или до пункта выдачи. Срок доставки СДЭК зависит от города. Стоимость покажем при оформлении — после выбора города из списка, а срок подтвердим после заказа.',
         'В остальные страны — Узбекистан, Азербайджан, Таджикистан, Турцию, Испанию, ОАЭ и другие — заказ оформляет менеджер: он посчитает доставку и расскажет, как оплатить.',
         'Оплата на сайте — картой российского банка или по СБП; в другие страны — через менеджера.{free}',
       ],
@@ -820,13 +819,13 @@ const ru: Dict = {
         {
           name: 'СДЭК — курьером',
           zone: 'Россия, Беларусь, Казахстан, Армения, Кыргызстан',
-          time: BLANKS.term,
+          time: 'Зависит от города',
           cost: 'На оформлении, по адресу',
         },
         {
           name: 'СДЭК — до пункта выдачи',
           zone: 'Россия, Беларусь, Казахстан, Армения, Кыргызстан',
-          time: BLANKS.term,
+          time: 'Зависит от города',
           cost: 'На оформлении, ниже курьерской',
         },
         {
@@ -842,7 +841,7 @@ const ru: Dict = {
       lead: 'Условия возврата задаёт бренд.',
       body: [
         'Ресницы, клей и праймер относятся к товарам личной гигиены: вскрытую упаковку вернуть нельзя.',
-        `Порядок возврата нераспечатанного товара и сроки: ${BLANKS.data}`,
+        'Условия возврата нераспечатанного товара уточните у менеджера.',
       ],
       write: 'Написать о возврате',
       subject: 'Возврат по заказу {number}',
@@ -1274,13 +1273,13 @@ const en: Dict = {
       { title: 'REUSABLE', body: 'The FLAMBOYANCE line is made to be worn again.' },
     ],
     baTitle: 'Before and after',
-    baNote: 'Two frames of one eye. Awaiting the brand shoot.',
+    baNote: 'Two frames of one eye.',
     baBefore: 'Before',
     baAfter: 'After',
     collectionsTitle: 'Collections',
-    collectionsNote: 'Six collections. Each in its own box.',
+    collectionsNote: 'Each in its own box.',
     reviewsTitle: 'Reviews',
-    reviewsNote: 'Nothing here is invented: real reviews go in, with a photo and a name.',
+    reviews: [],
     stepsTitle: 'How to apply',
     steps: [
       { title: 'Pick the size', body: 'Short in the inner corner, long in the outer.' },
@@ -1288,14 +1287,13 @@ const en: Dict = {
       { title: 'Set', body: 'Press with tweezers and let it take.' },
     ],
     trustTitle: 'Quality',
-    trustNote: 'What is confirmed. The rest is waiting on the brand.',
+    trustNote: 'What is confirmed.',
     trust: [
       { title: 'Colour', body: 'Carbon black' },
       { title: 'Base', body: 'Flat' },
       { title: 'Material', body: 'Synthetic silk' },
       { title: 'Made in', body: 'China' },
       { title: 'In the box', body: 'Lashes. Glue sold separately' },
-      { title: 'Certificates', body: BLANKS.data },
     ],
     finalTitle: 'Your eyes.\nYour look.',
     finalCta: 'Choose your lashes',
@@ -1325,7 +1323,7 @@ const en: Dict = {
       title: 'Shipping & payment',
       lead: 'CDEK to Russia, Belarus, Kazakhstan, Armenia and Kyrgyzstan. For other countries our manager arranges the order — write to us.',
       body: [
-        'CDEK delivers by courier to your door or to a pickup point. The cost is calculated at checkout, from the city picked in the list.',
+        'CDEK delivers by courier to your door or to a pickup point. CDEK delivery time depends on the city. The cost is shown at checkout once you pick the city from the list, and we confirm the delivery date after you order.',
         'For other countries — Uzbekistan, Azerbaijan, Tajikistan, Türkiye, Spain, the UAE and the rest — our manager arranges the order: they will work out the shipping and explain how to pay.',
         'Payment on the website — by a Russian bank card or via SBP; for other countries — through our manager.{free}',
       ],
@@ -1336,13 +1334,13 @@ const en: Dict = {
         {
           name: 'CDEK — courier',
           zone: 'Russia, Belarus, Kazakhstan, Armenia, Kyrgyzstan',
-          time: BLANKS.term,
+          time: 'Depends on the city',
           cost: 'At checkout, from the address',
         },
         {
           name: 'CDEK — pickup point',
           zone: 'Russia, Belarus, Kazakhstan, Armenia, Kyrgyzstan',
-          time: BLANKS.term,
+          time: 'Depends on the city',
           cost: 'At checkout, below courier',
         },
         {
@@ -1358,7 +1356,7 @@ const en: Dict = {
       lead: 'Return terms are set by the brand.',
       body: [
         'Lashes, adhesive and primer are personal-care goods: an opened package cannot be returned.',
-        `The procedure for unopened goods and the time limits: ${BLANKS.data}`,
+        'For returns of unopened goods, please check the terms with our manager.',
       ],
       write: 'Email us about a return',
       subject: 'Return for order {number}',
@@ -1790,13 +1788,13 @@ const ar: Dict = {
       { title: 'REUSABLE', body: 'خط FLAMBOYANCE مصنوع لإعادة الاستخدام.' },
     ],
     baTitle: 'قبل وبعد',
-    baNote: 'صورتان للعين نفسها. بانتظار تصوير العلامة.',
+    baNote: 'صورتان للعين نفسها.',
     baBefore: 'قبل',
     baAfter: 'بعد',
     collectionsTitle: 'المجموعات',
-    collectionsNote: 'ست مجموعات. لكل واحدة علبتها.',
+    collectionsNote: 'لكل واحدة علبتها.',
     reviewsTitle: 'التقييمات',
-    reviewsNote: 'لا شيء هنا مُختلق: تأتي تقييمات حقيقية بصورة واسم.',
+    reviews: [],
     stepsTitle: 'طريقة الوضع',
     steps: [
       { title: 'اختاري المقاس', body: 'القصير للزاوية الداخلية والطويل للخارجية.' },
@@ -1804,14 +1802,13 @@ const ar: Dict = {
       { title: 'ثبّتي', body: 'اضغطي بالملقط واتركيه يتماسك.' },
     ],
     trustTitle: 'الجودة',
-    trustNote: 'ما هو مؤكَّد. والباقي بانتظار العلامة.',
+    trustNote: 'ما هو مؤكَّد.',
     trust: [
       { title: 'اللون', body: 'أسود فحمي' },
       { title: 'القاعدة', body: 'مسطّحة' },
       { title: 'الخامة', body: 'حرير صناعي' },
       { title: 'بلد الصنع', body: 'الصين' },
       { title: 'محتويات العلبة', body: 'رموش. اللاصق يُباع منفصلًا' },
-      { title: 'الشهادات', body: BLANKS.data },
     ],
     finalTitle: 'عيناكِ.\nإطلالتكِ.',
     finalCta: 'اختاري رموشكِ',
@@ -1841,7 +1838,7 @@ const ar: Dict = {
       title: 'الشحن والدفع',
       lead: 'CDEK إلى روسيا وبيلاروس وكازاخستان وأرمينيا وقيرغيزستان. وإلى بقية الدول يرتّب مدير المتجر الطلب — راسلنا.',
       body: [
-        'يوصل CDEK الطلب بمندوب إلى الباب أو إلى نقطة استلام. تُحتسب التكلفة عند إتمام الطلب حسب المدينة المختارة من القائمة.',
+        'يوصل CDEK الطلب بمندوب إلى الباب أو إلى نقطة استلام. تختلف مدة توصيل CDEK حسب المدينة. نعرض التكلفة عند إتمام الطلب بعد اختيار المدينة من القائمة، ونؤكّد موعد التسليم بعد الطلب.',
         'وإلى بقية الدول — أوزبكستان وأذربيجان وطاجيكستان وتركيا وإسبانيا والإمارات وغيرها — يرتّب مدير المتجر الطلب: يحسب تكلفة الشحن ويشرح طريقة الدفع.',
         'الدفع على الموقع — ببطاقة صادرة عن بنك روسي أو عبر نظام SBP؛ وللدول الأخرى — عبر مدير المتجر.{free}',
       ],
@@ -1852,13 +1849,13 @@ const ar: Dict = {
         {
           name: 'CDEK — مندوب',
           zone: 'روسيا وبيلاروس وكازاخستان وأرمينيا وقيرغيزستان',
-          time: BLANKS.term,
+          time: 'حسب المدينة',
           cost: 'عند إتمام الطلب، حسب العنوان',
         },
         {
           name: 'CDEK — نقطة استلام',
           zone: 'روسيا وبيلاروس وكازاخستان وأرمينيا وقيرغيزستان',
-          time: BLANKS.term,
+          time: 'حسب المدينة',
           cost: 'عند إتمام الطلب، أقل من المندوب',
         },
         {
@@ -1874,7 +1871,7 @@ const ar: Dict = {
       lead: 'تحدّد العلامة شروط الإرجاع.',
       body: [
         'الرموش واللاصق والبرايمر من مواد العناية الشخصية: لا تُرجَع العبوة بعد فتحها.',
-        `آلية إرجاع غير المفتوح ومدّته: ${BLANKS.data}`,
+        'استفسري من مدير المتجر عن شروط إرجاع المنتج غير المفتوح.',
       ],
       write: 'راسلينا بشأن الإرجاع',
       subject: 'إرجاع الطلب {number}',
