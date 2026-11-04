@@ -20,8 +20,8 @@ import type { CdekCity, CdekPvz, CheckoutItem, DeliveryChoice, DeliveryType, Quo
 
 /**
  * Страны, где заказ оформляется на сайте: туда СДЭК возит тарифами «Посылка»
- * (136 — до пункта выдачи, 137 — курьером), а по ним админка и считает
- * доставку. Это Россия и ЕАЭС.
+ * (136 — до пункта выдачи, 368 — до постамата, 137 — курьером), а по ним
+ * админка и считает доставку. Это Россия и ЕАЭС.
  *
  * Узбекистан, Азербайджан и Таджикистан в списке стран витрины стоят зоной
  * СДЭК, но этих тарифов туда нет: форма заполнялась целиком, и отказ приходил
@@ -93,12 +93,17 @@ export function typeCity(place: Place, input: string): Place {
 /**
  * Выбор подсказки. Пункт прежнего города к новому не относится.
  *
- * В поле встаёт подсказка целиком, с регионом (`cityLabel`): «Октябрьских» у
- * СДЭК десятки, и голое название после выбора не говорило, который из них
- * выбран. В расчёт и заказ уходят название и код — без региона.
+ * В поле встаёт название с регионом, а если среди подсказок (`among`) есть
+ * одноимённый город того же региона — и с районом (`cityField`): «Октябрьских»
+ * у СДЭК десятки, и голое название после выбора не говорило, который из них
+ * выбран. В расчёт и заказ уходят название и код — без региона и района.
  */
-export function pickCity(place: Place, item: Pick<CdekCity, 'name' | 'code' | 'region'>): Place {
-  return { ...place, input: cityLabel(item), city: { name: item.name, code: item.code }, pvzCode: '' }
+export function pickCity(
+  place: Place,
+  item: Pick<CdekCity, 'name' | 'code' | 'region'> & { district?: string | null },
+  among: readonly CityName[] = [],
+): Place {
+  return { ...place, input: cityField(item, among), city: { name: item.name, code: item.code }, pvzCode: '' }
 }
 
 /* ─── Подсказки города ─────────────────────────────────────────────────── */
@@ -111,13 +116,60 @@ export function pickCity(place: Place, item: Pick<CdekCity, 'name' | 'code' | 'r
 const CITY_SEP = ' · '
 
 /**
- * Подсказка словами: «Октябрьский · Башкортостан». Регион, совпавший с
- * названием (у Москвы и Петербурга СДЭК так и пишет), не повторяем: «Москва ·
- * Москва» ничего не различает.
+ * Город подсказки: название, регион и район. Район необязателен — его отдаёт
+ * админка с 04.11.2026 (`district`, docs/21 §3), а ответ старой админки и
+ * сохранённые до того подсказки его не знают.
  */
-export function cityLabel(item: Pick<CdekCity, 'name' | 'region'>): string {
+type CityName = Pick<CdekCity, 'name' | 'region'> & { district?: string | null }
+
+const fold = (s: string | null | undefined) => (s ?? '').trim().toLowerCase().replaceAll('ё', 'е')
+
+/** «Октябрьский · Башкортостан»; регион, совпавший с названием (у Москвы и Петербурга СДЭК так и пишет), не повторяем. */
+function withRegion(item: CityName): string {
   const region = item.region?.trim()
-  return region && region !== item.name.trim() ? `${item.name}${CITY_SEP}${region}` : item.name
+  return region && fold(region) !== fold(item.name) ? `${item.name}${CITY_SEP}${region}` : item.name
+}
+
+/**
+ * Район словами — или `null`, когда он ничего не различает. «Городской округ»
+ * сокращаем до «г.о.»: у СДЭК он у каждого второго посёлка, и в узкой подсказке
+ * на 390 px длинный район уносил бы строку на третью. Район, который лишь
+ * повторяет название («городской округ Краснодар» у Краснодара), не пишем.
+ */
+function districtText(item: CityName): string | null {
+  const district = item.district?.trim()
+  if (!district) return null
+  const short = district.replace(/^городской округ\s+/i, 'г.о. ')
+  const bare = short.replace(/^г\.\s?о\.\s*/i, '')
+  return fold(bare) === fold(item.name) ? null : short
+}
+
+/**
+ * Подсказка словами: «Октябрьский · Московская область · г.о. Люберцы».
+ * Район нужен в списке: одноимённых посёлков в одной области у СДЭК десятки,
+ * и по названию с регионом их не различить (docs/21 §3).
+ */
+export function cityLabel(item: CityName): string {
+  const district = districtText(item)
+  return district ? `${withRegion(item)}${CITY_SEP}${district}` : withRegion(item)
+}
+
+/**
+ * Что встаёт в поле после выбора подсказки: название с регионом, как прежде, а
+ * район — только когда среди подсказок (`among`) есть одноимённый город того
+ * же региона. Иначе «Москва» превращалась бы в длинную строку без нужды, а
+ * «Октябрьский · Московская область» не говорил бы, какой из двух выбран.
+ */
+export function cityField(item: CityName, among: readonly CityName[]): string {
+  const twin = among.some(
+    (other) =>
+      other !== item &&
+      fold(other.name) === fold(item.name) &&
+      fold(other.region) === fold(item.region) &&
+      fold(other.district) !== fold(item.district),
+  )
+  const district = twin ? districtText(item) : null
+  return district ? `${withRegion(item)}${CITY_SEP}${district}` : withRegion(item)
 }
 
 /**
@@ -130,22 +182,20 @@ export function citySearch(input: string): string {
   return (at < 0 ? input : input.slice(0, at)).trim()
 }
 
-const fold = (s: string | null | undefined) => (s ?? '').trim().toLowerCase().replaceAll('ё', 'е')
-
 /**
  * Подсказки без двойников. СДЭК отдаёт, например, два «Краснодарский ·
- * Краснодарский край» с разными кодами (живая проверка 04.11.2026): район,
- * который их различает, админка из ответа СДЭК не передаёт — у витрины есть
- * только название, регион и код. Код покупателю ничего не говорит, и две
- * одинаковые строки выбрать осмысленно нельзя, поэтому остаётся первая: СДЭК
- * ставит крупный населённый пункт раньше. Одноимённые города разных регионов
- * («Октябрьский» в Башкортостане и в Подмосковье) различает регион — они
- * остаются оба.
+ * Краснодарский край» с разными кодами (живая проверка 04.11.2026). С 04.11
+ * админка передаёт район (`district`), и одноимённые посёлки одного региона он
+ * различает — такие остаются все, с районом в подсказке (`cityLabel`).
+ * Сворачиваются только полные совпадения названия, региона и района (или
+ * района нет у обоих): код покупателю ничего не говорит, и две одинаковые
+ * строки выбрать осмысленно нельзя, поэтому остаётся первая — СДЭК ставит
+ * крупный населённый пункт раньше.
  */
-export function foldTwins<T extends Pick<CdekCity, 'name' | 'region'>>(items: readonly T[]): T[] {
+export function foldTwins<T extends CityName>(items: readonly T[]): T[] {
   const seen = new Set<string>()
   return items.filter((item) => {
-    const key = `${fold(item.name)}|${fold(item.region)}`
+    const key = `${fold(item.name)}|${fold(item.region)}|${fold(item.district)}`
     if (seen.has(key)) return false
     seen.add(key)
     return true
@@ -318,23 +368,6 @@ export function pvzState(args: {
 }
 
 /**
- * Пункты, которые показываем покупателю: без постаматов.
- *
- * Админка оформляет накладную СДЭК на любой пункт тарифом 136 «склад-склад»,
- * а постамату нужен свой тариф — 368 «склад-постамат»: накладная на заказ
- * в постамат по 136, вероятно, не создастся. Пока админка не научится тарифу
- * постамата, их нет в списке — фильтр в ручке пунктов (app/api/delivery/pvz),
- * на сервере: в браузер они не уходят. В городе одни постаматы — список пуст,
- * и это то же, что «пунктов нет» (`pvzState` → `empty`, предложение курьера).
- * Админка научится — убрать фильтр из ручки; тип постамата в карточке пункта
- * (`PvzList`) уже подписан.
- * Пункт без типа (`kind: null`) остаётся: постаматом его админка не назвала.
- */
-export function withoutPostamats<T extends Pick<CdekPvz, 'kind'>>(points: readonly T[]): T[] {
-  return points.filter((p) => p.kind !== 'postamat')
-}
-
-/**
  * Сколько пунктов показывать сразу и сколько добавляет «Показать ещё». В
  * Москве у СДЭК 512 пунктов (живая проверка 04.11.2026): все разом — это
  * полтысячи радиокнопок в рамке высотой в пять, и свой пункт искали
@@ -354,19 +387,22 @@ function plain(s: string): string {
 }
 
 /**
- * Пункты, подходящие под строку поиска. Каждое слово запроса должно найтись в
- * адресе, названии или коде пункта — в любом порядке: «братиславская 14»,
- * «109451», «марьино» (метро СДЭК пишет в названии пункта не всегда, отдельно
- * его админка не передаёт). Пустая строка — все пункты.
+ * Пункт для поиска: адрес, название, код и — с 04.11.2026 — ближайшее метро
+ * (`metro` админки, docs/21 §3). Метро необязательно: в городах без метро и у
+ * старой админки его нет.
  */
-export function filterPoints<T extends Pick<CdekPvz, 'code' | 'name' | 'address'>>(
-  points: readonly T[],
-  query: string,
-): T[] {
+type PointText = Pick<CdekPvz, 'code' | 'name' | 'address'> & { metro?: string | null }
+
+/**
+ * Пункты, подходящие под строку поиска. Каждое слово запроса должно найтись в
+ * адресе, названии, метро или коде пункта — в любом порядке: «братиславская
+ * 14», «109451», «марьино», «братиславская выход 5». Пустая строка — все пункты.
+ */
+export function filterPoints<T extends PointText>(points: readonly T[], query: string): T[] {
   const words = plain(query).split(' ').filter(Boolean)
   if (!words.length) return [...points]
   return points.filter((p) => {
-    const text = plain(`${p.address} ${p.name} ${p.code}`)
+    const text = plain(`${p.address} ${p.name} ${p.metro ?? ''} ${p.code}`)
     return words.every((w) => text.includes(w))
   })
 }
@@ -377,7 +413,7 @@ export function filterPoints<T extends Pick<CdekPvz, 'code' | 'name' | 'address'
  * иначе выбор был бы, а отмеченной строки на экране — нет. `found` — сколько
  * подходит под поиск, `rest` — сколько из них ещё не показано.
  */
-export function pvzView<T extends Pick<CdekPvz, 'code' | 'name' | 'address'>>(args: {
+export function pvzView<T extends PointText>(args: {
   points: readonly T[]
   query: string
   shown: number

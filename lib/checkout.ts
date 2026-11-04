@@ -175,10 +175,16 @@ export type OrderState = {
   createdAt: string
 }
 
-export type CdekCity = { code: number; name: string; region: string | null }
+/**
+ * Город подсказки СДЭК. `district` — район или подрегион (с 04.11.2026,
+ * docs/21 §3): различает одноимённые посёлки одного региона; нет — `null`.
+ */
+export type CdekCity = { code: number; name: string; region: string | null; district: string | null }
 /**
  * Пункт выдачи СДЭК. `kind` — пункт с сотрудником или постамат (у админки
- * `type: PVZ | POSTAMAT`); `null` — админка тип не назвала.
+ * `type: PVZ | POSTAMAT`); `null` — админка тип не назвала. `metro` —
+ * ближайшая станция метро по СДЭК («Братиславская, выход №5», с 04.11.2026);
+ * нет — `null`.
  */
 export type CdekPvz = {
   code: string
@@ -186,6 +192,7 @@ export type CdekPvz = {
   address: string
   workTime: string | null
   kind: 'pvz' | 'postamat' | null
+  metro: string | null
 }
 
 /**

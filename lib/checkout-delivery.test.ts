@@ -9,6 +9,7 @@ import {
   PVZ_PAGE,
   chargeOnButton,
   cityExample,
+  cityField,
   cityLabel,
   cityProblem,
   citySearch,
@@ -29,7 +30,6 @@ import {
   totalHasDelivery,
   totalNote,
   typeCity,
-  withoutPostamats,
   type CityHints,
   type DeliveryForm,
 } from './checkout-delivery.ts'
@@ -44,7 +44,7 @@ const hints = (q: string, items: CityHints['items'], failed = false, country = '
   items,
   failed,
 })
-const MOSCOW = { code: 44, name: 'Москва', region: 'Москва' }
+const MOSCOW = { code: 44, name: 'Москва', region: 'Москва', district: null }
 const quote = (deliveryTotal: number, available = true) => ({
   deliveryTotal,
   delivery: { free: deliveryTotal === 0, cost: deliveryTotal, available },
@@ -195,6 +195,20 @@ describe('typeCity / pickCity — правка поля и выбор подск
     assert.deepEqual(p, { country: 'RU', input: 'Москвa', city: { name: 'Москвa', code: null }, pvzCode: '' })
   })
 
+  it('двойник по региону среди подсказок — в поле и район; без двойника — только регион', () => {
+    const lub = { code: 1095, name: 'Октябрьский', region: 'Московская область', district: 'городской округ Люберцы' }
+    const stu = { code: 1096, name: 'Октябрьский', region: 'Московская область', district: 'Ступинский район' }
+    const bash = { code: 1094, name: 'Октябрьский', region: 'Башкортостан', district: 'городской округ Октябрьский' }
+    const among = [bash, lub, stu]
+    assert.equal(pickCity(emptyPlace('RU'), lub, among).input, 'Октябрьский · Московская область · г.о. Люберцы')
+    assert.equal(pickCity(emptyPlace('RU'), stu, among).input, 'Октябрьский · Московская область · Ступинский район')
+    assert.equal(pickCity(emptyPlace('RU'), bash, among).input, 'Октябрьский · Башкортостан')
+    // Без списка подсказок (прежний вызов) — как раньше, с регионом.
+    assert.equal(pickCity(emptyPlace('RU'), lub).input, 'Октябрьский · Московская область')
+    // В расчёт по-прежнему название и код, без региона и района.
+    assert.deepEqual(pickCity(emptyPlace('RU'), lub, among).city, { name: 'Октябрьский', code: 1095 })
+  })
+
   it('в поле — подсказка с регионом, в расчёт — название и код без региона', () => {
     const p = pickCity(emptyPlace('RU'), { code: 1094, name: 'Октябрьский', region: 'Башкортостан' })
     assert.equal(p.input, 'Октябрьский · Башкортостан')
@@ -215,9 +229,40 @@ describe('cityLabel / citySearch — подсказка словами и что
     assert.equal(cityLabel({ name: 'Ош', region: '  ' }), 'Ош')
   })
 
+  it('подсказка с районом: «городской округ» короче, район-повтор названия не пишется', () => {
+    assert.equal(
+      cityLabel({ name: 'Октябрьский', region: 'Московская область', district: 'городской округ Люберцы' }),
+      'Октябрьский · Московская область · г.о. Люберцы',
+    )
+    assert.equal(
+      cityLabel({ name: 'Краснодарский', region: 'Краснодарский край', district: 'Ивановский сельсовет, Азовский район' }),
+      'Краснодарский · Краснодарский край · Ивановский сельсовет, Азовский район',
+    )
+    // «Краснодар · Краснодарский край · г.о. Краснодар» — район ничего не различает.
+    assert.equal(
+      cityLabel({ name: 'Краснодар', region: 'Краснодарский край', district: 'городской округ Краснодар' }),
+      'Краснодар · Краснодарский край',
+    )
+    assert.equal(cityLabel({ name: 'Москва', region: 'Москва', district: null }), 'Москва')
+    assert.equal(cityLabel({ name: 'Ош', region: null, district: ' ' }), 'Ош')
+    // Регион совпал с названием, а район есть — район остаётся.
+    assert.equal(cityLabel({ name: 'Алматы', region: 'Алматы', district: 'Бостандыкский район' }), 'Алматы · Бостандыкский район')
+  })
+
+  it('cityField — регион всегда, район — только при двойнике по региону', () => {
+    const a = { name: 'Краснодарский', region: 'Краснодарский край', district: 'Ейский район' }
+    const b = { name: 'краснодарский', region: 'Краснодарский Край', district: 'Брюховецкий район' }
+    const other = { name: 'Краснодар', region: 'Краснодарский край', district: 'городской округ Краснодар' }
+    assert.equal(cityField(a, [a, b, other]), 'Краснодарский · Краснодарский край · Ейский район')
+    assert.equal(cityField(other, [a, b, other]), 'Краснодар · Краснодарский край')
+    assert.equal(cityField(a, [a, other]), 'Краснодарский · Краснодарский край')
+    assert.equal(cityField(a, []), 'Краснодарский · Краснодарский край')
+  })
+
   it('после выбора с регионом ищем по названию: стёртая буква региона снова даёт подсказки города', () => {
     assert.equal(citySearch('Октябрьский · Башкортоста'), 'Октябрьский')
     assert.equal(citySearch('Октябрьский ·'), 'Октябрьский')
+    assert.equal(citySearch('Октябрьский · Московская область · г.о. Люберц'), 'Октябрьский')
     assert.equal(citySearch(' Мос '), 'Мос')
     assert.equal(citySearch(''), '')
   })
@@ -228,7 +273,7 @@ describe('foldTwins — двойники в подсказках', () => {
   const twinA = { code: 18501, name: 'Краснодарский', region: 'Краснодарский край' }
   const twinB = { code: 18502, name: 'Краснодарский', region: 'Краснодарский край' }
 
-  it('одинаковые название и регион — одна строка, первая: различить их покупателю нечем', () => {
+  it('одинаковые название и регион без района — одна строка, первая: различить их покупателю нечем', () => {
     assert.deepEqual(foldTwins([KRD, twinA, twinB]), [KRD, twinA])
   })
 
@@ -245,6 +290,25 @@ describe('foldTwins — двойники в подсказках', () => {
       { code: 1095, name: 'Октябрьский', region: 'Московская область' },
     ]
     assert.deepEqual(foldTwins(oct), oct)
+  })
+
+  it('одно название и регион, но разные районы — разные города: остаются оба', () => {
+    const ey = { code: 18501, name: 'Краснодарский', region: 'Краснодарский край', district: 'Ейский район' }
+    const br = { code: 18503, name: 'Краснодарский', region: 'Краснодарский край', district: 'Брюховецкий район' }
+    assert.deepEqual(foldTwins([KRD, ey, br]), [KRD, ey, br])
+  })
+
+  it('совпали название, регион и район — одна строка; регистр и «ё» района не различают', () => {
+    const ey = { code: 18501, name: 'Краснодарский', region: 'Краснодарский край', district: 'Ейский район' }
+    const ey2 = { code: 18502, name: 'Краснодарский', region: 'Краснодарский край', district: 'ейский район ' }
+    assert.deepEqual(foldTwins([ey, ey2]), [ey])
+    // Района нет у обоих — двойники, как и до района.
+    const n1 = { code: 1, name: 'Ош', region: 'Ошская область', district: null }
+    const n2 = { code: 2, name: 'Ош', region: 'Ошская область', district: null }
+    assert.deepEqual(foldTwins([n1, n2]), [n1])
+    // У одного район есть, у другого нет — это не полное совпадение: остаются оба.
+    const n3 = { code: 3, name: 'Ош', region: 'Ошская область', district: 'Карасуйский район' }
+    assert.deepEqual(foldTwins([n1, n3]), [n1, n3])
   })
 
   it('без региона двойники — тоже двойники', () => {
@@ -338,27 +402,12 @@ describe('pvzState — блок «Пункт выдачи»', () => {
   })
 })
 
-describe('withoutPostamats — постаматы покупателю не показываем', () => {
-  const point = (code: string, kind: 'pvz' | 'postamat' | null) => ({
-    code,
-    name: code,
-    address: `Москва, ${code}`,
-    workTime: null,
-    kind,
-  })
-
-  it('постаматы уходят, пункты с сотрудником и пункты без типа остаются — в прежнем порядке', () => {
-    const list = [point('A', 'pvz'), point('B', 'postamat'), point('C', null), point('D', 'postamat'), point('E', 'pvz')]
-    assert.deepEqual(
-      withoutPostamats(list).map((p) => p.code),
-      ['A', 'C', 'E'],
-    )
-  })
-
-  it('в городе одни постаматы — список пуст, и блок тот же, что «пунктов нет» (предложение курьера)', () => {
-    const left = withoutPostamats([point('B', 'postamat'), point('D', 'postamat')])
-    assert.deepEqual(left, [])
-    assert.equal(pvzState({ cityCode: 44, pvzCode: '', loaded: { city: 44, points: left, failed: false } }), 'empty')
+describe('пункты выдачи с постаматами (тариф 368 у админки с 04.11)', () => {
+  it('в городе одни постаматы — есть из чего выбрать, а не «пунктов нет»', () => {
+    const lockers = [
+      { code: 'MSK1081', name: 'Постамат', address: 'Москва, Тверская, 1', workTime: null, kind: 'postamat' as const, metro: null },
+    ]
+    assert.equal(pvzState({ cityCode: 44, pvzCode: '', loaded: { city: 44, points: lockers, failed: false } }), 'pick')
   })
 })
 
@@ -452,6 +501,12 @@ describe('filterPoints — поиск пункта выдачи по строк�
     { code: 'MSK202', name: 'Марьино', address: '109469, Россия, Москва, ул. Маршала Кожедуба, 3' },
     { code: 'MSK303', name: 'Ёлки', address: '125009, Россия, Москва, Тверская ул., 7, стр. 2' },
   ]
+  const M = [
+    { code: 'MSK404', name: 'Москва, Люблино', address: '109386, Россия, Москва, ул. Перерва, 43', metro: 'Братиславская, выход №5' },
+    { code: 'MSK505', name: 'Москва, Тверская', address: '125009, Россия, Москва, Тверская ул., 9', metro: 'Охотный Ряд' },
+    { code: 'MSK606', name: 'Москва, Арбат', address: '119002, Россия, Москва, ул. Арбат, 1', metro: null },
+  ]
+  const byMetro = (q: string) => filterPoints(M, q).map((p) => p.code)
   const codes = (q: string) => filterPoints(P, q).map((p) => p.code)
 
   it('пустая строка — все пункты по порядку', () => {
@@ -475,6 +530,16 @@ describe('filterPoints — поиск пункта выдачи по строк�
 
   it('ничего не подошло — пусто, а не все', () => {
     assert.deepEqual(codes('Ленина'), [])
+  })
+
+  it('по метро пункта (поле metro админки): станция, выход, слова вперемешку с адресом', () => {
+    assert.deepEqual(byMetro('братиславская'), ['MSK404'])
+    assert.deepEqual(byMetro('братиславская выход 5'), ['MSK404'])
+    assert.deepEqual(byMetro('перерва братиславская'), ['MSK404'])
+    assert.deepEqual(byMetro('охотный'), ['MSK505'])
+    assert.deepEqual(byMetro('охотный выход'), [])
+    // Метро нет — ищется, как прежде, по адресу.
+    assert.deepEqual(byMetro('арбат'), ['MSK606'])
   })
 })
 

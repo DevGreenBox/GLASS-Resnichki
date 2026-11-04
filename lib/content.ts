@@ -388,6 +388,8 @@ type Dict = {
     pvzMore: string
     /** Тип пункта под адресом: с сотрудником или постамат. */
     pvzKind: { pvz: string; postamat: string }
+    /** Перед станцией метро у пункта: «м. Братиславская, выход №5». Станцию СДЭК пишет по-русски. */
+    pvzMetro: string
     comment: string
     commentHint: string
     payment: string
@@ -1019,6 +1021,7 @@ const ru: Dict = {
     pvzShown: 'Показаны {shown} из {total}',
     pvzMore: 'Показать ещё {n}',
     pvzKind: { pvz: 'Пункт выдачи', postamat: 'Постамат' },
+    pvzMetro: 'м.',
     comment: 'Комментарий к заказу',
     commentHint: 'Необязательно. Что важно знать сборщику или курьеру.',
     payment: 'Оплата',
@@ -1591,6 +1594,7 @@ const en: Dict = {
     pvzShown: 'Showing {shown} of {total}',
     pvzMore: 'Show {n} more',
     pvzKind: { pvz: 'Pickup point', postamat: 'Parcel locker' },
+    pvzMetro: 'Metro',
     comment: 'Order comment',
     commentHint: 'Optional. Anything the packer or the courier should know.',
     payment: 'Payment',
@@ -2163,6 +2167,7 @@ const ar: Dict = {
     pvzShown: 'يُعرض {shown} من {total}',
     pvzMore: 'عرض {n} أخرى',
     pvzKind: { pvz: 'نقطة استلام', postamat: 'خزانة طرود' },
+    pvzMetro: 'مترو',
     comment: 'ملاحظة على الطلب',
     commentHint: 'اختياري. ما يهمّ مُعِدّ الطلب أو المندوب معرفته.',
     payment: 'الدفع',

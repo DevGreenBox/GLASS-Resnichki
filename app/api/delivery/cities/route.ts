@@ -12,7 +12,7 @@ import type { CdekCity } from '@/lib/checkout'
 
 export const dynamic = 'force-dynamic'
 
-type AdmikCity = { code?: unknown; name?: unknown; region?: unknown }
+type AdmikCity = { code?: unknown; name?: unknown; region?: unknown; district?: unknown }
 
 export async function GET(request: Request): Promise<Response> {
   const params = new URL(request.url).searchParams
@@ -39,6 +39,8 @@ export async function GET(request: Request): Promise<Response> {
       code: Math.trunc(Number(c.code)),
       name: typeof c.name === 'string' ? c.name : '',
       region: typeof c.region === 'string' ? c.region : null,
+      // Район различает одноимённые посёлки одного региона (с 04.11.2026, docs/21 §3).
+      district: typeof c.district === 'string' && c.district.trim() ? c.district.trim() : null,
     }))
     .filter((c) => Number.isFinite(c.code) && c.code > 0 && c.name)
   return okJson(cities)

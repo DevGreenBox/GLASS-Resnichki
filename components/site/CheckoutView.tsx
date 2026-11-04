@@ -250,7 +250,7 @@ export function CheckoutView({
   // оформляется на сайте, а это все — зона СДЭК.
   const hintCountry = country
   const cityNow = cityState({ query: cityQuery, country: hintCountry, cityCode: city.code, hints: cityHints })
-  // Двойники «Краснодарский · Краснодарский край» — одной строкой (`foldTwins`).
+  // Полные двойники (название, регион и район) — одной строкой (`foldTwins`).
   const suggestions = listOpen && cityNow === 'pick' ? foldTwins(cityHints.items) : []
   // Пример города для подсказки и пустого поля — из страны покупателя.
   const example = cityExample(country)
@@ -1029,7 +1029,8 @@ export function CheckoutView({
                             // «выберите город из списка» — ровно во время выбора.
                             onMouseDown={(e) => e.preventDefault()}
                             onClick={() => {
-                              setPlace((p) => pickCity(placeIn(p, country), item))
+                              // Двойник того же региона среди подсказок — в поле и район.
+                              setPlace((p) => pickCity(placeIn(p, country), item, suggestions))
                               setListOpen(false)
                               // С клавиатуры (Tab на подсказку, Enter) фокус стоял
                               // на кнопке, которая сейчас исчезнет, — возвращаем в поле.
