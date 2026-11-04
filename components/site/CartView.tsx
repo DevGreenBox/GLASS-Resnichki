@@ -7,6 +7,7 @@ import { CONTENT, PRICE_BLANK } from '@/lib/content'
 import { COUNTRIES, countryLabel, type Locale, formatLength } from '@/lib/i18n'
 import { useCatalog } from '@/components/CatalogProvider'
 import { promoDiscount, useStore } from '@/components/StoreProvider'
+import { PhotoBlank } from '@/components/site/PhotoBlank'
 import { Select } from '@/components/site/Select'
 import { servedOnline } from '@/lib/checkout-delivery'
 
@@ -127,14 +128,25 @@ export function CartView({ lang }: { lang: Locale }) {
               key={`${l.id}-${l.variant}`}
               className="grid grid-cols-[88px_1fr] gap-4 border-t border-[var(--color-rule)] py-6 sm:grid-cols-[112px_1fr] sm:gap-6"
             >
-              <Link href={`/${lang}/product/${l.product.slug}`} className="tile aspect-square">
-                <Image
-                  src={l.product.images[0]}
-                  alt={l.product.name[lang]}
-                  width={300}
-                  height={300}
-                  sizes="112px"
-                />
+              <Link
+                href={`/${lang}/product/${l.product.slug}`}
+                className="tile aspect-square"
+                // У заглушки подпись «— ФОТО —», и ссылка звучала бы ею, а не товаром.
+                aria-label={l.product.images[0] ? undefined : l.product.name[lang]}
+              >
+                {/* Товар без фото — заглушка, как на оформлении: `<img>` без
+                    адреса браузер рисует значком битой картинки. */}
+                {l.product.images[0] ? (
+                  <Image
+                    src={l.product.images[0]}
+                    alt={l.product.name[lang]}
+                    width={300}
+                    height={300}
+                    sizes="112px"
+                  />
+                ) : (
+                  <PhotoBlank note={t.product.photoBlank} compact />
+                )}
               </Link>
 
               <div className="flex flex-col gap-3">
