@@ -7,6 +7,8 @@ import { getFreeDelivery, getSeller } from '@/lib/admik-seller'
 import { LOCALES, formatAmount, isLocale, type Locale } from '@/lib/i18n'
 import { Header } from '@/components/site/Header'
 import { Footer } from '@/components/site/Footer'
+import { ReturnMail } from '@/components/site/ReturnMail'
+import { SellerContacts } from '@/components/site/SellerContacts'
 
 /**
  * Служебные страницы: о бренде, контакты, доставка, возврат, конфиденциальность.
@@ -31,18 +33,19 @@ const isInfoSlug = (v: string): v is InfoSlug => (INFO_SLUGS as readonly string[
  * Действие в конце страницы.
  *
  * Одинаковое «в каталог» на всех пяти было простым, но неверным: со страницы
- * возврата человек уходит оформлять возврат, а не выбирать ресницы, и форма
- * заявки лежит в кабинете. Остальные четыре действительно ведут к выбору —
- * там «в каталог» и остаётся.
+ * возврата человек уходит оформлять возврат, а не выбирать ресницы. Формы
+ * возврата на сайте нет — прежняя кнопка вела в форму кабинета, которая
+ * ничего не отправляла (аудит E-04), — поэтому у возврата своё действие:
+ * письмо продавцу и его контакты (`ReturnContacts`). Остальные четыре
+ * действительно ведут к выбору — там «в каталог» и остаётся.
  */
 type Copy = (typeof CONTENT)[Locale]
 
-const CTA: Record<InfoSlug, { href: (l: Locale) => string; label: (t: Copy) => string }> = {
+const CTA: Record<Exclude<InfoSlug, 'returns'>, { href: (l: Locale) => string; label: (t: Copy) => string }> = {
   about: { href: (l) => `/${l}/catalog`, label: (t) => t.cart.toShop },
   contacts: { href: (l) => `/${l}/catalog`, label: (t) => t.cart.toShop },
   delivery: { href: (l) => `/${l}/catalog`, label: (t) => t.cart.toShop },
   privacy: { href: (l) => `/${l}/catalog`, label: (t) => t.cart.toShop },
-  returns: { href: (l) => `/${l}/account/returns`, label: (t) => t.account.returns.send },
 }
 
 /**
@@ -245,11 +248,15 @@ export default async function InfoPage({
                 {slug === 'contacts' ? <ContactList lang={lang} seller={seller} /> : null}
 
                 {/* Действие в конце — то, к которому страница ведёт, а не
-                    одинаковое «в каталог» на всех пяти. С возврата уходят
-                    оформлять возврат, с остальных — выбирать. */}
-                <Link href={CTA[slug].href(lang)} className={`btn btn-wide ${wide ? 'mt-14' : 'mt-10'}`}>
-                  {CTA[slug].label(t)}
-                </Link>
+                    одинаковое «в каталог» на всех пяти. С возврата пишут
+                    продавцу, с остальных — уходят выбирать. */}
+                {slug === 'returns' ? (
+                  <ReturnContacts lang={lang} seller={seller} />
+                ) : (
+                  <Link href={CTA[slug].href(lang)} className={`btn btn-wide ${wide ? 'mt-14' : 'mt-10'}`}>
+                    {CTA[slug].label(t)}
+                  </Link>
+                )}
               </div>
 
               {/* На странице бренда кадр живёт иначе: он лежачий, во всю
@@ -389,6 +396,20 @@ function DeliveryTable({ lang }: { lang: Locale }) {
         ))}
       </ul>
     </section>
+  )
+}
+
+/**
+ * Возврат — письмом продавцу: кнопка с готовой темой «Возврат по заказу …»
+ * (`ReturnMail`), под ней телефон и почта из админки (`SellerContacts`). Почты
+ * нет — только телефон; нет ни того, ни другого — ссылка на контакты.
+ */
+function ReturnContacts({ lang, seller }: { lang: Locale; seller: Seller }) {
+  return (
+    <div className="mt-10">
+      {seller.email ? <ReturnMail lang={lang} email={seller.email} /> : null}
+      <SellerContacts lang={lang} contacts={seller} className={seller.email ? 'mt-8' : ''} />
+    </div>
   )
 }
 

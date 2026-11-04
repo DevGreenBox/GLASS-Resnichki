@@ -216,7 +216,20 @@ type Dict = {
       methodsCols: { name: string; zone: string; time: string; cost: string }
       methods: { name: string; zone: string; time: string; cost: string }[]
     }
-    returns: { title: string; lead: string; body: string[] }
+    returns: {
+      title: string
+      lead: string
+      body: string[]
+      /**
+       * Действие в конце страницы — письмо продавцу. Формы возврата на сайте
+       * нет: прежняя кнопка вела в форму, которая ничего не отправляла (E-04).
+       */
+      write: string
+      /** Тема письма; `{number}` — последний заказ этого браузера или пусто. */
+      subject: string
+      /** Заготовка письма: что сообщить о возврате; `{number}` — как в теме. */
+      mailBody: string
+    }
     privacy: { title: string; lead: string; body: string[] }
   }
   notFound: { title: string; note: string; cta: string; home: string }
@@ -653,81 +666,21 @@ type Dict = {
     subscribeBad: string
   }
   /**
-   * Личный кабинет. Пока это только раскладка: сервера за ней нет, и
-   * `note` говорит об этом прямо — так же, как `subscribeOff` про рассылку.
+   * «Мои заказы» — заказы, оформленные в этом браузере (lib/orders-store).
+   * Кабинета со входом у магазина нет: заказ оформляется гостем, открывает
+   * его ключ из письма или из хранилища браузера. Раньше здесь стоял муляж
+   * кабинета — вход с любым паролем, выдуманные заказы и кнопки без действий
+   * (аудит E-04).
    */
   account: {
     title: string
-    note: string
-    signIn: string
-    signUp: string
-    signOut: string
-    sections: { profile: string; orders: string; addresses: string; returns: string }
-    profile: {
-      lead: string
-      name: string
-      surname: string
-      email: string
-      phone: string
-      birthday: string
-      birthdayHint: string
-      save: string
-      security: string
-      password: string
-      passwordChange: string
-    }
-    orders: {
-      lead: string
-      number: string
-      date: string
-      status: string
-      sum: string
-      track: string
-      items: string
-      repeat: string
-      empty: string
-      emptyCta: string
-    }
-    addresses: {
-      lead: string
-      add: string
-      main: string
-      makeMain: string
-      recipient: string
-      country: string
-      city: string
-      street: string
-      zip: string
-      phone: string
-      save: string
-      cancel: string
-      edit: string
-      remove: string
-      empty: string
-    }
-    returns: {
-      lead: string
-      order: string
-      item: string
-      reason: string
-      reasons: string[]
-      comment: string
-      photos: string
-      photosHint: string
-      photosPick: string
-      photosRemove: string
-      send: string
-      sent: string
-    }
-    auth: {
-      lead: string
-      email: string
-      password: string
-      passwordRepeat: string
-      forgot: string
-      noAccount: string
-      hasAccount: string
-    }
+    lead: string
+    /** Где искать заказ, которого нет в списке: ссылка из письма. */
+    mail: string
+    /** `{date}` — когда заказ оформлен в этом браузере. */
+    placed: string
+    open: string
+    empty: string
   }
   /** Полоса условий над футером: только то, что известно наверняка. */
   promise: { shipping: string; worldwide: string; cost: string }
@@ -752,7 +705,7 @@ const ru: Dict = {
     favorites: 'Избранное',
     menu: 'Меню',
     close: 'Закрыть',
-    account: 'Кабинет',
+    account: 'Мои заказы',
   },
   home: {
     marquee: 'Заметно · Точно · Каждый раз',
@@ -877,6 +830,9 @@ const ru: Dict = {
         'Ресницы, клей и праймер относятся к товарам личной гигиены: вскрытую упаковку вернуть нельзя.',
         `Порядок возврата нераспечатанного товара и сроки: ${BLANKS.data}`,
       ],
+      write: 'Написать о возврате',
+      subject: 'Возврат по заказу {number}',
+      mailBody: 'Номер заказа: {number}\nТовар:\nЧто случилось:\n\nФотографии товара и упаковки приложите к письму.',
     },
     privacy: {
       title: 'Конфиденциальность',
@@ -1228,77 +1184,12 @@ const ru: Dict = {
     subscribeBad: 'Проверьте адрес: похоже, в нём опечатка.',
   },
   account: {
-    title: 'Кабинет',
-    note: 'Кабинет ещё не подключён к серверу: раскладка готова, но ничего не сохраняется и никуда не отправляется.',
-    signIn: 'Войти',
-    signUp: 'Регистрация',
-    signOut: 'Выйти',
-    sections: { profile: 'Профиль', orders: 'Заказы', addresses: 'Адреса', returns: 'Возврат' },
-    profile: {
-      lead: 'Имя и телефон нужны курьеру, почта — чтобы прислать номер отправления.',
-      name: 'Имя',
-      surname: 'Фамилия',
-      email: 'Email',
-      phone: 'Телефон',
-      birthday: 'Дата рождения',
-      birthdayHint: 'Необязательно. Нужна только для поздравления.',
-      save: 'Сохранить',
-      security: 'Безопасность',
-      password: 'Пароль',
-      passwordChange: 'Сменить пароль',
-    },
-    orders: {
-      lead: 'Заказы не выдуманы и не подставлены: сюда встанут настоящие — с номером, статусом и трек-номером.',
-      number: 'Заказ',
-      date: 'Дата',
-      status: 'Статус',
-      sum: 'Сумма',
-      track: 'Трек-номер',
-      items: 'Состав',
-      repeat: 'Повторить заказ',
-      empty: 'Заказов пока нет',
-      emptyCta: 'В каталог',
-    },
-    addresses: {
-      lead: 'Сохранённый адрес не приходится вводить заново при каждом заказе.',
-      add: 'Добавить адрес',
-      main: 'Основной',
-      makeMain: 'Сделать основным',
-      recipient: 'Получатель',
-      country: 'Страна',
-      city: 'Город',
-      street: 'Улица, дом, квартира',
-      zip: 'Индекс',
-      phone: 'Телефон',
-      save: 'Сохранить',
-      cancel: 'Отмена',
-      edit: 'Изменить',
-      remove: 'Удалить',
-      empty: 'Адресов пока нет',
-    },
-    returns: {
-      lead: 'Ресницы, клей и праймер — товары личной гигиены: вскрытую упаковку вернуть нельзя.',
-      order: 'Номер заказа',
-      item: 'Товар',
-      reason: 'Причина',
-      reasons: ['Не подошла длина', 'Не подошёл изгиб', 'Повреждена упаковка', 'Пришло не то', 'Другое'],
-      comment: 'Что случилось',
-      photos: 'Фотографии',
-      photosHint: 'Перетащите файлы сюда или выберите на устройстве. До пяти кадров.',
-      photosPick: 'Выбрать файлы',
-      photosRemove: 'Убрать кадр',
-      send: 'Отправить заявку',
-      sent: 'Заявка не ушла: приём возвратов ещё не подключён.',
-    },
-    auth: {
-      lead: 'Заказы, адреса и возвраты хранятся в кабинете.',
-      email: 'Email',
-      password: 'Пароль',
-      passwordRepeat: 'Пароль ещё раз',
-      forgot: 'Забыли пароль?',
-      noAccount: 'Нет аккаунта? Зарегистрируйтесь',
-      hasAccount: 'Уже есть аккаунт? Войдите',
-    },
+    title: 'Мои заказы',
+    lead: 'Заказы, оформленные в этом браузере. Статус, оплата и доставка — на странице заказа.',
+    mail: 'Заказ с другого устройства или из другого браузера здесь не виден — его можно открыть по ссылке из письма о заказе.',
+    placed: 'Оформлен {date}',
+    open: 'Открыть заказ',
+    empty: 'В этом браузере заказов пока нет.',
   },
   promise: {
     shipping: 'СДЭК: Россия, Беларусь, Казахстан, Армения, Кыргызстан',
@@ -1326,7 +1217,7 @@ const en: Dict = {
     favorites: 'Saved',
     menu: 'Menu',
     close: 'Close',
-    account: 'Account',
+    account: 'My orders',
   },
   home: {
     marquee: 'Noticed · Exact · Every time',
@@ -1450,6 +1341,9 @@ const en: Dict = {
         'Lashes, adhesive and primer are personal-care goods: an opened package cannot be returned.',
         `The procedure for unopened goods and the time limits: ${BLANKS.data}`,
       ],
+      write: 'Email us about a return',
+      subject: 'Return for order {number}',
+      mailBody: 'Order number: {number}\nItem:\nWhat happened:\n\nPlease attach photos of the item and its packaging.',
     },
     privacy: {
       title: 'Privacy',
@@ -1801,77 +1695,12 @@ const en: Dict = {
     subscribeBad: 'Check the address — it looks like a typo.',
   },
   account: {
-    title: 'Account',
-    note: 'The account is not wired to a server yet: the layout is ready, but nothing is saved or sent anywhere.',
-    signIn: 'Sign in',
-    signUp: 'Create account',
-    signOut: 'Sign out',
-    sections: { profile: 'Profile', orders: 'Orders', addresses: 'Addresses', returns: 'Returns' },
-    profile: {
-      lead: 'The courier needs a name and a phone; the email is where the tracking number goes.',
-      name: 'First name',
-      surname: 'Last name',
-      email: 'Email',
-      phone: 'Phone',
-      birthday: 'Date of birth',
-      birthdayHint: 'Optional. Used only to send birthday wishes.',
-      save: 'Save',
-      security: 'Security',
-      password: 'Password',
-      passwordChange: 'Change password',
-    },
-    orders: {
-      lead: 'Orders are neither invented nor staged: real ones will stand here — with a number, a status and a tracking number.',
-      number: 'Order',
-      date: 'Date',
-      status: 'Status',
-      sum: 'Total',
-      track: 'Tracking number',
-      items: 'Items',
-      repeat: 'Order again',
-      empty: 'No orders yet',
-      emptyCta: 'To the catalogue',
-    },
-    addresses: {
-      lead: 'A saved address does not have to be typed again with every order.',
-      add: 'Add an address',
-      main: 'Default',
-      makeMain: 'Make default',
-      recipient: 'Recipient',
-      country: 'Country',
-      city: 'City',
-      street: 'Street, building, flat',
-      zip: 'Postcode',
-      phone: 'Phone',
-      save: 'Save',
-      cancel: 'Cancel',
-      edit: 'Edit',
-      remove: 'Delete',
-      empty: 'No addresses yet',
-    },
-    returns: {
-      lead: 'Lashes, adhesive and primer are personal-care goods: an opened package cannot be returned.',
-      order: 'Order number',
-      item: 'Item',
-      reason: 'Reason',
-      reasons: ['Wrong length', 'Wrong curl', 'Damaged package', 'Wrong item arrived', 'Something else'],
-      comment: 'What happened',
-      photos: 'Photos',
-      photosHint: 'Drop files here or pick them from your device. Up to five frames.',
-      photosPick: 'Choose files',
-      photosRemove: 'Remove frame',
-      send: 'Send the request',
-      sent: 'Nothing was sent: return intake is not wired up yet.',
-    },
-    auth: {
-      lead: 'Orders, addresses and returns live in the account.',
-      email: 'Email',
-      password: 'Password',
-      passwordRepeat: 'Password again',
-      forgot: 'Forgotten your password?',
-      noAccount: 'No account? Create one',
-      hasAccount: 'Already have an account? Sign in',
-    },
+    title: 'My orders',
+    lead: 'Orders placed in this browser. Status, payment and delivery are on the order page.',
+    mail: 'An order placed on another device or in another browser is not shown here — open it with the link in your order email.',
+    placed: 'Placed {date}',
+    open: 'Open order',
+    empty: 'No orders in this browser yet.',
   },
   promise: {
     shipping: 'CDEK: Russia, Belarus, Kazakhstan, Armenia, Kyrgyzstan',
@@ -1899,7 +1728,7 @@ const ar: Dict = {
     favorites: 'المفضلة',
     menu: 'القائمة',
     close: 'إغلاق',
-    account: 'حسابي',
+    account: 'طلباتي',
   },
   home: {
     marquee: 'ملحوظة · دقيقة · في كل مرة',
@@ -2023,6 +1852,9 @@ const ar: Dict = {
         'الرموش واللاصق والبرايمر من مواد العناية الشخصية: لا تُرجَع العبوة بعد فتحها.',
         `آلية إرجاع غير المفتوح ومدّته: ${BLANKS.data}`,
       ],
+      write: 'راسلينا بشأن الإرجاع',
+      subject: 'إرجاع الطلب {number}',
+      mailBody: 'رقم الطلب: {number}\nالمنتج:\nما الذي حدث:\n\nأرفقي بالرسالة صور المنتج والعبوة.',
     },
     privacy: {
       title: 'الخصوصية',
@@ -2373,77 +2205,12 @@ const ar: Dict = {
     subscribeBad: 'تحقّقي من العنوان — يبدو أن فيه خطأً.',
   },
   account: {
-    title: 'حسابي',
-    note: 'الحساب غير موصول بخادم بعد: التصميم جاهز، لكن لا شيء يُحفَظ أو يُرسَل.',
-    signIn: 'تسجيل الدخول',
-    signUp: 'إنشاء حساب',
-    signOut: 'تسجيل الخروج',
-    sections: { profile: 'الملف', orders: 'الطلبات', addresses: 'العناوين', returns: 'الإرجاع' },
-    profile: {
-      lead: 'المندوب يحتاج الاسم والهاتف، والبريد هو مكان وصول رقم التتبّع.',
-      name: 'الاسم',
-      surname: 'اسم العائلة',
-      email: 'البريد الإلكتروني',
-      phone: 'الهاتف',
-      birthday: 'تاريخ الميلاد',
-      birthdayHint: 'اختياري. للتهنئة فقط.',
-      save: 'حفظ',
-      security: 'الأمان',
-      password: 'كلمة المرور',
-      passwordChange: 'تغيير كلمة المرور',
-    },
-    orders: {
-      lead: 'الطلبات ليست مُختلَقة ولا موضوعة: ستقف هنا طلبات حقيقية — برقم وحالة ورقم تتبّع.',
-      number: 'الطلب',
-      date: 'التاريخ',
-      status: 'الحالة',
-      sum: 'الإجمالي',
-      track: 'رقم التتبّع',
-      items: 'المحتويات',
-      repeat: 'إعادة الطلب',
-      empty: 'لا توجد طلبات بعد',
-      emptyCta: 'إلى الكتالوج',
-    },
-    addresses: {
-      lead: 'العنوان المحفوظ لا يُكتَب من جديد مع كل طلب.',
-      add: 'إضافة عنوان',
-      main: 'الافتراضي',
-      makeMain: 'جعله الافتراضي',
-      recipient: 'المستلم',
-      country: 'الدولة',
-      city: 'المدينة',
-      street: 'الشارع والمبنى والشقة',
-      zip: 'الرمز البريدي',
-      phone: 'الهاتف',
-      save: 'حفظ',
-      cancel: 'إلغاء',
-      edit: 'تعديل',
-      remove: 'حذف',
-      empty: 'لا توجد عناوين بعد',
-    },
-    returns: {
-      lead: 'الرموش واللاصق والبرايمر من مواد العناية الشخصية: لا تُرجَع العبوة بعد فتحها.',
-      order: 'رقم الطلب',
-      item: 'المنتج',
-      reason: 'السبب',
-      reasons: ['الطول غير مناسب', 'الانحناء غير مناسب', 'العبوة تالفة', 'وصل منتج آخر', 'سبب آخر'],
-      comment: 'ماذا حدث',
-      photos: 'الصور',
-      photosHint: 'اسحب الملفات إلى هنا أو اخترها من جهازك. حتى خمس صور.',
-      photosPick: 'اختيار الملفات',
-      photosRemove: 'إزالة الصورة',
-      send: 'إرسال الطلب',
-      sent: 'لم يُرسَل شيء: استقبال طلبات الإرجاع غير موصول بعد.',
-    },
-    auth: {
-      lead: 'الطلبات والعناوين والإرجاع تُحفَظ في الحساب.',
-      email: 'البريد الإلكتروني',
-      password: 'كلمة المرور',
-      passwordRepeat: 'كلمة المرور مرة أخرى',
-      forgot: 'نسيت كلمة المرور؟',
-      noAccount: 'لا تملك حساباً؟ أنشئ حساباً',
-      hasAccount: 'لديك حساب؟ سجّل الدخول',
-    },
+    title: 'طلباتي',
+    lead: 'الطلبات المُنشأة في هذا المتصفح. الحالة والدفع والتوصيل في صفحة الطلب.',
+    mail: 'الطلب المُنشأ من جهاز أو متصفح آخر لا يظهر هنا — يمكن فتحه من الرابط في رسالة الطلب.',
+    placed: 'أُنشئ في {date}',
+    open: 'فتح الطلب',
+    empty: 'لا توجد طلبات في هذا المتصفح بعد.',
   },
   promise: {
     shipping: 'CDEK: روسيا وبيلاروس وكازاخستان وأرمينيا وقيرغيزستان',

@@ -9,9 +9,8 @@ import { Switchers } from '@/components/site/Switchers'
 import { PromoBar } from '@/components/site/PromoBar'
 import { CartCount } from '@/components/site/CartCount'
 import { FavCount } from '@/components/site/FavCount'
-import { IconBag, IconHeart } from '@/components/site/Icon'
+import { IconAccount, IconBag, IconHeart } from '@/components/site/Icon'
 import { SearchPanel } from '@/components/site/SearchPanel'
-import { SignIn } from '@/components/site/SignIn'
 import { COLLECTION_SLUGS, bySlug } from '@/lib/catalog'
 import { useCatalog } from '@/components/CatalogProvider'
 import { EVENTS_UI } from '@/lib/events'
@@ -221,9 +220,14 @@ export function Header({ lang }: { lang: Locale }) {
             <SearchPanel lang={lang} />
           </span>
 
-          {/* Кабинет открывается панелью входа: на телефоне он в меню. */}
+          {/* «Мои заказы» — заказы этого браузера; на телефоне — в меню.
+              Панели входа больше нет: кабинета у магазина нет, а прежняя
+              «входила» с любым паролем (аудит E-04). */}
           <span className="hidden sm:inline-flex">
-            <SignIn lang={lang} />
+            <Link href={`/${lang}/account`} className="lnk tap tap-icon whitespace-nowrap">
+              <IconAccount />
+              <span className="sr-only">{t.nav.account}</span>
+            </Link>
           </span>
 
           {/* Сердце на карточке складывало товар в хранилище с самого начала,
@@ -290,7 +294,9 @@ export function Header({ lang }: { lang: Locale }) {
           </ul>
 
           <div className="t-nav flex items-center gap-6 border-y border-[var(--color-rule)] py-4">
-            <SignIn lang={lang} label />
+            <Link href={`/${lang}/account`} className="lnk tap" onClick={() => setOpen(false)}>
+              {t.nav.account}
+            </Link>
             <Link
               href={`/${lang}/favorites`}
               className="lnk tap"

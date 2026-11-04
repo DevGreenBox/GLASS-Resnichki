@@ -152,3 +152,36 @@ export function recentOrders(now = Date.now()): SavedOrder[] {
     .map(([number, o]) => ({ number, ...o }))
   return pickRecent([...saved, ...onlyHere], now)
 }
+
+/* ─── «Мои заказы» ─────────────────────────────────────────────────────── */
+
+/**
+ * Все заказы браузера для страницы «Мои заказы» (аудит E-04): сначала
+ * последний, без отсечки по суткам — это список, а не напоминание. Один номер
+ * дважды (хранилище и память вкладки) — одной строкой; время не число
+ * (испорченное хранилище) — в конце: номер и ссылка от этого не портятся.
+ */
+export function pickOrders(list: readonly SavedOrder[]): SavedOrder[] {
+  const when = (o: SavedOrder) => (typeof o.at === 'number' && Number.isFinite(o.at) ? o.at : -Infinity)
+  const seen = new Set<string>()
+  return [...list]
+    .sort((a, b) => when(b) - when(a))
+    .filter((o) => {
+      if (seen.has(o.number)) return false
+      seen.add(o.number)
+      return true
+    })
+    .slice(0, LIMIT)
+}
+
+/**
+ * Заказы браузера: из хранилища и — когда оно запрещено — из памяти вкладки.
+ * Читает localStorage: звать только в браузере, после монтирования.
+ */
+export function browserOrders(): SavedOrder[] {
+  const saved = read()
+  const onlyHere = [...memory]
+    .filter(([number]) => !saved.some((o) => o.number === number))
+    .map(([number, o]) => ({ number, ...o }))
+  return pickOrders([...saved, ...onlyHere])
+}

@@ -6,7 +6,18 @@
 
 import { afterEach, describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { RECENT_MS, orderCountry, orderLang, orderToken, pickRecent, recentOrders, saveOrder, type SavedOrder } from './orders-store.ts'
+import {
+  RECENT_MS,
+  browserOrders,
+  orderCountry,
+  orderLang,
+  orderToken,
+  pickOrders,
+  pickRecent,
+  recentOrders,
+  saveOrder,
+  type SavedOrder,
+} from './orders-store.ts'
 
 /** Хранилище, к которому браузер не пускает: любое обращение бросает, как SecurityError. */
 function denyStorage() {
@@ -196,5 +207,60 @@ describe('recentOrders: свежие заказы из хранилища бра
     denyStorage()
     saveOrder('GLS-2026-000205', 'tok-205', 'RU')
     assert.ok(recentOrders().some((o) => o.number === 'GLS-2026-000205'))
+  })
+})
+
+describe('pickOrders: «Мои заказы» — все заказы этого браузера (E-04)', () => {
+  const at = (h: number) => Date.UTC(2026, 10, 4) - h * 3_600_000
+  const o = (number: string, hoursAgo: number): SavedOrder => ({ number, token: `tok-${number}`, at: at(hoursAgo) })
+
+  it('сначала последний; старые заказы не отсекаются сутками, как в блоке «Ваш заказ оформлен»', () => {
+    const list = [o('A', 72), o('B', 1), o('C', 24 * 30)]
+    assert.deepEqual(
+      pickOrders(list).map((x) => x.number),
+      ['B', 'A', 'C'],
+    )
+  })
+
+  it('не больше десяти — столько и хранит браузер', () => {
+    const many = Array.from({ length: 14 }, (_, i) => o(`N${i}`, i))
+    assert.equal(pickOrders(many).length, 10)
+    assert.equal(pickOrders(many)[0].number, 'N0')
+  })
+
+  it('один номер дважды (хранилище и память вкладки) — одна строка; время не число — в конце', () => {
+    const broken = { number: 'X', token: 'tok-x', at: Number.NaN }
+    assert.deepEqual(
+      pickOrders([o('A', 2), broken, o('A', 2), o('B', 5)]).map((x) => x.number),
+      ['A', 'B', 'X'],
+    )
+  })
+})
+
+describe('browserOrders: заказы из хранилища и памяти вкладки', () => {
+  it('читает хранилище целиком, а не только за сутки; заказ только в памяти — тоже в списке', () => {
+    const data = fakeStorage()
+    // «Сейчас» — на месяц вперёд: заказы из памяти вкладки, оставленные тестами
+    // выше, старше и в первые десять не попадают.
+    const now = Date.now() + 30 * RECENT_MS
+    data.set(
+      'glass.orders.v1',
+      JSON.stringify([
+        { number: 'GLS-2026-000301', token: 'tok-301', at: now - 5 * RECENT_MS },
+        { number: 'GLS-2026-000302', token: 'tok-302', at: now - 60_000 },
+        null,
+        { number: '', token: 'tok-pusto', at: now },
+      ]),
+    )
+    const mine = browserOrders()
+      .map((x) => x.number)
+      .filter((n) => n.startsWith('GLS-2026-0003'))
+    assert.deepEqual(mine, ['GLS-2026-000302', 'GLS-2026-000301'])
+  })
+
+  it('хранилище запрещено — заказ этой вкладки всё равно в списке', () => {
+    denyStorage()
+    saveOrder('GLS-2026-000303', 'tok-303', 'RU', 'en')
+    assert.ok(browserOrders().some((x) => x.number === 'GLS-2026-000303'))
   })
 })
