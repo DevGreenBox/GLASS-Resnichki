@@ -116,7 +116,10 @@ export function CartView({ lang }: { lang: Locale }) {
 
       {undoStrip}
 
-      <div className="mt-10 grid gap-12 lg:grid-cols-12 lg:gap-[var(--col-gap)]">
+      {/* До lg — одна колонка `grid-cols-1`, то есть minmax(0, 1fr): иначе
+          колонка росла по самому широкому содержимому, и поле промокода в
+          арабском шрифте раздвигало страницу на 390 до 522 px. */}
+      <div className="mt-10 grid grid-cols-1 gap-12 lg:grid-cols-12 lg:gap-[var(--col-gap)]">
         {/* Список товаров */}
         <ul className="lg:col-span-7">
           {lines.map((l) => (

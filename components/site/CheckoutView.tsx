@@ -614,12 +614,15 @@ export function CheckoutView({
         {c.back}
       </Link>
 
+      {/* До lg — одна колонка `grid-cols-1`, то есть minmax(0, 1fr). Без неё
+          колонка росла по самому широкому содержимому: поле промокода в
+          арабском шрифте раздвигало страницу на 390 до 522 px. */}
       <form
         noValidate
         onSubmit={submit}
-        className="mt-10 grid gap-12 lg:grid-cols-12 lg:gap-[var(--col-gap)]"
+        className="mt-10 grid grid-cols-1 gap-12 lg:grid-cols-12 lg:gap-[var(--col-gap)]"
       >
-        <div className="lg:col-span-7">
+        <div className="min-w-0 lg:col-span-7">
           {/* ─── Контакты ─── */}
           {served ? (
             <fieldset>
@@ -979,7 +982,7 @@ export function CheckoutView({
         </div>
 
         {/* ─── Итоги ─── */}
-        <aside className="lg:col-span-5 lg:sticky lg:top-28 lg:self-start">
+        <aside className="min-w-0 lg:col-span-5 lg:sticky lg:top-28 lg:self-start">
           <div className="border-t border-[var(--color-ink)] pt-6">
             <h2 className="t-h3">{c.summary}</h2>
 
