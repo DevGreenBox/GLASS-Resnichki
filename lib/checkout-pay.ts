@@ -32,21 +32,30 @@ export function paymentFlag(raw: string | null | undefined): PaymentFlag {
 /* ─── «Сменить способ можно через N мин» ───────────────────────────────── */
 
 /**
+ * Дольше суток срок не бывает: ссылка Продамуса живёт около часа, и больший
+ * срок — ошибка или мусор в ответе. Покупателю незачем читать «сменить способ
+ * можно через 40 000 мин».
+ */
+export const RETRY_AFTER_MAX = 86_400
+
+/** Срок в секундах → не меньше секунды и не дольше суток; не срок — `null`. */
+function clampRetry(sec: number): number | null {
+  return Number.isFinite(sec) && sec > 0 ? Math.min(Math.ceil(sec), RETRY_AFTER_MAX) : null
+}
+
+/**
  * `Retry-After` из ответа админки, в секундах. Админка шлёт число, но по
  * стандарту там бывает и дата — понимаем обе формы. Срока нет, он в прошлом
- * или ноль — `null`: ждать нечего, и это обычный конфликт.
+ * или ноль — `null`: ждать нечего, и это обычный конфликт. Больше суток —
+ * сутки (`RETRY_AFTER_MAX`).
  */
 export function retryAfterSeconds(header: string | null | undefined, now = Date.now()): number | null {
   const v = header?.trim()
   if (!v) return null
-  if (/^-?\d+$/.test(v)) {
-    const sec = Number(v)
-    return sec > 0 ? sec : null
-  }
+  if (/^-?\d+$/.test(v)) return clampRetry(Number(v))
   const at = Date.parse(v)
   if (Number.isNaN(at)) return null
-  const sec = Math.ceil((at - now) / 1000)
-  return sec > 0 ? sec : null
+  return clampRetry((at - now) / 1000)
 }
 
 /** Секунды → минуты для покупателя: вверх и не меньше одной, как считает админка. */
@@ -152,12 +161,53 @@ export function paymentInitRequest(
   }
 }
 
+/**
+ * Ссылка на оплату из ответа админки → адрес, куда можно увести покупателя,
+ * или `null`.
+ *
+ * Только `https:`. Ссылка уходит прямо в `location.assign`, и `javascript:`
+ * в ней исполнился бы на нашем сайте, `data:` нарисовал бы чужую страницу, а
+ * `http:` отдал бы ввод карты любому в сети по пути. Админке витрина доверяет,
+ * но не настолько, чтобы её сбой или подмена ответа стали чужим кодом у
+ * покупателя. Не та ссылка — «не удалось открыть оплату».
+ *
+ * Исключение — `http:` на свою машину (`localhost`, `127.x.x.x`, `[::1]`):
+ * браузер считает её безопасной наравне с https (Secure Contexts), чужой
+ * сайт так не подставить, а локальный стенд с моком админки без неё не
+ * проверить. Боевая админка такой ссылки не выдаёт.
+ *
+ * Возвращается та же строка, что пришла: разбор нужен для проверки, а
+ * пересборка адреса могла бы поменять кодировку параметров эквайера.
+ */
+export function paymentUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string' || !raw) return null
+  let url: URL
+  try {
+    url = new URL(raw)
+  } catch {
+    return null
+  }
+  if (url.protocol === 'https:') return raw
+  if (url.protocol === 'http:' && isLoopback(url.hostname)) return raw
+  return null
+}
+
+function isLoopback(host: string): boolean {
+  return host === 'localhost' || host === '[::1]' || /^127(\.\d{1,3}){3}$/.test(host)
+}
+
 /** Что сказать у кнопки «Оплатить», когда ссылку не выдали. */
 export type PayFailure =
   /** По заказу открыта ссылка Продамуса: другим способом — только через `minutes`. */
   | { kind: 'busy'; minutes: number }
   /** Заказ уже оплачен, закрыт, изменился или оплата идёт прямо сейчас. */
   | { kind: 'conflict' }
+  /**
+   * Тот же 409, но способ закреплён — оплату этим способом уже начинали.
+   * Тогда это почти наверняка оплата в пути (Т-Банк на 3-D Secure, ссылка
+   * Продамуса), и сказать надо «оплата уже идёт», а не «обновите страницу».
+   */
+  | { kind: 'progress' }
   /** Этим способом не вышло, а рядом есть другой. */
   | { kind: 'method' }
   | { kind: 'pay' }
@@ -166,54 +216,114 @@ export type PayFailure =
  * Ответ ручки витрины `POST /api/orders/:number/pay` → что сказать.
  * `busy` важнее всего: в этот момент нельзя подталкивать к другому способу —
  * оплата по прежней ссылке ещё может пройти, и вторая стала бы двойной.
+ * `locked` — способ закреплён (`payLock`): 409 без срока тогда `progress`.
  */
-export function payFailure(status: number, payload: unknown, canChoose: boolean): PayFailure {
+export function payFailure(status: number, payload: unknown, canChoose: boolean, locked = false): PayFailure {
   const p = (typeof payload === 'object' && payload !== null ? payload : {}) as {
     error?: unknown
     retryAfter?: unknown
   }
   if (p.error === 'busy') {
-    const sec = typeof p.retryAfter === 'number' && p.retryAfter > 0 ? p.retryAfter : null
+    const sec = typeof p.retryAfter === 'number' ? clampRetry(p.retryAfter) : null
     return { kind: 'busy', minutes: sec ? waitMinutes(sec) : BUSY_DEFAULT_MIN }
   }
-  if (status === 409 || p.error === 'conflict') return { kind: 'conflict' }
+  if (status === 409 || p.error === 'conflict') return locked ? { kind: 'progress' } : { kind: 'conflict' }
   if (canChoose && p.error === 'invalid') return { kind: 'method' }
   return { kind: 'pay' }
+}
+
+/* ─── Опрос статуса ────────────────────────────────────────────────────── */
+
+/**
+ * Опрос заказа, пока банк не подтвердил оплату: сначала часто (уведомление
+ * обычно приходит за секунды), потом раз в 30 с ещё около 10 минут (банк
+ * задержался, покупатель на 3-D Secure), потом — `over`: опроса нет, текст
+ * без «статус обновится сам», и кнопка «Проверить статус». Раньше опрос
+ * кончался через минуту, а обещание оставалось на экране навсегда.
+ */
+export type PollStage = 'fast' | 'slow' | 'over'
+
+export const SLOW_POLL_MS = 30_000
+/** 20 × 30 с — около 10 минут после частого опроса. */
+export const SLOW_POLLS = 20
+
+/**
+ * Сколько ждать до опроса номер `polls` (считая с нуля) и какая это стадия.
+ * `fast` — частая стадия страницы: сколько раз и с каким шагом.
+ */
+export function pollStep(polls: number, fast: { count: number; ms: number }): { stage: PollStage; delay: number | null } {
+  if (polls < fast.count) return { stage: 'fast', delay: fast.ms }
+  if (polls < fast.count + SLOW_POLLS) return { stage: 'slow', delay: SLOW_POLL_MS }
+  return { stage: 'over', delay: null }
+}
+
+/* ─── Закрепление способа ──────────────────────────────────────────────── */
+
+/**
+ * Платить только тем же способом, без выбора (аудит B-06).
+ *
+ * `paymentProvider` админка пишет в заказ в той же транзакции, что выдаёт
+ * ссылку: есть способ — ссылку выдавали, и её ещё могут оплатить (Продамус
+ * своего статуса не отдаёт, Т-Банк бывает на 3-D Secure). Другой способ в это
+ * время — путь к двойной оплате, и админка его всё равно не выдаст (409 со
+ * сроком). Так — откуда бы покупатель ни пришёл: «Вернуться в магазин»,
+ * ссылка из письма, «заказ принят» после долгого ожидания банка.
+ *
+ * Банк отказал (статус `failed` или признак `failed` от Т-Банка) — ссылка
+ * уже не оплатится, и способ можно сменить: ради этого выбор и есть.
+ */
+export function payLock(args: { paymentStatus: string; paymentProvider?: string | null; flag: PaymentFlag }): boolean {
+  return Boolean(args.paymentProvider) && args.paymentStatus !== 'failed' && args.flag !== 'failed'
 }
 
 /* ─── «Заказ принят» ───────────────────────────────────────────────────── */
 
 /**
- * Что писать на «заказ принят» и перечитывать ли заказ.
+ * Что писать на «заказ принят», перечитывать ли заказ и закреплять ли способ.
  *
- * `paymentProvider` — кем заказ начинали оплачивать. Админка ставит его, когда
- * выдаёт ссылку, поэтому `null` значит: ссылки не было, покупатель в банке не
- * был. Тогда «ждём подтверждения от банка» — неправда (аудит B-04): сразу
- * «не удалось открыть оплату» и повтор. `undefined` — админка поля не отдаёт
- * (старее выбора способа), и судить по нему нельзя.
+ * Тревога «не удалось открыть оплату» — только по признаку `error` от ручки
+ * заказа: заказ создан, ссылку админка не выдала (аудит B-04). `paymentProvider:
+ * null` сам по себе — не сбой: способ пишется в заказ вместе с выдачей ссылки,
+ * и `null` значит лишь «оплату ещё не начинали». Тогда спокойное «заказ ждёт
+ * оплаты» и «Оплатить», без ожидания банка, в котором покупатель не был.
+ * `undefined` — админка поля не отдаёт (старее выбора способа), и судить по
+ * нему нельзя: ждём банк, как раньше.
  *
- * `none` — онлайн-оплаты у страны покупателя нет (пустой список админки):
- * «попробуйте ещё раз» вело бы в тупик, повторять нечем. Тогда честно —
- * «заказ сохранён, магазин свяжется с вами». Пришедшие деньги важнее.
+ * Ожидание банка идёт по расписанию `pollStep`: `pending` — частый опрос,
+ * кнопки нет; `pendingLong` — редкий опрос, кнопка уже есть; `stale` — опрос
+ * кончился, обещания «обновится сам» больше нет, есть «Проверить статус».
+ *
+ * `none` — онлайн-оплаты у заказа нет (пустой список у страны или заказ
+ * «счётом»): «попробуйте ещё раз» вело бы в тупик, повторять нечем. Тогда
+ * честно — «заказ сохранён, магазин свяжется с вами». Пришедшие деньги важнее.
  */
 export function donePayView(args: {
   paymentStatus: string
   paymentProvider?: string | null
   flag: PaymentFlag
-  polls: number
-  max: number
+  stage: PollStage
   none?: boolean
-}): { text: 'paid' | 'failed' | 'notOpened' | 'pending' | 'pendingLong' | 'unavailable'; poll: boolean } {
-  const { paymentStatus: status } = args
-  if (status === 'paid') return { text: 'paid', poll: false }
-  const waitBank = args.polls < args.max
+}): {
+  text: 'paid' | 'failed' | 'notOpened' | 'unpaid' | 'pending' | 'pendingLong' | 'stale' | 'unavailable'
+  poll: boolean
+  lock: boolean
+} {
+  const { paymentStatus: status, stage } = args
+  const lock = payLock(args)
+  const waiting = (): { text: 'pending' | 'pendingLong' | 'stale'; poll: boolean; lock: boolean } =>
+    stage === 'fast'
+      ? { text: 'pending', poll: true, lock }
+      : stage === 'slow'
+        ? { text: 'pendingLong', poll: true, lock }
+        : { text: 'stale', poll: false, lock }
+  if (status === 'paid') return { text: 'paid', poll: false, lock: false }
   // Деньги уже у банка: подтверждение в пути, что бы ни случилось со ссылкой.
-  if (status === 'authorized') return waitBank ? { text: 'pending', poll: true } : { text: 'pendingLong', poll: false }
-  if (args.none) return { text: 'unavailable', poll: false }
-  if (status === 'failed') return { text: 'failed', poll: false }
-  if (args.flag === 'error' || args.paymentProvider === null) return { text: 'notOpened', poll: false }
-  if (status === 'pending' && waitBank) return { text: 'pending', poll: true }
-  return { text: 'pendingLong', poll: false }
+  if (status === 'authorized') return waiting()
+  if (args.none) return { text: 'unavailable', poll: false, lock: false }
+  if (status === 'failed') return { text: 'failed', poll: false, lock: false }
+  if (args.flag === 'error') return { text: 'notOpened', poll: false, lock }
+  if (args.paymentProvider === null) return { text: 'unpaid', poll: false, lock: false }
+  return waiting()
 }
 
 /* ─── Страница заказа ──────────────────────────────────────────────────── */
@@ -222,29 +332,63 @@ export function donePayView(args: {
  * Что писать над кнопкой «Оплатить» на странице заказа.
  *
  * `alert` — сказать вслух сразу: банк только что отказал. `lock` — платить
- * тем же способом, без выбора: покупатель вернулся со страницы Продамуса, и
- * его ссылка ещё может быть оплачена — смена способа обернулась бы двойной
- * оплатой (аудит B-06; админка в это время другой способ и не выдаст).
- * `poll` — перечитать заказ несколько раз: уведомление об оплате могло
- * задержаться, и «статус обновится сам» должно сбыться на экране.
+ * тем же способом, без выбора (`payLock`). `poll` — перечитывать заказ по
+ * расписанию `pollStep`: оплату начинали, уведомление банка могло
+ * задержаться, и «статус обновится сам» должно сбыться на экране. Опрос
+ * кончился (`over`) — `stale`: текст без этого обещания и «Проверить статус».
  *
- * `none` — онлайн-оплаты у страны покупателя нет: кнопки «Оплатить» не будет,
- * и над её местом — «заказ сохранён, магазин свяжется с вами» (docs/21 §4).
+ * `none` — онлайн-оплаты у заказа нет (пустой список у страны или заказ
+ * «счётом»): кнопки «Оплатить» не будет, и над её местом — «заказ сохранён,
+ * магазин свяжется с вами» (docs/21 §4).
  */
 export function orderPayNote(args: {
   paymentStatus: string
   paymentProvider?: string | null
   flag: PaymentFlag
+  stage: PollStage
   none?: boolean
-}): { text: 'failed' | 'returned' | 'unpaid' | 'unavailable'; alert: boolean; lock: boolean; poll: boolean } {
+}): { text: 'failed' | 'returned' | 'stale' | 'unpaid' | 'unavailable'; alert: boolean; lock: boolean; poll: boolean } {
   if (args.none) return { text: 'unavailable', alert: false, lock: false, poll: false }
   if (args.flag === 'failed' || args.paymentStatus === 'failed') {
     return { text: 'failed', alert: args.flag === 'failed', lock: false, poll: false }
   }
-  if (args.flag === 'return') {
-    return { text: 'returned', alert: false, lock: Boolean(args.paymentProvider), poll: true }
+  const lock = payLock(args)
+  // Оплату начинали (способ у заказа есть) или покупатель только что ушёл со
+  // страницы Продамуса — ждём банк по расписанию.
+  if (args.paymentProvider || args.flag === 'return') {
+    return args.stage === 'over'
+      ? { text: 'stale', alert: false, lock, poll: false }
+      : { text: 'returned', alert: false, lock, poll: true }
   }
-  return { text: args.paymentProvider ? 'returned' : 'unpaid', alert: false, lock: false, poll: false }
+  return { text: 'unpaid', alert: false, lock, poll: false }
+}
+
+/* ─── Заказ без онлайн-оплаты ──────────────────────────────────────────── */
+
+/**
+ * Способ оплаты заказа, когда у страны покупателя онлайн-оплаты нет: «счёт»
+ * (`invoice`) — магазин свяжется и договорится об оплате сам.
+ *
+ * Не `card`: неоплаченный заказ `card`/`sbp` с витрины админка отменяет сама
+ * через два часа (docs/21 §2, автоотмена) — заказ, по которому магазин ещё
+ * не успел связаться с покупателем, пропал бы вместе с резервом. `invoice`
+ * админка онлайн не считает и не трогает; `cod` («при получении») был бы
+ * неправдой — как платить, магазин ещё не сказал.
+ */
+export const SHOP_CONTACT_METHOD = 'invoice'
+
+export function orderPaymentMethod<M extends string>(method: M, noOnline: boolean): M | typeof SHOP_CONTACT_METHOD {
+  return noOnline && (method === 'card' || method === 'sbp') ? SHOP_CONTACT_METHOD : method
+}
+
+/**
+ * Заказ «счётом», открытый и неоплаченный: на «заказ принят» и странице
+ * заказа — «магазин свяжется с вами», без кнопки «Оплатить».
+ */
+export function shopContacts(order: { paymentMethod: string; status: string; paymentStatus: string }): boolean {
+  if (order.paymentMethod !== SHOP_CONTACT_METHOD) return false
+  if (order.status === 'cancelled' || order.status === 'refunded') return false
+  return order.paymentStatus === 'pending' || order.paymentStatus === 'failed'
 }
 
 /* ─── Ключ идемпотентности ─────────────────────────────────────────────── */
@@ -252,6 +396,21 @@ export function orderPayNote(args: {
 type CryptoLike = {
   randomUUID?: () => string
   getRandomValues?: <T extends ArrayBufferView | null>(array: T) => T
+}
+
+/**
+ * Сменить ли ключ заказа после неудачной отправки.
+ *
+ * Новый — только после окончательного отказа: ручка заказа ответила 400, 409
+ * или 422 и назвала причину (`{ error: <код> }`). Заказа нет, покупатель
+ * исправит форму, и исправленная должна уйти новым заказом, а не повтором
+ * прежнего ответа. Прежний — после сбоя сети, таймаута, 5xx и ответа без
+ * причины: заказ мог и создаться, и повтор с тем же ключом вернёт его же, а
+ * не оформит второй.
+ */
+export function renewIdempotencyKey(status: number | null, payload: unknown): boolean {
+  if (status !== 400 && status !== 409 && status !== 422) return false
+  return typeof payload === 'object' && payload !== null && typeof (payload as { error?: unknown }).error === 'string'
 }
 
 /**

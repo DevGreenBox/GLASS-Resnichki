@@ -19,12 +19,18 @@
  * в БД, витрина её не передаёт. Ссылку выдать не удалось — заказ всё равно
  * создан, и ответ говорит об этом признаком `paymentError`.
  *
+ * Ссылку отдаём браузеру, только если она `https:` (lib/checkout-pay,
+ * `paymentUrl`); иная — как не выданная: `paymentError`.
+ *
  * Страна покупателя уходит и в ссылку (`country` в `/payments/init`): способы
  * у каждой страны свои, и список на оформлении взят по ней же. Админка
- * ответила стране пустым списком — онлайн-оплаты у неё нет: заказ создаётся,
- * а ссылку не просим вовсе (админка откажет 422). Это не сбой — признака
- * `paymentError` нет, и «заказ принят» пишет «магазин свяжется с вами», а не
- * «не удалось открыть оплату» с повтором, который не сработает никогда.
+ * ответила стране пустым списком — онлайн-оплаты у неё нет: заказ создаётся
+ * способом «счёт» (`invoice`, `orderPaymentMethod`), а ссылку не просим вовсе
+ * (админка откажет 422). Не `card`: неоплаченный онлайн-заказ админка через
+ * два часа отменяет сама, и заказ пропал бы раньше, чем магазин свяжется с
+ * покупателем. Это не сбой — признака `paymentError` нет, и «заказ принят»
+ * пишет «магазин свяжется с вами», а не «не удалось открыть оплату» с
+ * повтором, который не сработает никогда.
  *
  * Отказ админки в заказе (422) называем по причине: нулевой итог при
  * онлайн-оплате, выключенный приём платежей, доставка, промокод, позиция
@@ -58,7 +64,7 @@ import {
 import { getCatalog } from '@/lib/admik-catalog'
 import { getPaymentProviders } from '@/lib/admik-payments'
 import { validEmail, validName, validPhone, type OrderCreated } from '@/lib/checkout'
-import { orderRefusal } from '@/lib/checkout-pay'
+import { orderPaymentMethod, orderRefusal, paymentUrl } from '@/lib/checkout-pay'
 import { servedOnline } from '@/lib/checkout-delivery'
 import { DEFAULT_LOCALE, LOCALES } from '@/lib/i18n'
 
@@ -125,7 +131,13 @@ export async function POST(request: Request): Promise<Response> {
   const refs = await resolveItems(items, products)
   if (!refs.ok) return errJson(refs.code, refs.code === 'unavailable' ? 422 : 502, refs.slugs)
 
-  const method = paymentMethod()
+  // Онлайн-оплаты у страны нет (пустой список админки, под тем же кэшем, что
+  // на оформлении) — заказ «счётом»: магазин свяжется, а автоотмена
+  // неоплаченных онлайн-заказов его не тронет. Список не прочитан (сбой,
+  // старая админка) — способ магазина: решит админка при выдаче ссылки.
+  const shopMethod = paymentMethod()
+  const noOnline = isOnlinePayment(shopMethod) && (await getPaymentProviders(country)).none === true
+  const method = orderPaymentMethod(shopMethod, noOnline)
   const res = await admik<AdmikOrder>('/orders', {
     method: 'POST',
     headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {},
@@ -167,21 +179,27 @@ export async function POST(request: Request): Promise<Response> {
     currency: typeof res.data?.currency === 'string' ? res.data.currency : 'RUB',
   }
 
-  // Онлайн-оплаты у страны нет (пустой список админки, под тем же кэшем, что
-  // на оформлении) — ссылку не просим: заказ ждёт, пока магазин свяжется.
-  if (isOnlinePayment(method) && !(await getPaymentProviders(country)).none) {
+  // Заказ «счётом» (онлайн-оплаты у страны нет) — ссылку не просим: заказ
+  // ждёт, пока магазин свяжется.
+  if (isOnlinePayment(method)) {
     // На повтор оформления (тот же Idempotency-Key, админка вернула прежний
     // заказ) админка отдаёт ту же живую ссылку, а не создаёт второй платёж.
     const pay = await initPayment(request, lang, number, accessToken, provider, country)
     // Заказ уже создан, и отменять его из-за неудавшейся инициации оплаты
     // нельзя. Витрина покажет «заказ принят» с «не удалось открыть оплату» и
     // кнопкой повтора — покупатель повторит сам, а в журнале останется причина.
-    if (pay.ok && typeof pay.data?.paymentUrl === 'string') {
-      created.paymentUrl = pay.data.paymentUrl
+    const url = pay.ok ? paymentUrl(pay.data?.paymentUrl) : null
+    if (url) {
+      created.paymentUrl = url
     } else {
       created.paymentError = true
+      const why = pay.ok
+        ? typeof pay.data?.paymentUrl === 'string'
+          ? 'ссылка не https'
+          : 'ответ без ссылки'
+        : `${pay.status} ${pay.code}`
       console.error(
-        `[checkout] заказ ${number} создан, но ссылку на оплату получить не удалось (${provider ?? 'способ по умолчанию'}: ${pay.ok ? 'ответ без ссылки' : `${pay.status} ${pay.code}`})`,
+        `[checkout] заказ ${number} создан, но ссылку на оплату получить не удалось (${provider ?? 'способ по умолчанию'}: ${why})`,
       )
     }
   }

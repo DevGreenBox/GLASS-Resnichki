@@ -7,17 +7,26 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  RETRY_AFTER_MAX,
+  SLOW_POLL_MS,
+  SLOW_POLLS,
   donePayView,
   newIdempotencyKey,
   orderPayNote,
+  orderPaymentMethod,
   orderRefusal,
   payFailure,
+  payLock,
   paymentFlag,
   paymentCountry,
   paymentInitRequest,
+  paymentUrl,
   pickProvider,
+  pollStep,
   providersFor,
+  renewIdempotencyKey,
   retryAfterSeconds,
+  shopContacts,
   waitMinutes,
 } from './checkout-pay.ts'
 
@@ -53,6 +62,13 @@ describe('retryAfterSeconds и waitMinutes: сколько ждать смены
     assert.equal(retryAfterSeconds('-5'), null)
     assert.equal(retryAfterSeconds('soon'), null)
     assert.equal(retryAfterSeconds('Wed, 04 Nov 2026 09:00:00 GMT', now), null)
+  })
+  it('срок дольше суток — сутки: мусор админки не обещает покупателю «через месяц»', () => {
+    const now = Date.parse('2026-11-04T10:00:00Z')
+    assert.equal(RETRY_AFTER_MAX, 86_400)
+    assert.equal(retryAfterSeconds('86400'), 86_400)
+    assert.equal(retryAfterSeconds('999999999'), 86_400)
+    assert.equal(retryAfterSeconds('Fri, 04 Dec 2026 10:00:00 GMT', now), 86_400)
   })
   it('минуты — вверх и не меньше одной', () => {
     assert.equal(waitMinutes(1), 1)
@@ -208,8 +224,18 @@ describe('payFailure: отказ выдать ссылку → что сказа
   it('busy без срока — «около часа»: 60 минут', () => {
     assert.deepEqual(payFailure(409, { error: 'busy' }, true), { kind: 'busy', minutes: 60 })
   })
+  it('busy со сроком больше суток — не дольше суток', () => {
+    assert.deepEqual(payFailure(409, { error: 'busy', retryAfter: 10 ** 9 }, true), { kind: 'busy', minutes: 1440 })
+  })
   it('прочий 409 — уже оплачен или оплата идёт', () => {
     assert.deepEqual(payFailure(409, { error: 'conflict' }, true), { kind: 'conflict' })
+  })
+  it('409 без срока, когда способ закреплён (оплату начинали), — «оплата уже идёт», а не общий конфликт', () => {
+    assert.deepEqual(payFailure(409, { error: 'conflict' }, false, true), { kind: 'progress' })
+    assert.deepEqual(payFailure(409, null, false, true), { kind: 'progress' })
+  })
+  it('busy важнее закрепления: срок всё равно называем', () => {
+    assert.deepEqual(payFailure(409, { error: 'busy', retryAfter: 600 }, false, true), { kind: 'busy', minutes: 10 })
   })
   it('422 — другой способ, только если есть из чего выбрать', () => {
     assert.deepEqual(payFailure(422, { error: 'invalid' }, true), { kind: 'method' })
@@ -222,80 +248,237 @@ describe('payFailure: отказ выдать ссылку → что сказа
 })
 
 describe('donePayView: «заказ принят» после оформления и банка', () => {
-  const base = { paymentStatus: 'pending', paymentProvider: 'prodamus' as string | null, flag: null, polls: 0, max: 12 }
-  it('ссылка не выдана (признак error) — сразу «не удалось открыть», без ожидания банка', () => {
-    assert.deepEqual(donePayView({ ...base, flag: 'error' }), { text: 'notOpened', poll: false })
+  const base = {
+    paymentStatus: 'pending',
+    paymentProvider: 'prodamus' as string | null | undefined,
+    flag: null,
+    stage: 'fast' as const,
+  }
+  it('ссылка не выдана (признак error от ручки заказа) — «не удалось открыть», без ожидания банка', () => {
+    assert.deepEqual(donePayView({ ...base, paymentProvider: null, flag: 'error' }), {
+      text: 'notOpened',
+      poll: false,
+      lock: false,
+    })
   })
-  it('оплату не начинали (способа у заказа нет) — то же, B-04', () => {
-    assert.deepEqual(donePayView({ ...base, paymentProvider: null }), { text: 'notOpened', poll: false })
+  it('оплату ещё не начинали (способа у заказа нет) — спокойное «ждёт оплаты», не тревога', () => {
+    assert.deepEqual(donePayView({ ...base, paymentProvider: null }), { text: 'unpaid', poll: false, lock: false })
   })
-  it('админка без поля paymentProvider — как раньше: ждём банк', () => {
-    assert.deepEqual(donePayView({ ...base, paymentProvider: undefined }), { text: 'pending', poll: true })
+  it('админка без поля paymentProvider — как раньше: ждём банк, закреплять нечего', () => {
+    assert.deepEqual(donePayView({ ...base, paymentProvider: undefined }), { text: 'pending', poll: true, lock: false })
   })
-  it('оплату начинали — ждём подтверждения, потом «банк ещё не прислал»', () => {
-    assert.deepEqual(donePayView(base), { text: 'pending', poll: true })
-    assert.deepEqual(donePayView({ ...base, polls: 12 }), { text: 'pendingLong', poll: false })
+  it('оплату начинали — сначала часто ждём, потом реже, потом без обещания и с «Проверить статус»', () => {
+    assert.deepEqual(donePayView(base), { text: 'pending', poll: true, lock: true })
+    assert.deepEqual(donePayView({ ...base, stage: 'slow' }), { text: 'pendingLong', poll: true, lock: true })
+    assert.deepEqual(donePayView({ ...base, stage: 'over' }), { text: 'stale', poll: false, lock: true })
   })
-  it('оплачен и отказ банка — итог сразу, признак не важен', () => {
-    assert.deepEqual(donePayView({ ...base, paymentStatus: 'paid', flag: 'error' }), { text: 'paid', poll: false })
-    assert.deepEqual(donePayView({ ...base, paymentStatus: 'failed' }), { text: 'failed', poll: false })
+  it('оплачен и отказ банка — итог сразу, признак не важен; после отказа способ можно сменить', () => {
+    assert.deepEqual(donePayView({ ...base, paymentStatus: 'paid', flag: 'error' }), {
+      text: 'paid',
+      poll: false,
+      lock: false,
+    })
+    assert.deepEqual(donePayView({ ...base, paymentStatus: 'failed' }), { text: 'failed', poll: false, lock: false })
   })
-  it('деньги у банка (authorized) — ждём, даже если ссылка «не выдалась»', () => {
-    assert.deepEqual(donePayView({ ...base, paymentStatus: 'authorized', flag: 'error' }), { text: 'pending', poll: true })
+  it('деньги у банка (authorized) — ждём, даже если ссылка «не выдалась», и по тому же расписанию', () => {
+    assert.deepEqual(donePayView({ ...base, paymentStatus: 'authorized', flag: 'error' }).text, 'pending')
+    assert.deepEqual(donePayView({ ...base, paymentStatus: 'authorized', stage: 'slow' }).text, 'pendingLong')
+    assert.deepEqual(donePayView({ ...base, paymentStatus: 'authorized', stage: 'over' }), {
+      text: 'stale',
+      poll: false,
+      lock: true,
+    })
   })
   it('онлайн-оплаты у страны нет — «заказ сохранён, магазин свяжется», без повтора и без ожидания банка', () => {
     const none = { ...base, none: true }
-    assert.deepEqual(donePayView({ ...none, paymentProvider: null }), { text: 'unavailable', poll: false })
-    assert.deepEqual(donePayView({ ...none, flag: 'error' }), { text: 'unavailable', poll: false })
-    assert.deepEqual(donePayView({ ...none, paymentStatus: 'failed' }), { text: 'unavailable', poll: false })
-    assert.deepEqual(donePayView(none), { text: 'unavailable', poll: false })
+    const off = { text: 'unavailable', poll: false, lock: false }
+    assert.deepEqual(donePayView({ ...none, paymentProvider: null }), off)
+    assert.deepEqual(donePayView({ ...none, flag: 'error' }), off)
+    assert.deepEqual(donePayView({ ...none, paymentStatus: 'failed' }), off)
+    assert.deepEqual(donePayView(none), off)
   })
   it('онлайн-оплаты нет, а деньги уже пришли — итог оплаты важнее', () => {
     const none = { ...base, none: true }
-    assert.deepEqual(donePayView({ ...none, paymentStatus: 'paid' }), { text: 'paid', poll: false })
-    assert.deepEqual(donePayView({ ...none, paymentStatus: 'authorized' }), { text: 'pending', poll: true })
+    assert.deepEqual(donePayView({ ...none, paymentStatus: 'paid' }).text, 'paid')
+    assert.deepEqual(donePayView({ ...none, paymentStatus: 'authorized' }), { text: 'pending', poll: true, lock: true })
   })
 })
 
 describe('orderPayNote: страница заказа с кнопкой «Оплатить»', () => {
+  const base = { paymentStatus: 'pending', paymentProvider: 'prodamus' as string | null, stage: 'fast' as const }
   it('return (Продамус «Вернуться в магазин») — без тревоги, тем же способом, статус перечитывается', () => {
-    assert.deepEqual(orderPayNote({ paymentStatus: 'pending', paymentProvider: 'prodamus', flag: 'return' }), {
+    assert.deepEqual(orderPayNote({ ...base, flag: 'return' }), {
       text: 'returned',
       alert: false,
       lock: true,
       poll: true,
     })
   })
+  it('без признака, оплату начинали (ссылка из письма) — тоже тем же способом и с опросом', () => {
+    assert.deepEqual(orderPayNote({ ...base, flag: null }), { text: 'returned', alert: false, lock: true, poll: true })
+    assert.deepEqual(orderPayNote({ ...base, flag: null, stage: 'slow' }), {
+      text: 'returned',
+      alert: false,
+      lock: true,
+      poll: true,
+    })
+  })
+  it('опрос кончился — текст без «обновится сам», способ по-прежнему закреплён', () => {
+    assert.deepEqual(orderPayNote({ ...base, flag: null, stage: 'over' }), {
+      text: 'stale',
+      alert: false,
+      lock: true,
+      poll: false,
+    })
+    assert.deepEqual(orderPayNote({ ...base, flag: 'return', stage: 'over' }).text, 'stale')
+  })
   it('failed — тревога и выбор способа', () => {
-    assert.deepEqual(orderPayNote({ paymentStatus: 'pending', paymentProvider: 'tbank', flag: 'failed' }), {
+    assert.deepEqual(orderPayNote({ ...base, paymentProvider: 'tbank', flag: 'failed' }), {
       text: 'failed',
       alert: true,
       lock: false,
       poll: false,
     })
   })
-  it('отказ по статусу заказа — текст отказа без тревоги', () => {
-    assert.deepEqual(orderPayNote({ paymentStatus: 'failed', paymentProvider: 'tbank', flag: null }), {
+  it('отказ по статусу заказа — текст отказа без тревоги, выбор способа', () => {
+    assert.deepEqual(orderPayNote({ ...base, paymentStatus: 'failed', paymentProvider: 'tbank', flag: null }), {
       text: 'failed',
       alert: false,
       lock: false,
       poll: false,
     })
   })
-  it('без признака: оплату начинали — «если уже оплатили…», не начинали — «ждёт оплаты»', () => {
-    assert.equal(orderPayNote({ paymentStatus: 'pending', paymentProvider: 'prodamus', flag: null }).text, 'returned')
-    assert.equal(orderPayNote({ paymentStatus: 'pending', paymentProvider: null, flag: null }).text, 'unpaid')
-    assert.equal(orderPayNote({ paymentStatus: 'pending', paymentProvider: null, flag: null }).lock, false)
+  it('оплату не начинали — «ждёт оплаты», без закрепления и опроса', () => {
+    assert.deepEqual(orderPayNote({ ...base, paymentProvider: null, flag: null }), {
+      text: 'unpaid',
+      alert: false,
+      lock: false,
+      poll: false,
+    })
   })
-  it('return без способа у заказа — закреплять нечего', () => {
-    assert.equal(orderPayNote({ paymentStatus: 'pending', paymentProvider: null, flag: 'return' }).lock, false)
+  it('return без способа у заказа — закреплять нечего, но статус перечитываем', () => {
+    const note = orderPayNote({ ...base, paymentProvider: null, flag: 'return' })
+    assert.equal(note.lock, false)
+    assert.equal(note.poll, true)
   })
   it('онлайн-оплаты у страны нет — «магазин свяжется», без тревоги, без закрепления и опроса', () => {
     const off = { text: 'unavailable', alert: false, lock: false, poll: false }
     for (const flag of [null, 'failed', 'return'] as const) {
-      assert.deepEqual(orderPayNote({ paymentStatus: 'pending', paymentProvider: 'prodamus', flag, none: true }), off)
+      assert.deepEqual(orderPayNote({ ...base, flag, none: true }), off)
     }
-    assert.deepEqual(orderPayNote({ paymentStatus: 'failed', paymentProvider: null, flag: null, none: true }), off)
+    assert.deepEqual(orderPayNote({ ...base, paymentStatus: 'failed', paymentProvider: null, flag: null, none: true }), off)
+  })
+})
+
+describe('payLock: смена способа закрыта, пока прежняя ссылка может быть оплачена', () => {
+  it('способ у заказа есть и оплата не отклонена — закреплён', () => {
+    assert.equal(payLock({ paymentStatus: 'pending', paymentProvider: 'prodamus', flag: null }), true)
+    assert.equal(payLock({ paymentStatus: 'pending', paymentProvider: 'tbank', flag: 'return' }), true)
+    assert.equal(payLock({ paymentStatus: 'authorized', paymentProvider: 'tbank', flag: null }), true)
+  })
+  it('способа нет или банк отказал — выбирать можно', () => {
+    assert.equal(payLock({ paymentStatus: 'pending', paymentProvider: null, flag: null }), false)
+    assert.equal(payLock({ paymentStatus: 'pending', paymentProvider: undefined, flag: null }), false)
+    assert.equal(payLock({ paymentStatus: 'failed', paymentProvider: 'tbank', flag: null }), false)
+    assert.equal(payLock({ paymentStatus: 'pending', paymentProvider: 'tbank', flag: 'failed' }), false)
+  })
+})
+
+describe('pollStep: расписание опроса статуса', () => {
+  const fast = { count: 12, ms: 5000 }
+  it('сначала часто — как раньше', () => {
+    assert.deepEqual(pollStep(0, fast), { stage: 'fast', delay: 5000 })
+    assert.deepEqual(pollStep(11, fast), { stage: 'fast', delay: 5000 })
+  })
+  it('потом раз в 30 с ещё около 10 минут', () => {
+    assert.equal(SLOW_POLL_MS, 30_000)
+    assert.equal(SLOW_POLLS * SLOW_POLL_MS, 10 * 60_000)
+    assert.deepEqual(pollStep(12, fast), { stage: 'slow', delay: 30_000 })
+    assert.deepEqual(pollStep(12 + SLOW_POLLS - 1, fast), { stage: 'slow', delay: 30_000 })
+  })
+  it('потом опроса нет — только кнопка «Проверить статус»', () => {
+    assert.deepEqual(pollStep(12 + SLOW_POLLS, fast), { stage: 'over', delay: null })
+    assert.deepEqual(pollStep(1000, fast), { stage: 'over', delay: null })
+  })
+  it('частый шаг у «заказ принят» свой — 3 с', () => {
+    assert.deepEqual(pollStep(0, { count: 12, ms: 3000 }), { stage: 'fast', delay: 3000 })
+  })
+})
+
+describe('paymentUrl: куда можно увести покупателя платить', () => {
+  it('https — да, ровно та строка, что пришла', () => {
+    const url = 'https://securepay.tinkoff.ru/new/AbCd?x=1&y=%20'
+    assert.equal(paymentUrl(url), url)
+    assert.equal(paymentUrl('HTTPS://glass.payform.ru/pay/1'), 'HTTPS://glass.payform.ru/pay/1')
+  })
+  it('http, javascript:, data:, относительный адрес и мусор — нет', () => {
+    for (const v of [
+      'http://pay.example.com/form',
+      'javascript:alert(1)',
+      'data:text/html,<script>alert(1)</script>',
+      '//pay.example.com/form',
+      '/ru/checkout/done',
+      'ftp://pay.example.com/',
+      'не адрес',
+      '',
+      null,
+      undefined,
+      42,
+      { href: 'https://pay.example.com' },
+    ]) {
+      assert.equal(paymentUrl(v), null, String(v))
+    }
+  })
+  it('http только на свою машину (локальный стенд с моком админки) — браузер считает её безопасной', () => {
+    assert.equal(paymentUrl('http://127.0.0.1:4710/__pay?order=1'), 'http://127.0.0.1:4710/__pay?order=1')
+    assert.equal(paymentUrl('http://localhost:3000/pay'), 'http://localhost:3000/pay')
+    assert.equal(paymentUrl('http://[::1]:8080/pay'), 'http://[::1]:8080/pay')
+  })
+  it('похожий на свою машину чужой адрес — нет', () => {
+    assert.equal(paymentUrl('http://127.0.0.1.evil.example/pay'), null)
+    assert.equal(paymentUrl('http://localhost.evil.example/pay'), null)
+    assert.equal(paymentUrl('http://evil.example/127.0.0.1'), null)
+  })
+})
+
+describe('renewIdempotencyKey: когда оформлять с новым ключом', () => {
+  it('окончательный отказ ручки заказа с причиной — новый ключ: исправленная форма не получит старый ответ', () => {
+    assert.equal(renewIdempotencyKey(400, { error: 'country' }), true)
+    assert.equal(renewIdempotencyKey(409, { error: 'no-stock', slugs: ['x'] }), true)
+    assert.equal(renewIdempotencyKey(422, { error: 'promo' }), true)
+  })
+  it('сеть, таймаут, 5xx — тот же ключ: повтор вернёт уже созданный заказ', () => {
+    assert.equal(renewIdempotencyKey(null, null), false)
+    assert.equal(renewIdempotencyKey(500, null), false)
+    assert.equal(renewIdempotencyKey(501, { error: 'not-configured' }), false)
+    assert.equal(renewIdempotencyKey(502, { error: 'upstream' }), false)
+    assert.equal(renewIdempotencyKey(504, null), false)
+  })
+  it('4xx без разобранной причины или чужой код — тот же ключ: заказ мог и создаться', () => {
+    assert.equal(renewIdempotencyKey(422, null), false)
+    assert.equal(renewIdempotencyKey(409, '<html>'), false)
+    assert.equal(renewIdempotencyKey(404, { error: 'not-found' }), false)
+    assert.equal(renewIdempotencyKey(429, { error: 'upstream' }), false)
+  })
+})
+
+describe('orderPaymentMethod и shopContacts: заказ без онлайн-оплаты', () => {
+  it('онлайн-оплаты у страны нет — заказ «счётом»: админка не отменит его как неоплаченный', () => {
+    assert.equal(orderPaymentMethod('card', true), 'invoice')
+    assert.equal(orderPaymentMethod('sbp', true), 'invoice')
+  })
+  it('онлайн-оплата есть или магазин платит не онлайн — способ магазина', () => {
+    assert.equal(orderPaymentMethod('card', false), 'card')
+    assert.equal(orderPaymentMethod('cod', true), 'cod')
+    assert.equal(orderPaymentMethod('cod', false), 'cod')
+  })
+  it('«магазин свяжется» — заказ «счётом», открытый и неоплаченный', () => {
+    const o = { paymentMethod: 'invoice', status: 'new', paymentStatus: 'pending' }
+    assert.equal(shopContacts(o), true)
+    assert.equal(shopContacts({ ...o, paymentStatus: 'paid' }), false)
+    assert.equal(shopContacts({ ...o, status: 'cancelled' }), false)
+    assert.equal(shopContacts({ ...o, paymentMethod: 'card' }), false)
+    assert.equal(shopContacts({ ...o, paymentMethod: 'cod' }), false)
   })
 })
 

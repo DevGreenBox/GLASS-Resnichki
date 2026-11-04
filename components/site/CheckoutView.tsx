@@ -40,7 +40,8 @@ import {
   type OrderCreated,
   type Quote,
 } from '@/lib/checkout'
-import { newIdempotencyKey, pickProvider, providersFor } from '@/lib/checkout-pay'
+import { newIdempotencyKey, paymentUrl, pickProvider, providersFor, renewIdempotencyKey } from '@/lib/checkout-pay'
+import { usePageRestore } from '@/lib/page-restore'
 import {
   CITY_MIN,
   cityProblem,
@@ -241,7 +242,8 @@ export function CheckoutView({
   const [badSlugs, setBadSlugs] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [sending, setSending] = useState(false)
-  const [sent, setSent] = useState(false)
+  /** Номер созданного заказа: страница уходит на «заказ принят» или в банк. */
+  const [placed, setPlaced] = useState<string | null>(null)
   const [sendError, setSendError] = useState<ApiErrorCode | null>(null)
   // Повтор расчёта: смена числа заново отправляет тот же запрос. Раньше
   // «Магазин не ответил. Попробуйте ещё раз» повторить было нечем (аудит A-12).
@@ -257,12 +259,14 @@ export function CheckoutView({
   const quoteRequest = quoteBody({ items, promoCode: appliedPromo, form, cityName: city.name })
 
   /**
-   * Ключ идемпотентности живёт на всю жизнь страницы.
+   * Ключ идемпотентности живёт, пока заказ не создан или не отклонён.
    *
    * Он нужен ровно для того, чтобы второе нажатие (двойной клик, повтор после
-   * обрыва связи) не создало второй заказ: по тому же ключу админка вернёт тот
-   * же заказ, а не оформит новый. Поэтому ключ не меняется на повторной
-   * отправке — обновляемый ключ не защищал бы ни от чего.
+   * обрыва связи, таймаута, 5xx) не создало второй заказ: по тому же ключу
+   * админка вернёт тот же заказ, а не оформит новый. Поэтому после сбоя ключ
+   * прежний. Новый — только после окончательного отказа с причиной (400, 409,
+   * 422; lib/checkout-pay, `renewIdempotencyKey`): заказа нет, покупатель
+   * исправит форму, и исправленная должна уйти новым заказом, а не повтором.
    *
    * Значение считается один раз, при первой отрисовке. В разметку оно не
    * попадает, поэтому серверная и браузерная отрисовки могут считать его
@@ -270,7 +274,14 @@ export function CheckoutView({
    * во всех браузерах, и без проверки оформление падало целиком (аудит B-15):
    * запасной путь — в `newIdempotencyKey`.
    */
-  const [idempotencyKey] = useState(() => newIdempotencyKey())
+  const [idempotencyKey, setIdempotencyKey] = useState(() => newIdempotencyKey())
+
+  // «Назад» из банка: страница разморожена на «Отправляем…», а корзина уже
+  // пуста — заказ создан. Ведём на его страницу: там «Оплатить» тем же
+  // способом и статус, который перечитывается сам.
+  usePageRestore(() => {
+    if (placed) router.replace(`/${lang}/orders/${encodeURIComponent(placed)}`)
+  })
 
   useEffect(() => {
     // Пустая корзина рисует не форму, а ссылку в каталог — гасить расчёт не нужно.
@@ -526,6 +537,9 @@ export function CheckoutView({
       })
       const payload: unknown = await res.json().catch(() => null)
       if (!res.ok) {
+        // Окончательный отказ — следующая отправка уйдёт новым заказом; сбой
+        // и 5xx — тем же ключом, чтобы повтор не создал второй заказ.
+        if (renewIdempotencyKey(res.status, payload)) setIdempotencyKey(newIdempotencyKey())
         setSendError(isApiError(payload) ? payload.error : 'upstream')
         setBadSlugs(isApiError(payload) ? (payload.slugs ?? []) : [])
         setSending(false)
@@ -537,20 +551,23 @@ export function CheckoutView({
       // Страна — рядом: «Оплатить» на странице заказа возьмёт способы той же
       // страны, что предлагались здесь.
       saveOrder(order.number, order.accessToken, country)
-      setSent(true)
+      setPlaced(order.number)
       clear()
-      if (order.paymentUrl) {
+      // Только https (lib/checkout-pay, `paymentUrl`); иная ссылка — как не выданная.
+      const url = order.paymentUrl ? paymentUrl(order.paymentUrl) : null
+      if (url) {
         // Онлайн-оплата: заказ создан, дальше покупателя ведёт эквайринг.
         // `assign`, а не присваивание `href`: то же самое для браузера, но
         // React Compiler считает запись в `window` из компонента ошибкой.
-        window.location.assign(order.paymentUrl)
+        window.location.assign(url)
         return
       }
-      // Заказ создан, а ссылку на оплату админка не выдала: «заказ принят»
-      // сразу скажет «не удалось открыть оплату» и даст повторить, а не будет
-      // ждать подтверждения банка, в котором покупатель не был (аудит B-04).
+      // Заказ создан, а ссылку на оплату админка не выдала (или выдала не
+      // https): «заказ принят» сразу скажет «не удалось открыть оплату» и даст
+      // повторить, а не будет ждать подтверждения банка, в котором покупатель
+      // не был (аудит B-04).
       const done = new URLSearchParams({ number: order.number })
-      if (order.paymentError) done.set('payment', 'error')
+      if (order.paymentError || order.paymentUrl) done.set('payment', 'error')
       router.push(`/${lang}/checkout/done?${done}`)
     } catch {
       setSendError('upstream')
@@ -566,7 +583,7 @@ export function CheckoutView({
 
   // Отправленный заказ уводит на страницу «заказ принят», и корзина к этому
   // моменту уже очищена: показывать её пустоту вместо перехода нельзя.
-  if (sent) {
+  if (placed) {
     return (
       <section className="wrap sec-tall">
         <p className="t-lead" aria-live="polite">

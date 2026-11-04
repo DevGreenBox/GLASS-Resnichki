@@ -21,10 +21,15 @@
  * Ключ заказа — заголовком `X-Order-Token`, как у статуса заказа: в адресе он
  * осел бы в журналах и в Referer. Сумму витрина не передаёт — её считает
  * админка по заказу в базе.
+ *
+ * Ссылку отдаём браузеру, только если она `https:` (lib/checkout-pay,
+ * `paymentUrl`): браузер сразу уводит по ней покупателя, и `javascript:` или
+ * `http:` от сбойной админки стали бы чужим кодом или открытым вводом карты.
+ * Иная ссылка — 502, у кнопки «не удалось открыть оплату».
  */
 
 import { errJson, failJson, initPayment, okJson, parseProvider, readJson } from '@/lib/admik'
-import { paymentCountry } from '@/lib/checkout-pay'
+import { paymentCountry, paymentUrl } from '@/lib/checkout-pay'
 import { LOCALES } from '@/lib/i18n'
 
 export const dynamic = 'force-dynamic'
@@ -62,9 +67,12 @@ export async function POST(
     }
     return failJson(res)
   }
-  if (typeof res.data?.paymentUrl !== 'string') {
-    console.error(`[pay] заказ ${number}: админка ответила без ссылки на оплату`)
+  const url = paymentUrl(res.data?.paymentUrl)
+  if (!url) {
+    console.error(
+      `[pay] заказ ${number}: админка ответила ${typeof res.data?.paymentUrl === 'string' ? 'ссылкой не https' : 'без ссылки на оплату'}`,
+    )
     return errJson('upstream', 502)
   }
-  return okJson({ paymentUrl: res.data.paymentUrl })
+  return okJson({ paymentUrl: url })
 }

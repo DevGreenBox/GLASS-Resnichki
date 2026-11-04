@@ -5,12 +5,15 @@ import { CONTENT } from '@/lib/content'
 import type { Locale } from '@/lib/i18n'
 import { orderCountry, orderToken } from '@/lib/orders-store'
 import { NO_COUNTRY_PROVIDERS, isPayable, type CountryProviders, type OrderState } from '@/lib/checkout'
-import { donePayView, providersFor, type PaymentFlag } from '@/lib/checkout-pay'
+import { donePayView, pollStep, providersFor, shopContacts, type PaymentFlag } from '@/lib/checkout-pay'
+import { usePageRestore } from '@/lib/page-restore'
 import { PayButton } from '@/components/site/PayButton'
 
-/** Сколько раз перечитать заказ, пока банк не подтвердил оплату, и с каким шагом. */
-const POLLS = 12
-const POLL_MS = 3000
+/**
+ * Частый опрос: сколько раз и с каким шагом перечитать заказ, пока банк не
+ * подтвердил оплату. Дальше — реже, по общему расписанию (`pollStep`).
+ */
+const FAST = { count: 12, ms: 3000 }
 
 /**
  * Итог онлайн-оплаты на странице «заказ принят».
@@ -22,13 +25,20 @@ const POLL_MS = 3000
  * безопасна: админка сверит прежний платёж с банком и не даст оплатить дважды).
  *
  * Ждём банк, только когда покупатель в банке был. Ссылку на оплату админка
- * не выдала (признак `payment=error` от оформления или у заказа нет способа
- * оплаты) — сразу «не удалось открыть оплату» и повтор, без «ждём
- * подтверждения от банка» (аудит B-04). Правило — lib/checkout-pay.
+ * не выдала (признак `payment=error` от оформления) — сразу «не удалось
+ * открыть оплату» и повтор (аудит B-04). У заказа нет способа оплаты — оплату
+ * просто не начинали: спокойное «заказ ждёт оплаты» и «Оплатить». Ждём банк
+ * сначала часто, потом раз в 30 с ещё около 10 минут, потом — «Проверить
+ * статус» вместо обещания «обновится сам». Правило — lib/checkout-pay.
  *
  * Способы у кнопки — страны, с которой заказ оформлен (браузер помнит её
- * рядом с ключом). Онлайн-оплаты у этой страны нет — ни повтора, ни «не
- * удалось открыть»: «заказ сохранён, магазин свяжется с вами».
+ * рядом с ключом). Онлайн-оплаты у этой страны нет (заказ тогда оформлен
+ * «счётом») — ни повтора, ни «не удалось открыть»: «заказ сохранён, магазин
+ * свяжется с вами».
+ *
+ * Вернулись из банка кнопкой «Назад» (страница из bfcache) — заказ
+ * перечитывается, признак `payment=error` больше не действует: после него
+ * покупатель уже открывал оплату, и тревога устарела.
  *
  * Заказ «при получении» здесь ничего не показывает: платить онлайн нечего.
  */
@@ -48,8 +58,10 @@ export function DonePayment({
   const p = CONTENT[lang].checkout.pay
   const [order, setOrder] = useState<OrderState | null>(null)
   const [polls, setPolls] = useState(0)
-  /** Перечитать заказ вне очереди опроса: банк сказал «уже оплачен». */
+  /** Перечитать заказ вне очереди опроса: банк сказал «уже оплачен», покупатель вернулся. */
   const [reload, setReload] = useState(0)
+  /** Страница разморожена из bfcache: покупатель побывал в банке, признак адреса устарел. */
+  const [restored, setRestored] = useState(false)
 
   useEffect(() => {
     const token = orderToken(number)
@@ -70,27 +82,39 @@ export function DonePayment({
     return () => ctrl.abort()
   }, [number, polls, reload])
 
+  // «Назад» из банка: заказ перечитываем сразу и ждём банк реже — с кнопкой
+  // «Оплатить» тем же способом, а не минуту «ждём подтверждения» без неё.
+  usePageRestore(() => {
+    setRestored(true)
+    setPolls(FAST.count)
+    setReload((n) => n + 1)
+  })
+
   // Страну читаем, когда заказ уже загружен: это происходит только в
   // браузере, и разметка сервера с первой отрисовкой не разойдётся.
   const pay = order ? providersFor(providers, orderCountry(number)) : null
+  // Заказ «счётом» (онлайн-оплаты у страны не было) — магазин свяжется сам.
+  const contact = order ? shopContacts(order) : false
+  const step = pollStep(polls, FAST)
   const view = order
     ? donePayView({
         paymentStatus: order.paymentStatus,
         paymentProvider: order.paymentProvider,
-        flag,
-        polls,
-        max: POLLS,
-        none: pay?.providers.none,
+        flag: restored && flag === 'error' ? null : flag,
+        stage: step.stage,
+        none: pay?.providers.none || contact,
       })
     : null
   const waiting = view?.poll ?? false
+  // Таймер живёт до следующего опроса или ухода со страницы: очищается и тут, и там.
   useEffect(() => {
-    if (!waiting) return
-    const id = setTimeout(() => setPolls((n) => n + 1), POLL_MS)
+    if (!waiting || step.delay === null) return
+    const id = setTimeout(() => setPolls((n) => n + 1), step.delay)
     return () => clearTimeout(id)
-  }, [waiting, polls])
+  }, [waiting, polls, step.delay])
 
-  if (!order || !view || (order.paymentMethod !== 'card' && order.paymentMethod !== 'sbp')) return null
+  if (!order || !view) return null
+  if (order.paymentMethod !== 'card' && order.paymentMethod !== 'sbp' && !contact) return null
 
   return (
     <div className="mt-8 max-w-xl">
@@ -100,13 +124,30 @@ export function DonePayment({
       <p className={view.text === 'paid' ? 't-h3' : 't-lead'} aria-live="polite">
         {p[view.text]}
       </p>
-      {isPayable(order) && !waiting && pay && !pay.providers.none ? (
+      {view.text === 'stale' ? (
+        // Опрос кончился: перечитать сейчас и снова ждать банк — реже, без
+        // частой минуты, в которую кнопка «Оплатить» прячется.
+        <button
+          type="button"
+          className="btn btn-ghost btn-wide mt-6"
+          onClick={() => {
+            setPolls(FAST.count)
+            setReload((n) => n + 1)
+          }}
+        >
+          {p.check}
+        </button>
+      ) : null}
+      {/* Пока часто ждём банк (`pending`), кнопки нет: деньги, скорее всего,
+          уже в пути. Дальше она есть — тем же способом, если оплату начинали. */}
+      {isPayable(order) && view.text !== 'pending' && pay && !pay.providers.none ? (
         <PayButton
           lang={lang}
           number={number}
           providers={pay.providers}
           country={pay.country}
           current={order.paymentProvider ?? null}
+          lock={view.lock}
           label={view.text === 'notOpened' ? CONTENT[lang].checkout.status.retry : undefined}
           onConflict={() => {
             setPolls(0)

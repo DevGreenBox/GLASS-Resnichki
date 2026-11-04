@@ -469,6 +469,13 @@ type Dict = {
       /** Заказ создан, а ссылку на оплату админка не выдала: банка покупатель не видел. */
       notOpened: string
       /**
+       * Опрос статуса кончился, а банк так и не подтвердил оплату: без обещания
+       * «обновится сам» — его уже никто не выполнит. Рядом кнопка `check`.
+       */
+      stale: string
+      /** Кнопка «Проверить статус» — перечитать заказ и снова ждать банк. */
+      check: string
+      /**
        * Онлайн-оплаты у страны заказа нет — вместо кнопки «Оплатить».
        * Текст из контракта админки (docs/21 §4).
        */
@@ -476,6 +483,11 @@ type Dict = {
       /** Подпись выбора способа у кнопки «Оплатить». */
       method: string
       errConflict: string
+      /**
+       * 409 без срока, когда этим способом оплату уже начинали: оплата в пути
+       * (3-D Secure, ссылка Продамуса) — не «обновите страницу», а «не платите повторно».
+       */
+      errProgress: string
       errPay: string
       /** Выбранным способом ссылку не выдали (422) — а другой способ есть. */
       errMethod: string
@@ -970,9 +982,14 @@ const ru: Dict = {
       unpaid: 'Заказ ждёт оплаты.',
       returned: 'Заказ ждёт оплаты. Если вы уже оплатили — статус обновится сам.',
       notOpened: 'Не удалось открыть оплату. Заказ сохранён — попробуйте ещё раз.',
+      stale:
+        'Заказ ждёт оплаты: подтверждения от банка пока нет. Если деньги уже списались — проверьте статус ещё раз или напишите нам, заказ сохранён.',
+      check: 'Проверить статус',
       unavailable: 'Онлайн-оплата сейчас недоступна, заказ сохранён — магазин свяжется с вами.',
       method: 'Способ оплаты',
       errConflict: 'Заказ уже оплачен или оплата идёт прямо сейчас. Обновите страницу через минуту.',
+      errProgress:
+        'Оплата по этому заказу уже идёт — не платите повторно. Статус на этой странице обновится, как только банк её подтвердит.',
       errPay: 'Не удалось открыть оплату. Попробуйте ещё раз или напишите нам — заказ сохранён.',
       errMethod: 'Этим способом оплату открыть не удалось. Выберите другой или напишите нам — заказ сохранён.',
       errBusy:
@@ -1462,9 +1479,14 @@ const en: Dict = {
       unpaid: 'The order is awaiting payment.',
       returned: 'The order is awaiting payment. If you have already paid, the status will update on its own.',
       notOpened: 'We could not open the payment page. Your order is saved — please try again.',
+      stale:
+        'The order is awaiting payment: the bank has not confirmed anything yet. If the money was already charged, check the status again or write to us — your order is saved.',
+      check: 'Check status',
       unavailable: 'Online payment is not available right now. Your order is saved — the shop will contact you.',
       method: 'Payment method',
       errConflict: 'The order is already paid or a payment is in progress. Refresh the page in a minute.',
+      errProgress:
+        'A payment for this order is already in progress — do not pay again. The status on this page will update as soon as the bank confirms it.',
       errPay: 'Could not open the payment. Try again or write to us — your order is saved.',
       errMethod: 'This method could not open the payment. Choose another one or write to us — your order is saved.',
       errBusy:
@@ -1954,9 +1976,14 @@ const ar: Dict = {
       unpaid: 'الطلب بانتظار الدفع.',
       returned: 'الطلب بانتظار الدفع. إذا كنت قد دفعت بالفعل فستتحدّث الحالة تلقائياً.',
       notOpened: 'تعذّر فتح صفحة الدفع. طلبك محفوظ — حاول مرة أخرى.',
+      stale:
+        'الطلب بانتظار الدفع: لم يصلنا تأكيد من البنك بعد. إذا خُصم المبلغ بالفعل فتحقّق من الحالة مرة أخرى أو راسلنا — طلبك محفوظ.',
+      check: 'تحقّق من الحالة',
       unavailable: 'الدفع الإلكتروني غير متاح الآن. طلبك محفوظ — سيتواصل معك المتجر.',
       method: 'طريقة الدفع',
       errConflict: 'الطلب مدفوع بالفعل أو أن الدفع جارٍ الآن. حدّث الصفحة بعد دقيقة.',
+      errProgress:
+        'الدفع لهذا الطلب جارٍ بالفعل — لا تدفع مرة أخرى. ستتحدّث الحالة في هذه الصفحة فور تأكيد البنك.',
       errPay: 'تعذّر فتح صفحة الدفع. حاول مرة أخرى أو راسلنا — طلبك محفوظ.',
       errMethod: 'تعذّر فتح الدفع بهذه الطريقة. اختر طريقة أخرى أو راسلنا — طلبك محفوظ.',
       errBusy:

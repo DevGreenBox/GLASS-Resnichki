@@ -9,16 +9,17 @@ import { useStore } from '@/components/StoreProvider'
 import { orderCountry, orderToken, saveOrder } from '@/lib/orders-store'
 import type { ApiErrorCode, CountryProviders, OrderState } from '@/lib/checkout'
 import { NO_COUNTRY_PROVIDERS, isApiError, isPayable } from '@/lib/checkout'
-import { orderPayNote, paymentFlag, providersFor } from '@/lib/checkout-pay'
+import { orderPayNote, paymentFlag, pollStep, providersFor, shopContacts } from '@/lib/checkout-pay'
+import { usePageRestore } from '@/lib/page-restore'
 import { PayButton } from '@/components/site/PayButton'
 
 /**
- * Сколько раз и с каким шагом тихо перечитать заказ после возврата со
- * страницы оплаты: уведомление банка приходит с задержкой, и «статус
- * обновится сам» должно сбыться на экране, а не после перезагрузки.
+ * Частый опрос: сколько раз и с каким шагом тихо перечитать заказ, когда
+ * оплату начинали: уведомление банка приходит с задержкой, и «статус обновится
+ * сам» должно сбыться на экране, а не после перезагрузки. Дальше — раз в 30 с
+ * ещё около 10 минут, потом кнопка «Проверить статус» (lib/checkout-pay, `pollStep`).
  */
-const POLLS = 12
-const POLL_MS = 5000
+const FAST = { count: 12, ms: 5000 }
 
 type Loaded = { ok: true; order: OrderState } | { ok: false; code: ApiErrorCode }
 
@@ -49,7 +50,13 @@ async function loadOrder(number: string, token: string | null, signal: AbortSign
  *
  * Сюда же эквайринг возвращает покупателя без оплаты: `payment=failed` —
  * отказ банка, `payment=return` — «Вернуться в магазин» Продамуса, где
- * тревоги нет (lib/checkout-pay, `orderPayNote`).
+ * тревоги нет (lib/checkout-pay, `orderPayNote`). Оплату начинали — способ
+ * закреплён и статус перечитывается, с каким бы адресом ни пришли (ссылка из
+ * письма тоже). Вернулись из банка кнопкой «Назад» (bfcache) — заказ
+ * перечитывается, а признак адреса устарел и больше не действует.
+ *
+ * Заказ «счётом» (онлайн-оплаты у страны не было) — «магазин свяжется с
+ * вами», без кнопки «Оплатить».
  *
  * Чужой ключ и несуществующий номер дают один и тот же ответ «не найдено» —
  * так устроена админка, и иначе по разнице ответов можно перебрать номера
@@ -78,11 +85,20 @@ export function OrderStatusView({
   const pathname = usePathname()
   const params = useSearchParams()
   const fromLink = params.get('token')
-  // С чем вернул эквайринг: отказ банка или просто ушли со страницы оплаты.
-  const flag = paymentFlag(params.get('payment'))
   const [state, setState] = useState<State>({ kind: 'loading' })
   const [attempt, setAttempt] = useState(0)
   const [polls, setPolls] = useState(0)
+  /** Страница разморожена из bfcache: покупатель побывал в банке после этого признака. */
+  const [restored, setRestored] = useState(false)
+  // С чем вернул эквайринг: отказ банка или просто ушли со страницы оплаты.
+  const flag = restored ? null : paymentFlag(params.get('payment'))
+
+  // «Назад» из банка: перечитать заказ и снова ждать банк с начала расписания.
+  usePageRestore(() => {
+    setRestored(true)
+    setPolls(0)
+    setAttempt((n) => n + 1)
+  })
 
   useEffect(() => {
     const token = fromLink?.trim() || orderToken(number)
@@ -116,22 +132,28 @@ export function OrderStatusView({
   // письма на другом устройстве — без страны (lib/checkout-pay, `providersFor`).
   // Читаем, когда заказ уже загружен: это бывает только в браузере.
   const pay = state.kind === 'ok' ? providersFor(providers, orderCountry(number)) : null
-  // Что писать над «Оплатить» и перечитывать ли заказ — по признаку и статусу.
+  // Заказ «счётом» — онлайн-оплаты у него нет, магазин свяжется сам.
+  const contact = state.kind === 'ok' && shopContacts(state.order)
+  const step = pollStep(polls, FAST)
+  // Что писать над «Оплатить», закреплять ли способ и перечитывать ли заказ —
+  // по признаку, статусу и стадии опроса.
   const note =
     state.kind === 'ok'
       ? orderPayNote({
           paymentStatus: state.order.paymentStatus,
           paymentProvider: state.order.paymentProvider,
           flag,
-          none: pay?.providers.none,
+          stage: step.stage,
+          none: pay?.providers.none || contact,
         })
       : null
-  const polling = state.kind === 'ok' && isPayable(state.order) && note?.poll === true && polls < POLLS
+  const polling = state.kind === 'ok' && isPayable(state.order) && note?.poll === true && step.delay !== null
 
   // Тихое перечитывание: сбой связи здесь не заменяет заказ ошибкой — на
   // экране остаётся прежний статус, а следующая попытка будет через шаг.
+  // Таймер и запрос гасятся при уходе со страницы и перед следующим шагом.
   useEffect(() => {
-    if (!polling) return
+    if (!polling || step.delay === null) return
     const ctrl = new AbortController()
     const id = setTimeout(() => {
       loadOrder(number, orderToken(number), ctrl.signal)
@@ -142,12 +164,12 @@ export function OrderStatusView({
         .finally(() => {
           if (!ctrl.signal.aborted) setPolls((n) => n + 1)
         })
-    }, POLL_MS)
+    }, step.delay)
     return () => {
       clearTimeout(id)
       ctrl.abort()
     }
-  }, [polling, polls, number])
+  }, [polling, polls, number, step.delay])
 
   const money = (value: number, orderCurrency: string) =>
     orderCurrency !== 'RUB'
@@ -210,14 +232,28 @@ export function OrderStatusView({
             {/* Онлайн-оплата не прошла или не начиналась — заказ сохранён, и
                 его можно оплатить отсюда, не оформляя заново. Вслух сразу —
                 только отказ банка; после «Вернуться в магазин» тревоги нет.
-                Онлайн-оплаты у страны заказа нет — кнопки нет, а текст
-                говорит, что магазин свяжется сам. */}
-            {isPayable(state.order) && note && pay ? (
+                Онлайн-оплаты у заказа нет (у страны пустой список, заказ
+                «счётом») — кнопки нет, а текст говорит, что магазин свяжется
+                сам. Опрос кончился — «Проверить статус» вместо обещания. */}
+            {(isPayable(state.order) || contact) && note && pay ? (
               <div className="mt-10 border-t border-[var(--color-rule)] pt-8">
                 <p className="t-lead max-w-xl" role={note.alert ? 'alert' : undefined}>
                   {t.checkout.pay[note.text]}
                 </p>
-                {pay.providers.none ? null : (
+                {note.text === 'stale' ? (
+                  // Перечитать сейчас и снова ждать банк — уже реже.
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-wide mt-6"
+                    onClick={() => {
+                      setPolls(FAST.count)
+                      setAttempt((n) => n + 1)
+                    }}
+                  >
+                    {t.checkout.pay.check}
+                  </button>
+                ) : null}
+                {note.text === 'unavailable' ? null : (
                   <PayButton
                     lang={lang}
                     number={number}
@@ -225,7 +261,11 @@ export function OrderStatusView({
                     country={pay.country}
                     current={state.order.paymentProvider ?? null}
                     lock={note.lock}
-                    onConflict={() => setAttempt((n) => n + 1)}
+                    onConflict={() => {
+                      // Заказ перечитываем и ждём банк заново — с частого опроса.
+                      setPolls(0)
+                      setAttempt((n) => n + 1)
+                    }}
                   />
                 )}
               </div>

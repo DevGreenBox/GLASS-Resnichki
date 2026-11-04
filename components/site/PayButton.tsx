@@ -5,7 +5,8 @@ import { CONTENT } from '@/lib/content'
 import type { Locale } from '@/lib/i18n'
 import { orderToken } from '@/lib/orders-store'
 import { NO_PROVIDERS, canChooseProvider, type PaymentProviders } from '@/lib/checkout'
-import { payFailure } from '@/lib/checkout-pay'
+import { payFailure, paymentUrl } from '@/lib/checkout-pay'
+import { usePageRestore } from '@/lib/page-restore'
 import { PaymentChoice } from '@/components/site/PaymentChoice'
 
 /**
@@ -25,12 +26,19 @@ import { PaymentChoice } from '@/components/site/PaymentChoice'
  * оплачивать (`current`), иначе способ магазина по умолчанию. Способ один или
  * список неизвестен — выбора нет, кнопка прежняя, и способ решает админка.
  *
- * Тем же способом, без выбора (`lock`), — когда покупатель вернулся со
- * страницы Продамуса: его ссылка ещё может быть оплачена. И так же — когда
- * админка отказала в смене способа, пока эта ссылка жива (`busy`): тогда под
- * кнопкой «сменить способ можно через N мин, если уже оплатили — не платите
- * повторно», а кнопка открывает ту же ссылку. Другой способ в этот момент не
- * предлагаем — вторая оплата стала бы двойной (аудит B-06).
+ * Тем же способом, без выбора (`lock`), — когда заказ уже начинали
+ * оплачивать и банк не отказал (lib/checkout-pay, `payLock`): прежняя ссылка
+ * ещё может быть оплачена. Проп родитель пересчитывает по свежему заказу, и
+ * закрепление следует за ним. И так же — когда админка отказала в смене
+ * способа, пока эта ссылка жива (`busy`): тогда под кнопкой «сменить способ
+ * можно через N мин, если уже оплатили — не платите повторно», а кнопка
+ * открывает ту же ссылку. Другой способ в этот момент не предлагаем — вторая
+ * оплата стала бы двойной (аудит B-06). Закреплён способ, а админка всё равно
+ * ответила 409 без срока — «оплата уже идёт», а не «обновите страницу».
+ *
+ * Ссылку открываем, только если она `https:` (`paymentUrl`): иначе «не
+ * удалось открыть оплату». Возврат из банка кнопкой «Назад» достаёт страницу
+ * из bfcache с кнопкой «Открываем оплату…» — её сбрасывает `usePageRestore`.
  *
  * Страна (`country`) — та, по которой родитель взял `providers` (lib/checkout-pay,
  * `providersFor`): с ней же уходит запрос ссылки, иначе админка проверит
@@ -64,12 +72,18 @@ export function PayButton({
   const p = CONTENT[lang].checkout.pay
   // Прежний способ — если магазин его ещё предлагает: иначе закреплять нечего.
   const previous = current && providers.providers.includes(current) ? current : null
-  const [locked, setLocked] = useState(lock && previous !== null)
+  /** Админка отказала в смене способа (`busy`) — закрепляем, пока страница жива. */
+  const [held, setHeld] = useState(false)
+  const locked = (lock || held) && previous !== null
   const choose = canChooseProvider(providers) && !locked
-  const [provider, setProvider] = useState(() => previous ?? providers.default ?? providers.providers[0] ?? '')
+  const [picked, setProvider] = useState(() => previous ?? providers.default ?? providers.providers[0] ?? '')
+  const provider = locked && previous ? previous : picked
   const group = useId()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  // «Назад» из банка: страница разморожена с занятой кнопкой — освобождаем.
+  usePageRestore(() => setBusy(false))
 
   async function pay() {
     const token = orderToken(number)
@@ -89,24 +103,24 @@ export function PayButton({
         body: JSON.stringify({ lang, ...(send ? { provider: send } : {}), ...(country ? { country } : {}) }),
       })
       const payload: unknown = await res.json().catch(() => null)
-      const url = (payload as { data?: { paymentUrl?: unknown } } | null)?.data?.paymentUrl
-      if (res.ok && typeof url === 'string') {
-        // Кнопку не разблокируем: страница уходит в банк.
-        window.location.href = url
+      const url = paymentUrl((payload as { data?: { paymentUrl?: unknown } } | null)?.data?.paymentUrl)
+      if (res.ok && url) {
+        // Кнопку не разблокируем: страница уходит в банк. Вернётся кнопкой
+        // «Назад» — `usePageRestore` выше. `assign`, а не запись в `href`: то
+        // же для браузера, но React Compiler запись в `window` не любит.
+        window.location.assign(url)
         return
       }
-      const fail = payFailure(res.status, payload, choose)
+      const fail = payFailure(res.status, payload, choose, locked)
       if (fail.kind === 'busy') {
-        // Ссылка Продамуса жива: выбор прячем и возвращаем прежний способ —
-        // кнопкой откроется та же ссылка. Заказ не перечитываем: он не
-        // изменился, а перечитывание спрятало бы это объяснение.
-        if (previous) {
-          setProvider(previous)
-          setLocked(true)
-        }
+        // Ссылка Продамуса жива: выбор прячем, и кнопкой откроется та же
+        // ссылка прежним способом. Заказ не перечитываем: он не изменился, а
+        // перечитывание спрятало бы это объяснение.
+        setHeld(true)
         setError(p.errBusy.replace('{min}', String(fail.minutes)))
-      } else if (fail.kind === 'conflict') {
-        setError(p.errConflict)
+      } else if (fail.kind === 'conflict' || fail.kind === 'progress') {
+        setError(fail.kind === 'progress' ? p.errProgress : p.errConflict)
+        // Родитель перечитает заказ и снова будет ждать банк.
         onConflict?.()
       } else if (fail.kind === 'method') {
         // Выбранным способом ссылку не выдали, а другой рядом — назовём его,
