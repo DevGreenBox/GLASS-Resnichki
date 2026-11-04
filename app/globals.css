@@ -385,6 +385,16 @@ main:focus {
   opacity: 0.35;
   cursor: not-allowed;
 }
+/* Занята, но не погашена: пока идёт расчёт, кнопка оформления говорит об
+   этом словами («Считаем доставку…») и остаётся в фокусе — `disabled`
+   выбросил бы из неё клавиатуру. Наведение её не переворачивает: жать рано. */
+.btn[aria-disabled='true'] {
+  cursor: progress;
+}
+.btn[aria-disabled='true']:hover {
+  background: var(--color-ink);
+  color: var(--color-paper);
+}
 
 .btn-ghost {
   background: transparent;

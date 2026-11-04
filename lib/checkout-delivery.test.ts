@@ -11,8 +11,15 @@ import {
   deliveryChoice,
   deliveryLine,
   deliveryReady,
+  emptyPlace,
+  notCyrillic,
+  pickCity,
+  placeIn,
+  pvzState,
   quoteBody,
+  servedOnline,
   totalHasDelivery,
+  typeCity,
   type CityHints,
   type DeliveryForm,
 } from './checkout-delivery.ts'
@@ -126,6 +133,77 @@ describe('cityState — что сейчас с полем «Город»', () =>
   })
 })
 
+describe('servedOnline — оформляем ли заказ в стране на сайте', () => {
+  it('Россия и ЕАЭС — да: туда СДЭК возит тарифами «Посылка»', () => {
+    for (const code of ['RU', 'BY', 'KZ', 'AM', 'KG']) assert.equal(servedOnline(code), true, code)
+  })
+
+  it('Узбекистан, Азербайджан, Таджикистан — нет: в списке витрины это СДЭК, но тарифа «Посылка» туда нет', () => {
+    for (const code of ['UZ', 'AZ', 'TJ']) assert.equal(servedOnline(code), false, code)
+  })
+
+  it('страны вне СДЭК — нет: почтового способа у магазина нет', () => {
+    for (const code of ['ES', 'TR', 'AE']) assert.equal(servedOnline(code), false, code)
+  })
+
+  it('пустой, чужой и написанный строчными код — нет', () => {
+    for (const code of ['', 'US', 'ru', ' RU']) assert.equal(servedOnline(code), false, JSON.stringify(code))
+  })
+})
+
+describe('placeIn — город, текст поля и пункт живут в своей стране', () => {
+  const moscow = pickCity({ ...emptyPlace('RU'), pvzCode: 'MSK1' }, MOSCOW)
+  const chosen = { ...moscow, pvzCode: 'P44-2' }
+
+  it('та же страна — выбор остаётся как был', () => {
+    assert.equal(placeIn(chosen, 'RU'), chosen)
+  })
+
+  it('смена страны сбрасывает город, текст поля и пункт выдачи', () => {
+    assert.deepEqual(placeIn(chosen, 'ES'), emptyPlace('ES'))
+    assert.deepEqual(placeIn(chosen, 'BY'), { country: 'BY', input: '', city: { name: '', code: null }, pvzCode: '' })
+  })
+
+  it('после сброса расчёт уходит без доставки — прежняя цена города не остаётся', () => {
+    const before = quoteBody({ items, promoCode: '', form: courier(chosen.city.code), cityName: chosen.city.name })
+    const reset = placeIn(chosen, 'ES')
+    const after = quoteBody({ items, promoCode: '', form: courier(reset.city.code), cityName: reset.city.name })
+    assert.notEqual(after, before)
+    assert.equal(JSON.parse(after).delivery, undefined)
+  })
+})
+
+describe('typeCity / pickCity — правка поля и выбор подсказки', () => {
+  it('выбор подсказки ставит название и код, пункт прежнего города снимается', () => {
+    const p = pickCity({ ...emptyPlace('RU'), input: 'Мос', pvzCode: 'P137-1' }, MOSCOW)
+    assert.deepEqual(p, { country: 'RU', input: 'Москва', city: { name: 'Москва', code: 44 }, pvzCode: '' })
+  })
+
+  it('любая правка текста снимает выбранный город и пункт', () => {
+    const p = typeCity({ ...pickCity(emptyPlace('RU'), MOSCOW), pvzCode: 'P44-2' }, 'Москвa')
+    assert.deepEqual(p, { country: 'RU', input: 'Москвa', city: { name: 'Москвa', code: null }, pvzCode: '' })
+  })
+})
+
+describe('notCyrillic — город написан не по-русски', () => {
+  it('латиница и арабская вязь — да', () => {
+    assert.equal(notCyrillic('Moscow'), true)
+    assert.equal(notCyrillic('Almaty '), true)
+    assert.equal(notCyrillic('موسكو'), true)
+  })
+
+  it('кириллица, в том числе вперемешку, — нет', () => {
+    assert.equal(notCyrillic('Алматы'), false)
+    assert.equal(notCyrillic('Ош'), false)
+    assert.equal(notCyrillic('Mосква'), false)
+  })
+
+  it('без букв — нет: подсказывать про язык не о чем', () => {
+    assert.equal(notCyrillic(''), false)
+    assert.equal(notCyrillic('12 3'), false)
+  })
+})
+
 describe('cityProblem — что писать под полем «Город»', () => {
   it('выбранный город ошибкой не считается', () => {
     assert.equal(cityProblem('chosen'), null)
@@ -137,8 +215,38 @@ describe('cityProblem — что писать под полем «Город»',
   })
 
   it('«такого города нет» и «список не загрузился» — сразу, это ответ на ввод', () => {
-    assert.deepEqual(cityProblem('none'), { text: 'cityEmpty', now: true })
-    assert.deepEqual(cityProblem('failed'), { text: 'cityFailed', now: true })
+    assert.deepEqual(cityProblem('none', 'Мсква'), { text: 'cityEmpty', now: true })
+    assert.deepEqual(cityProblem('failed', 'Мос'), { text: 'cityFailed', now: true })
+  })
+
+  it('латиницу СДЭК не находит — просим написать по-русски, а не «такого города нет»', () => {
+    assert.deepEqual(cityProblem('none', 'Moscow'), { text: 'cityLatin', now: true })
+    // Упавший запрос остаётся упавшим: про язык там сказать нечего.
+    assert.deepEqual(cityProblem('failed', 'Moscow'), { text: 'cityFailed', now: true })
+  })
+})
+
+describe('pvzState — блок «Пункт выдачи»', () => {
+  const loaded = (city: number, points: unknown[], failed = false) => ({ city, points, failed })
+  const P = [{ code: 'P44-1' }]
+
+  it('без города из списка — сначала город', () => {
+    assert.equal(pvzState({ cityCode: null, pvzCode: '', loaded: loaded(44, P) }), 'city')
+  })
+
+  it('пункты этого города ещё не пришли — грузим, ответ по прежнему городу не в счёт', () => {
+    assert.equal(pvzState({ cityCode: 44, pvzCode: '', loaded: null }), 'loading')
+    assert.equal(pvzState({ cityCode: 44, pvzCode: '', loaded: loaded(137, P) }), 'loading')
+  })
+
+  it('не загрузились и пустой список — разные вещи', () => {
+    assert.equal(pvzState({ cityCode: 44, pvzCode: '', loaded: loaded(44, [], true) }), 'failed')
+    assert.equal(pvzState({ cityCode: 1094, pvzCode: '', loaded: loaded(1094, []) }), 'empty')
+  })
+
+  it('есть из чего выбрать — выбирайте; выбран — готово', () => {
+    assert.equal(pvzState({ cityCode: 44, pvzCode: '', loaded: loaded(44, P) }), 'pick')
+    assert.equal(pvzState({ cityCode: 44, pvzCode: 'P44-1', loaded: loaded(44, P) }), 'chosen')
   })
 })
 

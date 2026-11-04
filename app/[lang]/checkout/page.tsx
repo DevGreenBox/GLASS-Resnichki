@@ -7,6 +7,7 @@ import { Footer } from '@/components/site/Footer'
 import { CheckoutView } from '@/components/site/CheckoutView'
 import { isOnlinePayment, paymentMethod } from '@/lib/admik'
 import { getPaymentProviders } from '@/lib/admik-payments'
+import { getSeller } from '@/lib/admik-seller'
 import { NO_PROVIDERS } from '@/lib/checkout'
 
 /*
@@ -49,11 +50,21 @@ export default async function CheckoutPage({ params }: { params: Promise<{ lang:
   const online = isOnlinePayment(paymentMethod())
   // При оплате на месте выбирать нечего — и спрашивать админку незачем.
   const providers = online ? await getPaymentProviders() : NO_PROVIDERS
+  // Контакты продавца — для стран, куда заказ пока принимает менеджер. Подвал
+  // зовёт тот же `getSeller` (React `cache`), лишнего запроса в админку нет.
+  // В браузер уходят только телефон и почта: пропсы клиентского компонента
+  // видны в разметке страницы целиком.
+  const seller = await getSeller()
   return (
     <>
       <Header lang={lang} />
       <main id="main" tabIndex={-1}>
-        <CheckoutView lang={lang} online={online} providers={providers} />
+        <CheckoutView
+          lang={lang}
+          online={online}
+          providers={providers}
+          contacts={{ phone: seller.phone, email: seller.email }}
+        />
       </main>
       <Footer lang={lang} />
     </>

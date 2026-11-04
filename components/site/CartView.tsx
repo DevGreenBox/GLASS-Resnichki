@@ -8,6 +8,7 @@ import { COUNTRIES, countryLabel, type Locale, formatLength } from '@/lib/i18n'
 import { useCatalog } from '@/components/CatalogProvider'
 import { promoDiscount, useStore } from '@/components/StoreProvider'
 import { Select } from '@/components/site/Select'
+import { servedOnline } from '@/lib/checkout-delivery'
 
 /**
  * Корзина.
@@ -20,7 +21,8 @@ import { Select } from '@/components/site/Select'
  * спрашивают на оформлении. Своя цифра здесь была бы выдумкой: раньше корзина
  * брала 450 ₽ «курьером» и вписывала их в «Итого», хотя города никто не
  * называл. Поэтому в строке доставки — «рассчитаем при оформлении», а итог
- * подписан как итог без доставки.
+ * подписан как итог без доставки. В страну, куда заказ пока принимает
+ * менеджер (`servedOnline`), так и написано — «через менеджера».
  */
 
 export function CartView({ lang }: { lang: Locale }) {
@@ -255,7 +257,10 @@ export function CartView({ lang }: { lang: Locale }) {
               {discount && !priceless ? (
                 <Row label={t.cart.promo} value={`− ${price(discount)}`} accent />
               ) : null}
-              <Row label={t.cart.shipping} value={t.cart.shippingLater} />
+              <Row
+                label={t.cart.shipping}
+                value={servedOnline(country) ? t.cart.shippingLater : t.cart.shippingManual}
+              />
             </dl>
 
             <hr className="hr my-5" />

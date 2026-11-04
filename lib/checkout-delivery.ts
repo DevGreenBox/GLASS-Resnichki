@@ -1,6 +1,7 @@
 /**
- * Доставка на оформлении: когда её отдавать в расчёт и что писать в строке
- * «Доставка» и под полем «Город». Чистые функции без React — правило
+ * Доставка на оформлении: в какие страны заказ оформляется на сайте, когда
+ * доставку отдавать в расчёт и что писать в строке «Доставка», под полем
+ * «Город» и в блоке пунктов выдачи. Чистые функции без React — правило
  * проверяется тестом (`checkout-delivery.test.ts`), а не глазами.
  *
  * Правило одно: доставку считает админка по коду города СДЭК, а код приходит
@@ -14,6 +15,70 @@
  */
 
 import type { CdekCity, CheckoutItem, DeliveryChoice, DeliveryType, Quote } from './checkout'
+
+/* ─── Страна ───────────────────────────────────────────────────────────── */
+
+/**
+ * Страны, где заказ оформляется на сайте: туда СДЭК возит тарифами «Посылка»
+ * (136 — до пункта выдачи, 137 — курьером), а по ним админка и считает
+ * доставку. Это Россия и ЕАЭС.
+ *
+ * Узбекистан, Азербайджан и Таджикистан в списке стран витрины стоят зоной
+ * СДЭК, но этих тарифов туда нет: форма заполнялась целиком, и отказ приходил
+ * только расчётом в самом конце (аудит A-05). Турция, Испания и ОАЭ — вне СДЭК
+ * вовсе, а почтового способа у магазина нет (A-04). В эти страны заказ пока
+ * принимает менеджер.
+ *
+ * Решение временное — до того, как владелица выберет, чем и как платят в
+ * остальных странах. Тогда меняется этот список, и только он: по нему
+ * оформление показывает форму или блок «через менеджера», корзина пишет
+ * доставку, а ручка заказа отказывает в остальных странах.
+ */
+const ONLINE_COUNTRIES: ReadonlySet<string> = new Set(['RU', 'BY', 'KZ', 'AM', 'KG'])
+
+/** Оформляется ли заказ в эту страну на сайте. Код — ISO, прописными. */
+export function servedOnline(country: string): boolean {
+  return ONLINE_COUNTRIES.has(country)
+}
+
+/* ─── Куда везти ───────────────────────────────────────────────────────── */
+
+/**
+ * Текст поля «Город», выбранный из подсказки город и пункт выдачи — одним
+ * значением и вместе со страной, в которой выбраны. Подсказки ищутся в стране
+ * покупателя, и Москва, выбранная до смены страны на Беларусь, ушла бы в заказ
+ * с белорусскими ценами, а до смены на Испанию — СДЭК-курьером в Москву
+ * (аудит A-18). Поэтому выбор действителен только в своей стране.
+ */
+export type Place = {
+  country: string
+  /** Что написано в поле. */
+  input: string
+  /** Город заказа; код есть только у выбранного из подсказки. */
+  city: { name: string; code: number | null }
+  pvzCode: string
+}
+
+export function emptyPlace(country: string): Place {
+  return { country, input: '', city: { name: '', code: null }, pvzCode: '' }
+}
+
+/** Выбор для страны покупателя: страна сменилась — город, текст поля и пункт сброшены. */
+export function placeIn(place: Place, country: string): Place {
+  return place.country === country ? place : emptyPlace(country)
+}
+
+/** Правка поля. Любая снимает выбор: код был у выбранного названия, а не у того, что вышло теперь. */
+export function typeCity(place: Place, input: string): Place {
+  return { ...place, input, city: { name: input, code: null }, pvzCode: '' }
+}
+
+/** Выбор подсказки. Пункт прежнего города к новому не относится. */
+export function pickCity(place: Place, item: Pick<CdekCity, 'name' | 'code'>): Place {
+  return { ...place, input: item.name, city: { name: item.name, code: item.code }, pvzCode: '' }
+}
+
+/* ─── Доставка в расчёте ───────────────────────────────────────────────── */
 
 /** Выбор покупателя в форме. Код города есть только у выбранного из подсказки. */
 export type DeliveryForm = { type: DeliveryType; cityCode: number | null; pvzCode: string }
@@ -99,24 +164,65 @@ export function cityState(args: {
 }
 
 /**
+ * Буквы есть, а кириллических нет. Живой СДЭК ищет города только по-русски:
+ * «Moscow», «Almaty», «Minsk» дают пустой ответ, «Алматы» находится
+ * (проверено 04.11.2026). Покупателю английской или арабской витрины «такого
+ * города нет» солгало бы: город есть, его надо написать по-русски. Одна
+ * кириллическая буква — уже попытка по-русски, и тогда пустой ответ значит
+ * опечатку.
+ */
+export function notCyrillic(query: string): boolean {
+  return /\p{L}/u.test(query) && !/\p{Script=Cyrillic}/u.test(query)
+}
+
+/**
  * Что писать под полем: ключ строки из `checkout` и `now` — показывать сразу,
  * не дожидаясь ухода из поля. Сразу — то, что отвечает на ввод («такого города
- * нет», «список не загрузился»); «выберите из списка» — как прочие ошибки
- * формы, иначе она краснела бы с первой буквы.
+ * нет», «напишите по-русски», «список не загрузился»); «выберите из списка» —
+ * как прочие ошибки формы, иначе она краснела бы с первой буквы.
  */
 export function cityProblem(
   state: CityState,
-): { text: 'badCity' | 'cityEmpty' | 'cityFailed'; now: boolean } | null {
+  query = '',
+): { text: 'badCity' | 'cityEmpty' | 'cityLatin' | 'cityFailed'; now: boolean } | null {
   switch (state) {
     case 'chosen':
       return null
     case 'none':
-      return { text: 'cityEmpty', now: true }
+      return { text: notCyrillic(query) ? 'cityLatin' : 'cityEmpty', now: true }
     case 'failed':
       return { text: 'cityFailed', now: true }
     default:
       return { text: 'badCity', now: false }
   }
+}
+
+/* ─── Пункт выдачи ─────────────────────────────────────────────────────── */
+
+/**
+ * Блок «Пункт выдачи»: `city` — город ещё не выбран из списка; `loading` —
+ * пункты этого города ещё не пришли; `failed` — не загрузились; `empty` — в
+ * городе пунктов нет; `pick` — есть из чего выбрать; `chosen` — выбран.
+ *
+ * Различать нужно ради отказа на «Оформить»: «выберите пункт» уместно только
+ * в `pick`. В городе без пунктов выбирать не из чего — там нужен переход на
+ * курьера, а не вторая красная строка под «пунктов нет».
+ */
+export type PvzState = 'city' | 'loading' | 'failed' | 'empty' | 'pick' | 'chosen'
+
+export function pvzState(args: {
+  cityCode: number | null
+  pvzCode: string
+  /** Последний ответ о пунктах и город, на который он пришёл. */
+  loaded: { city: number; points: unknown[]; failed: boolean } | null
+}): PvzState {
+  if (args.cityCode === null) return 'city'
+  // Ответ по прежнему городу к делу не относится: свежий в пути.
+  const fresh = args.loaded?.city === args.cityCode ? args.loaded : null
+  if (!fresh) return 'loading'
+  if (fresh.failed) return 'failed'
+  if (!fresh.points.length) return 'empty'
+  return args.pvzCode ? 'chosen' : 'pick'
 }
 
 /* ─── Строка «Доставка» ────────────────────────────────────────────────── */

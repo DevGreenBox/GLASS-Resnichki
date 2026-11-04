@@ -4,13 +4,23 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useMemo, useState } from 'react'
-import { CONTENT, providerText } from '@/lib/content'
-import { COUNTRIES, formatAmount, formatLength, formatPrice, type Locale } from '@/lib/i18n'
+import { flushSync } from 'react-dom'
+import { CONTENT, providerText, type Seller } from '@/lib/content'
+import {
+  COUNTRIES,
+  countryLabel,
+  countryTo,
+  formatAmount,
+  formatLength,
+  formatPrice,
+  type Locale,
+} from '@/lib/i18n'
 import { PRODUCTS } from '@/lib/catalog'
 import { useStore } from '@/components/StoreProvider'
 import { Choice } from '@/components/site/Choice'
 import { PaymentChoice } from '@/components/site/PaymentChoice'
 import { PhotoBlank } from '@/components/site/PhotoBlank'
+import { Select } from '@/components/site/Select'
 import { saveOrder } from '@/lib/orders-store'
 import {
   NO_PROVIDERS,
@@ -35,10 +45,17 @@ import {
   cityState,
   deliveryChoice,
   deliveryLine,
+  emptyPlace,
+  pickCity,
+  placeIn,
+  pvzState,
   quoteBody,
+  servedOnline,
   totalHasDelivery,
+  typeCity,
   type CityHints,
   type DeliveryForm,
+  type Place,
 } from '@/lib/checkout-delivery'
 
 /**
@@ -56,26 +73,32 @@ import {
  *
  * Кнопка не гаснет на незаполненной форме — тем же решением, что у подписки и
  * промокода: погашенная кнопка читается сломанной, а нажатие покажет словами,
- * чего не хватает.
+ * чего не хватает. Пока считается расчёт, она так и подписана — «Считаем…».
+ *
+ * Страна, куда заказ на сайте пока не оформляется (`servedOnline`), получает
+ * вместо формы адреса, доставки и оплаты честный блок: «через менеджера»,
+ * контакты продавца из админки и письмо, в котором уже есть состав корзины.
  */
 
 type Delivery = DeliveryType
-type City = { name: string; code: number | null }
 
 export function CheckoutView({
   lang,
   online = false,
   providers = NO_PROVIDERS,
+  contacts = { phone: null, email: null },
 }: {
   lang: Locale
   online?: boolean
   /** Способы онлайн-оплаты из админки; читаются, только когда `online`. */
   providers?: PaymentProviders
+  /** Телефон и почта продавца из админки — для стран, где заказ принимает менеджер. */
+  contacts?: Pick<Seller, 'phone' | 'email'>
 }) {
   const t = CONTENT[lang]
   const c = t.checkout
   const router = useRouter()
-  const { cart, promo, applyPromo, clearPromo, currency, country, ready, clear } = useStore()
+  const { cart, promo, applyPromo, clearPromo, currency, country, setCountry, ready, clear } = useStore()
 
   /* ─── Что заказываем ──────────────────────────────────────────────────── */
 
@@ -112,15 +135,31 @@ export function CheckoutView({
   const [touched, setTouched] = useState<Record<string, boolean>>({})
   const [submitted, setSubmitted] = useState(false)
 
-  // Что везёт посылку, решает зона, а не корзина: у СДЭК есть курьер и пункт
-  // выдачи, за пределами его зоны остаётся адрес. Та же логика, что в корзине.
-  const cdek = (COUNTRIES.find((x) => x.code === country)?.shipping ?? 'post') === 'cdek'
+  // Оформляется ли заказ в страну покупателя на сайте. Нет — вместо формы
+  // блок «через менеджера»; правило и список стран — в lib/checkout-delivery.
+  const served = servedOnline(country)
+  const here = COUNTRIES.find((x) => x.code === country)
   const [method, setMethod] = useState<Delivery>('courier')
-  const delivery: Delivery = cdek ? method : 'courier'
+  const delivery: Delivery = method
 
-  const [city, setCity] = useState<City>({ name: '', code: null })
-  const [cityInput, setCityInput] = useState('')
-  const [pvzCode, setPvzCode] = useState('')
+  /*
+    Город, текст поля и пункт выдачи действительны только в стране, где
+    выбраны (`Place`). Страну меняют в подвале, в корзине или здесь же, и выбор
+    сбрасывается в той же отрисовке — так React советует подстраивать
+    состояние под сменившееся значение, без эффекта и без кадра с Москвой
+    «из Испании». Расчёт сбрасывается вместе с ним: его ключ — тело запроса,
+    а в нём теперь нет доставки.
+  */
+  const [placeState, setPlace] = useState<Place>(() => emptyPlace(country))
+  if (placeState.country !== country) setPlace(emptyPlace(country))
+  const place = placeIn(placeState, country)
+  const { city, input: cityInput, pvzCode } = place
+
+  // Список подсказок: открывает его набор текста или нажатие на поле;
+  // закрывают Escape, уход фокуса из поля и списка, выбор и отправка формы.
+  // Раньше он висел, пока город не выбран, поверх подписи, ошибки «выберите
+  // город из списка» и следующего поля.
+  const [listOpen, setListOpen] = useState(false)
 
   /*
     Ответы СДЭК храним вместе с тем, на что они отвечают: подсказки — с
@@ -136,17 +175,18 @@ export function CheckoutView({
   const [pvzData, setPvzData] = useState<{ city: number; points: CdekPvz[]; failed: boolean } | null>(
     null,
   )
+  // Повтор пунктов выдачи, как и подсказок, — сменой числа.
+  const [pvzTry, setPvzTry] = useState(0)
 
   const cityQuery = cityInput.trim()
   // Подсказки ищутся в стране покупателя: «Минск» у белоруса — столица, а не
-  // посёлок под Красноярском. Вне зоны СДЭК страну не передаём — там поиск
-  // прежний, по России.
-  const hintCountry = cdek ? country : ''
+  // посёлок под Красноярском. Поле есть только в странах, где заказ
+  // оформляется на сайте, а это все — зона СДЭК.
+  const hintCountry = country
   const cityNow = cityState({ query: cityQuery, country: hintCountry, cityCode: city.code, hints: cityHints })
-  const suggestions = cityNow === 'pick' ? cityHints.items : []
-  const pvzFresh = city.code !== null && pvzData?.city === city.code ? pvzData : null
-  const points = delivery === 'pvz' ? (pvzFresh?.points ?? []) : []
-  const pvzLoading = delivery === 'pvz' && city.code !== null && pvzFresh === null
+  const suggestions = listOpen && cityNow === 'pick' ? cityHints.items : []
+  const pvzNow = pvzState({ cityCode: city.code, pvzCode, loaded: pvzData })
+  const points = delivery === 'pvz' && (pvzNow === 'pick' || pvzNow === 'chosen') ? (pvzData?.points ?? []) : []
 
   // Промокод применяется кнопкой, а не по каждой букве: иначе сервер считал бы
   // корзину на каждый введённый символ и отвечал «такого кода нет» на половине.
@@ -171,6 +211,9 @@ export function CheckoutView({
   const [sending, setSending] = useState(false)
   const [sent, setSent] = useState(false)
   const [sendError, setSendError] = useState<ApiErrorCode | null>(null)
+  // Повтор расчёта: смена числа заново отправляет тот же запрос. Раньше
+  // «Магазин не ответил. Попробуйте ещё раз» повторить было нечем (аудит A-12).
+  const [quoteTry, setQuoteTry] = useState(0)
 
   // Доставку отправляем в расчёт только когда она определена: город выбран из
   // подсказки (есть код СДЭК), а для пункта выдачи выбран и пункт. Буквы в
@@ -240,7 +283,7 @@ export function CheckoutView({
       clearTimeout(id)
       ctrl.abort()
     }
-  }, [items.length, quoteRequest])
+  }, [items.length, quoteRequest, quoteTry])
 
   /* ─── Подсказки города ────────────────────────────────────────────────── */
 
@@ -291,7 +334,7 @@ export function CheckoutView({
         setPvzData({ city: code, points: [], failed: true })
       })
     return () => ctrl.abort()
-  }, [delivery, city.code])
+  }, [delivery, city.code, pvzTry])
 
   /* ─── Деньги ─────────────────────────────────────────────────────────── */
 
@@ -325,12 +368,25 @@ export function CheckoutView({
   */
   const deliveryUnknown = line.kind === 'unknown'
   const blocked = fresh !== null && (!fresh.fulfillable || deliveryUnknown)
+  // Расчёт на текущий выбор в пути: ни суммы, ни отказа. Кнопка оформления в
+  // это время так и подписана — раньше нажатие молча проглатывалось.
+  const calculating = fresh === null && quoteError === null
+  // Повторять имеет смысл сбой связи и неудавшийся расчёт доставки, а не отказ
+  // по существу (нет остатка, позиция снята, оформление не подключено).
+  const canRetry = !sendError && (quoteError === 'upstream' || (quoteError === null && deliveryUnknown))
+  const retryQuote = () => {
+    // Прежний ответ снимаем сразу: пока считаем заново, на экране «Считаем…»,
+    // а не та же ошибка.
+    setQuoteState(null)
+    setQuoteError(null)
+    setQuoteTry((n) => n + 1)
+  }
 
   /* ─── Проверка полей ─────────────────────────────────────────────────── */
 
   // Город — только из подсказки: вписанный руками СДЭК угадывает сам, и
   // одноимённых у него десятки. Почему именно не так — пишем под полем.
-  const cityIssue = cityProblem(cityNow)
+  const cityIssue = cityProblem(cityNow, cityQuery)
   const fieldErrors: Record<string, string> = {
     name: validName(name) ? '' : c.badName,
     email: validEmail(email) ? '' : c.badEmail,
@@ -338,8 +394,11 @@ export function CheckoutView({
     city: cityIssue ? c[cityIssue.text] : '',
     address: delivery === 'courier' && !address.trim() ? c.badAddress : '',
     // Пока город не выбран, пунктов на экране нет, и просить пункт рано:
-    // ошибку и фокус забирает поле «Город».
-    pvz: delivery === 'pvz' && city.code !== null && !pvzCode ? c.badPvz : '',
+    // ошибку и фокус забирает поле «Город». Красная строка «выберите пункт» —
+    // только когда есть из чего выбрать; в городе без пунктов, пока они
+    // грузятся или не загрузились, заказ тоже не уходит, но причина уже
+    // написана в блоке, и фокус уходит на кнопку рядом — курьер или повтор.
+    pvz: delivery === 'pvz' && pvzNow !== 'city' && pvzNow !== 'chosen' ? c.badPvz : '',
   }
   const shows = (field: string) => (submitted || touched[field] ? fieldErrors[field] : '')
   const blur = (field: string) => () => setTouched((prev) => ({ ...prev, [field]: true }))
@@ -361,6 +420,14 @@ export function CheckoutView({
       }
       case 'not-configured':
         return c.errOff
+      // Отказы ручки заказа по доставке: форма их не пропускает, сюда они
+      // доходят из старой вкладки или закэшированного скрипта.
+      case 'no-city':
+        return c.badCity
+      case 'no-pvz':
+        return c.badPvz
+      case 'country':
+        return c.errCountry
       default:
         return c.errNetwork
     }
@@ -368,8 +435,14 @@ export function CheckoutView({
 
   async function submit(event: React.FormEvent) {
     event.preventDefault()
+    // Заказ в эту страну принимает менеджер — формы и кнопки на экране нет,
+    // но неявную отправку формы гасим и здесь.
+    if (!served) return
     setSubmitted(true)
     setSendError(null)
+    // Список подсказок закрывается: фокус уходит к первой ошибке, и висящий
+    // список закрывал бы поля под «Городом».
+    setListOpen(false)
 
     const bad = Object.entries(fieldErrors).find(([, message]) => message)
     if (bad) {
@@ -399,6 +472,7 @@ export function CheckoutView({
           ...(comment.trim() ? { comment: comment.trim() } : {}),
           ...(choosePay && provider ? { paymentProvider: provider } : {}),
           lang,
+          country,
         }),
       })
       const payload: unknown = await res.json().catch(() => null)
@@ -459,19 +533,22 @@ export function CheckoutView({
   }
 
   // Строка «Доставка»: без города из списка — ни цены, ни ошибки, а просьба
-  // его выбрать (правило — в lib/checkout-delivery).
+  // его выбрать (правило — в lib/checkout-delivery). В страну, куда заказ
+  // принимает менеджер, — так и сказано.
   const deliveryText = ((): string => {
+    if (!served) return t.cart.shippingManual
     switch (line.kind) {
       case 'city':
         return c.deliveryWait
       case 'pvz':
         // Пунктов в городе нет или список не загрузился — выбирать не из
         // чего, почему — сказано в блоке пунктов слева.
-        return pvzFresh && points.length === 0 ? '—' : c.pvzChoose
+        return pvzNow === 'empty' || pvzNow === 'failed' ? '—' : c.pvzChoose
       case 'pending':
         return quoteError ? '—' : c.recalc
       case 'unknown':
-        return c.deliveryUnknown
+        // Почему — сказано один раз, под кнопкой, рядом с «Попробовать ещё раз».
+        return '—'
       case 'free':
         return t.cart.shippingFree
       case 'cost':
@@ -479,15 +556,55 @@ export function CheckoutView({
     }
   })()
 
+  // Расчёт не пришёл — это не отказ заказа: `errNetwork` говорит о повторной
+  // отправке заказа, которой здесь не было.
+  const quoteText = quoteError === 'upstream' ? c.errQuote : errorText(quoteError)
   const notice = sendError
     ? errorText(sendError)
     : quoteError
-      ? errorText(quoteError)
+      ? quoteText
       : deliveryUnknown
         ? c.deliveryUnknown
         : blocked
           ? c.errStock
           : ''
+
+  // Вариант позиции словами: «11 мм · C». Тот же — в составе заказа и в письме менеджеру.
+  const variantText = (l: (typeof rows)[number]) =>
+    l.info ? `${formatLength(l.info.length, lang)} · ${l.info.curl}` : l.variant
+
+  /*
+    Письмо менеджеру — с тем, что покупатель уже собрал: страна, позиции,
+    промокод. Имя, телефон и адрес он допишет сам, приглашение — последней
+    строкой. Переводы строк — CRLF, как велит mailto (RFC 6068); пробелы
+    кодируются как %20, а не «+», иначе почтовик покажет плюсы.
+  */
+  const mailHref = (() => {
+    if (!contacts.email) return null
+    const body = [
+      c.manual.intro.replace('{country}', here ? countryTo(here, lang) : country),
+      '',
+      ...rows.map((l) => `${l.product.name[lang]} — ${variantText(l)} × ${l.qty}`),
+      ...(appliedPromo ? ['', `${t.cart.promo}: ${appliedPromo}`] : []),
+      '',
+      c.manual.ask,
+      '',
+    ].join('\r\n')
+    const subject = c.manual.subject.replace('{country}', here?.name[lang] ?? country)
+    return `mailto:${contacts.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
+  })()
+
+  // Промокод уходит в расчёт кнопкой «Применить» или Enter в поле.
+  const applyPromoInput = () => {
+    const code = promoInput.trim().toUpperCase()
+    // Решает всё равно сервер: он подтвердит код в расчёте.
+    setAppliedPromo(code)
+    // Корзина помнит промокод между страницами, но знает только свой
+    // демонстрационный список. Чужой код она не примет и промолчит — на
+    // оформление это не влияет, код уже ушёл в расчёт выше.
+    if (code) applyPromo(code)
+    else clearPromo()
+  }
 
   return (
     <section className="wrap sec">
@@ -504,236 +621,361 @@ export function CheckoutView({
       >
         <div className="lg:col-span-7">
           {/* ─── Контакты ─── */}
-          <fieldset>
-            <legend className="t-h3">{c.contacts}</legend>
-            <div className="mt-6 grid gap-6 sm:grid-cols-2">
-              <Field
-                id="co-name"
-                label={c.name}
-                value={name}
-                onChange={setName}
-                onBlur={blur('name')}
-                error={shows('name')}
-                autoComplete="name"
-              />
-              <Field
-                id="co-phone"
-                label={c.phone}
-                hint={c.phoneHint}
-                value={phone}
-                onChange={setPhone}
-                onBlur={blur('phone')}
-                error={shows('phone')}
-                type="tel"
-                autoComplete="tel"
-                placeholder="+7 900 000-00-00"
-              />
-              <div className="sm:col-span-2">
+          {served ? (
+            <fieldset>
+              <legend className="t-h3">{c.contacts}</legend>
+              <div className="mt-6 grid gap-6 sm:grid-cols-2">
                 <Field
-                  id="co-email"
-                  label={c.email}
-                  hint={c.emailHint}
-                  value={email}
-                  onChange={setEmail}
-                  onBlur={blur('email')}
-                  error={shows('email')}
-                  type="email"
-                  autoComplete="email"
-                  placeholder="you@example.com"
+                  id="co-name"
+                  label={c.name}
+                  value={name}
+                  onChange={setName}
+                  onBlur={blur('name')}
+                  error={shows('name')}
+                  autoComplete="name"
                 />
+                <Field
+                  id="co-phone"
+                  label={c.phone}
+                  hint={c.phoneHint}
+                  value={phone}
+                  onChange={setPhone}
+                  onBlur={blur('phone')}
+                  error={shows('phone')}
+                  type="tel"
+                  autoComplete="tel"
+                  placeholder="+7 900 000-00-00"
+                />
+                <div className="sm:col-span-2">
+                  <Field
+                    id="co-email"
+                    label={c.email}
+                    hint={c.emailHint}
+                    value={email}
+                    onChange={setEmail}
+                    onBlur={blur('email')}
+                    error={shows('email')}
+                    type="email"
+                    autoComplete="email"
+                    placeholder="you@example.com"
+                  />
+                </div>
               </div>
-            </div>
-          </fieldset>
+            </fieldset>
+          ) : null}
 
           {/* ─── Доставка ─── */}
-          <fieldset className="mt-12 border-t border-[var(--color-rule)] pt-8">
+          <fieldset className={served ? 'mt-12 border-t border-[var(--color-rule)] pt-8' : undefined}>
             <legend className="t-h3">{c.delivery}</legend>
 
-            {cdek ? (
-              <div className="mt-6 flex flex-col gap-px">
-                <Choice
-                  name="co-method"
-                  checked={delivery === 'courier'}
-                  onChange={() => setMethod('courier')}
-                  title={c.courier}
-                />
-                <Choice
-                  name="co-method"
-                  checked={delivery === 'pvz'}
-                  onChange={() => setMethod('pvz')}
-                  title={c.pvz}
-                />
-              </div>
-            ) : (
-              // Вне зоны СДЭК выбора нет: посылку везёт почта, и стоимость
-              // подтверждает сервер — или честно говорит, что не смог.
-              <p className="t-label t-muted mt-6">{t.cart.post}</p>
-            )}
-
-            {/* Город с подсказками СДЭК: вместе с названием приходит код, по
-                которому считается доставка и находятся пункты выдачи. Без
-                выбора из списка заказ не оформить — «такого города нет» и
-                «список не загрузился» видны сразу, «выберите из списка» — как
-                прочие ошибки формы, после ухода из поля. */}
-            <div className="relative mt-8 max-w-md">
-              <Field
-                id="co-city"
-                label={c.city}
-                hint={c.cityHint}
-                value={cityInput}
-                onChange={(v) => {
-                  // Любая правка снимает выбор: код был у выбранного названия,
-                  // а не у того, что получилось теперь.
-                  setCityInput(v)
-                  setCity({ name: v, code: null })
-                  setPvzCode('')
-                }}
-                onBlur={blur('city')}
-                error={cityIssue?.now ? fieldErrors.city : shows('city')}
-                autoComplete="address-level2"
+            {/* Страна — здесь же, а не только в подвале: от неё зависят
+                подсказки городов и то, оформляется ли заказ на сайте. Смена
+                сбрасывает город и пункт выдачи (см. `Place`). */}
+            <div className="mt-6 max-w-md">
+              <Select
+                label={t.cart.country}
+                block
+                boxed
+                value={country}
+                onChange={setCountry}
+                options={COUNTRIES.map((x) => ({ value: x.code, label: countryLabel(x, lang) }))}
               />
-              {cityNow === 'failed' ? (
-                <button
-                  type="button"
-                  className="lnk tap t-label mt-2"
-                  onClick={() => {
-                    // Прежний отказ убираем сразу: пока ищем заново, под полем
-                    // не должна висеть та же ошибка.
-                    setCityHints((prev) => ({ ...prev, q: '' }))
-                    setHintsTry((n) => n + 1)
-                  }}
-                >
-                  {c.status.retry}
-                </button>
-              ) : null}
-              {suggestions.length ? (
-                <ul className="pick-list" style={{ top: '4.5rem' }}>
-                  {suggestions.map((item) => (
-                    <li key={item.code}>
-                      <button
-                        type="button"
-                        className="pick-opt t-nav w-full text-start"
-                        // Фокус остаётся в поле: иначе нажатие на подсказку
-                        // сначала уводит из него, и на миг краснеет
-                        // «выберите город из списка» — ровно во время выбора.
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => {
-                          setCity({ name: item.name, code: item.code })
-                          setCityInput(item.name)
-                          setPvzCode('')
-                        }}
-                      >
-                        {item.region ? `${item.name} · ${item.region}` : item.name}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
             </div>
 
-            {delivery === 'courier' ? (
-              <div className="mt-8 max-w-md">
-                <Field
-                  id="co-address"
-                  label={c.address}
-                  value={address}
-                  onChange={setAddress}
-                  onBlur={blur('address')}
-                  error={shows('address')}
-                  autoComplete="street-address"
-                />
-              </div>
-            ) : (
-              <div className="mt-8">
-                <p className="t-label t-muted" id="co-pvz-label">
-                  {c.pvzTitle}
-                </p>
-                {city.code === null ? (
-                  <p className="t-nav mt-2">{c.pvzNoCity}</p>
-                ) : pvzLoading ? (
-                  <p className="t-nav mt-2" aria-live="polite">
-                    {c.pvzLoading}
-                  </p>
-                ) : points.length === 0 ? (
-                  <p className="t-nav mt-2">{pvzFresh?.failed ? c.errNetwork : c.pvzEmpty}</p>
+            {served ? (
+              <>
+                <div className="mt-8 flex flex-col gap-px">
+                  <Choice
+                    name="co-method"
+                    checked={delivery === 'courier'}
+                    onChange={() => setMethod('courier')}
+                    title={c.courier}
+                  />
+                  <Choice
+                    name="co-method"
+                    checked={delivery === 'pvz'}
+                    onChange={() => setMethod('pvz')}
+                    title={c.pvz}
+                  />
+                </div>
+
+                {/* Город с подсказками СДЭК: вместе с названием приходит код, по
+                    которому считается доставка и находятся пункты выдачи. Без
+                    выбора из списка заказ не оформить — «такого города нет» и
+                    «список не загрузился» видны сразу, «выберите из списка» — как
+                    прочие ошибки формы, после ухода из поля. */}
+                <div
+                  className="relative mt-8 max-w-md"
+                  // Уход фокуса из поля и из списка закрывает список. Нажатие на
+                  // подсказку фокус из поля не уводит (onMouseDown ниже), а Tab
+                  // на подсказку уводит внутрь этого же блока: в обоих случаях
+                  // список остаётся, и выбор успевает сработать.
+                  onBlur={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget)) setListOpen(false)
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Escape' || !suggestions.length) return
+                    e.preventDefault()
+                    setListOpen(false)
+                    document.getElementById('co-city')?.focus()
+                  }}
+                >
+                  <Field
+                    id="co-city"
+                    label={c.city}
+                    hint={c.cityHint}
+                    value={cityInput}
+                    onChange={(v) => {
+                      // Любая правка снимает выбор: код был у выбранного
+                      // названия, а не у того, что получилось теперь.
+                      setPlace((p) => typeCity(placeIn(p, country), v))
+                      setListOpen(true)
+                    }}
+                    onClick={() => setListOpen(true)}
+                    // Enter здесь не отправляет заказ: ждут выбора подсказки, а
+                    // неявная отправка формы ушла бы с городом, вписанным руками.
+                    // Подсветки подсказок стрелками нет — Enter ничего не делает.
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') e.preventDefault()
+                    }}
+                    onBlur={blur('city')}
+                    error={cityIssue?.now ? fieldErrors.city : shows('city')}
+                    autoComplete="address-level2"
+                  />
+                  {cityNow === 'failed' ? (
+                    <button
+                      type="button"
+                      className="lnk tap t-label mt-2"
+                      onClick={() => {
+                        // Прежний отказ убираем сразу: пока ищем заново, под полем
+                        // не должна висеть та же ошибка.
+                        setCityHints((prev) => ({ ...prev, q: '' }))
+                        setHintsTry((n) => n + 1)
+                      }}
+                    >
+                      {c.status.retry}
+                    </button>
+                  ) : null}
+                  {suggestions.length ? (
+                    // Под подписью и ошибкой поля, а не поверх них: раньше список
+                    // стоял на 4.5rem от верха и закрывал «выберите город из списка».
+                    <ul className="pick-list">
+                      {suggestions.map((item) => (
+                        <li key={item.code}>
+                          <button
+                            type="button"
+                            className="pick-opt t-nav w-full text-start"
+                            // Фокус остаётся в поле: иначе нажатие на подсказку
+                            // сначала уводит из него, и на миг краснеет
+                            // «выберите город из списка» — ровно во время выбора.
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => {
+                              setPlace((p) => pickCity(placeIn(p, country), item))
+                              setListOpen(false)
+                              // С клавиатуры (Tab на подсказку, Enter) фокус стоял
+                              // на кнопке, которая сейчас исчезнет, — возвращаем в поле.
+                              document.getElementById('co-city')?.focus()
+                            }}
+                          >
+                            {item.region ? `${item.name} · ${item.region}` : item.name}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
+
+                {delivery === 'courier' ? (
+                  <div className="mt-8 max-w-md">
+                    <Field
+                      id="co-address"
+                      label={c.address}
+                      value={address}
+                      onChange={setAddress}
+                      onBlur={blur('address')}
+                      error={shows('address')}
+                      autoComplete="street-address"
+                    />
+                  </div>
                 ) : (
-                  <div
-                    className="mt-2 flex max-h-72 flex-col gap-px overflow-y-auto"
-                    role="group"
-                    aria-labelledby="co-pvz-label"
-                  >
-                    {points.map((point) => (
-                      <Choice
-                        key={point.code}
-                        name="co-pvz"
-                        id={point.code === points[0].code ? 'co-pvz' : undefined}
-                        checked={pvzCode === point.code}
-                        onChange={() => {
-                          setPvzCode(point.code)
-                          setTouched((prev) => ({ ...prev, pvz: true }))
-                        }}
-                        title={point.address}
-                        note={point.workTime ?? undefined}
-                      />
-                    ))}
+                  <div className="mt-8">
+                    <p className="t-label t-muted" id="co-pvz-label">
+                      {c.pvzTitle}
+                    </p>
+                    {/* Где выбирать не из чего, рядом с причиной — действие, и
+                        на него уходит фокус по «Оформить» (`#co-pvz`): курьер
+                        для города без пунктов, повтор для несработавшего
+                        запроса. Вторую красную строку «выберите пункт» под
+                        «пунктов нет» не пишем. */}
+                    {pvzNow === 'city' ? (
+                      <p className="t-nav mt-2">{c.pvzNoCity}</p>
+                    ) : pvzNow === 'loading' ? (
+                      <p id="co-pvz" tabIndex={-1} className="t-nav mt-2" aria-live="polite">
+                        {c.pvzLoading}
+                      </p>
+                    ) : pvzNow === 'failed' ? (
+                      <>
+                        <p className="t-nav mt-2">{c.pvzFailed}</p>
+                        <button
+                          id="co-pvz"
+                          type="button"
+                          className="lnk tap t-label mt-2"
+                          onClick={() => {
+                            setPvzData(null)
+                            setPvzTry((n) => n + 1)
+                          }}
+                        >
+                          {c.status.retry}
+                        </button>
+                      </>
+                    ) : pvzNow === 'empty' ? (
+                      <>
+                        <p className="t-nav mt-2">{c.pvzEmpty}</p>
+                        <button
+                          id="co-pvz"
+                          type="button"
+                          className="lnk tap t-label mt-2"
+                          onClick={() => {
+                            // Кнопка с фокусом сейчас исчезнет — фокус уходит в
+                            // адрес, который теперь и нужно заполнить. flushSync:
+                            // поле должно появиться до вызова focus().
+                            flushSync(() => setMethod('courier'))
+                            document.getElementById('co-address')?.focus()
+                          }}
+                        >
+                          {c.toCourier}
+                        </button>
+                      </>
+                    ) : (
+                      <div
+                        className="mt-2 flex max-h-72 flex-col gap-px overflow-y-auto"
+                        role="group"
+                        aria-labelledby="co-pvz-label"
+                      >
+                        {points.map((point) => (
+                          <Choice
+                            key={point.code}
+                            name="co-pvz"
+                            id={point.code === points[0].code ? 'co-pvz' : undefined}
+                            checked={pvzCode === point.code}
+                            onChange={() => {
+                              setPlace((p) => ({ ...placeIn(p, country), pvzCode: point.code }))
+                              setTouched((prev) => ({ ...prev, pvz: true }))
+                            }}
+                            title={point.address}
+                            note={point.workTime ?? undefined}
+                          />
+                        ))}
+                      </div>
+                    )}
+                    {pvzNow === 'pick' && shows('pvz') ? (
+                      <p className="t-label pt-2" style={{ color: 'var(--color-sale)' }}>
+                        {shows('pvz')}
+                      </p>
+                    ) : null}
                   </div>
                 )}
-                {shows('pvz') ? (
-                  <p className="t-label pt-2" style={{ color: 'var(--color-sale)' }}>
-                    {shows('pvz')}
-                  </p>
+
+                <div className="mt-8 max-w-md">
+                  <Field
+                    id="co-comment"
+                    label={c.comment}
+                    hint={c.commentHint}
+                    value={comment}
+                    onChange={setComment}
+                    textarea
+                  />
+                </div>
+              </>
+            ) : (
+              /* Страна, куда заказ пока принимает менеджер: ни адреса, ни
+                 способа доставки, ни оплаты — их здесь нечем посчитать и
+                 нечем принять. Почту России не обещаем: её у магазина нет. */
+              <div className="mt-8 max-w-xl">
+                <p className="t-lead">
+                  {c.manual.title.replace('{country}', here ? countryTo(here, lang) : country)}
+                </p>
+                <p className="t-label t-muted mt-3">{c.manual.note}</p>
+                {contacts.phone || contacts.email ? (
+                  <dl className="mt-6 flex flex-col gap-4">
+                    {contacts.phone ? (
+                      <div>
+                        <dt className="t-label t-muted">{c.phone}</dt>
+                        <dd className="t-nav mt-2">
+                          <a className="lnk" href={`tel:${contacts.phone.replace(/[^+\d]/g, '')}`} dir="ltr">
+                            {contacts.phone}
+                          </a>
+                        </dd>
+                      </div>
+                    ) : null}
+                    {contacts.email ? (
+                      <div>
+                        <dt className="t-label t-muted">{c.email}</dt>
+                        <dd className="t-nav mt-2">
+                          <a className="lnk" href={`mailto:${contacts.email}`} dir="ltr">
+                            {contacts.email}
+                          </a>
+                        </dd>
+                      </div>
+                    ) : null}
+                  </dl>
+                ) : (
+                  // Админка не ответила и запасных контактов нет — ведём туда,
+                  // где их ищут.
+                  <Link href={`/${lang}/info/contacts`} className="lnk tap t-label mt-6 inline-block">
+                    {t.footer.contacts}
+                  </Link>
+                )}
+                {mailHref ? (
+                  <div className="mt-8">
+                    <a href={mailHref} className="btn">
+                      {c.manual.write}
+                    </a>
+                    <p className="t-label t-muted pt-3">{c.manual.writeNote}</p>
+                  </div>
                 ) : null}
               </div>
             )}
-
-            <div className="mt-8 max-w-md">
-              <Field
-                id="co-comment"
-                label={c.comment}
-                hint={c.commentHint}
-                value={comment}
-                onChange={setComment}
-                textarea
-              />
-            </div>
           </fieldset>
 
           {/* ─── Оплата ─── */}
-          <fieldset className="mt-12 border-t border-[var(--color-rule)] pt-8">
-            <legend className="t-h3">{c.payment}</legend>
-            {/* Онлайн или при получении — решает магазин настройкой. Чем платить
-                онлайн, выбирает покупатель, но только когда есть из чего:
-                радиокнопка из одного пункта обещала бы выбор, которого нет, —
-                тогда способ просто назван. Списка нет вовсе (старая админка,
-                модуль оплаты выключен) — пишем, как до выбора, без имени
-                сервиса: какой откроется, решит админка. */}
-            {choosePay ? (
-              <>
-                <PaymentChoice
-                  lang={lang}
-                  name="co-pay"
-                  providers={providers.providers}
-                  value={provider}
-                  onChange={setProvider}
-                  className="mt-6"
-                  // Пока заказ уходит, способ уже в теле запроса: переключатель
-                  // врал бы о том, куда уведут покупателя.
-                  disabled={sending}
-                />
-                <p className="t-label t-muted mt-4 max-w-xl">{c.paymentNote}</p>
-              </>
-            ) : onlyPay ? (
-              <>
-                <p className="t-nav mt-4">{onlyPay.title}</p>
-                <p className="t-label t-muted mt-2 max-w-xl">{`${onlyPay.note}. ${c.paymentNote}`}</p>
-              </>
-            ) : (
-              <>
-                <p className="t-nav mt-4">{online ? c.paymentOnline : c.paymentCod}</p>
-                {online ? <p className="t-label t-muted mt-2 max-w-xl">{c.paymentOnlineNote}</p> : null}
-              </>
-            )}
-          </fieldset>
+          {served ? (
+            <fieldset className="mt-12 border-t border-[var(--color-rule)] pt-8">
+              <legend className="t-h3">{c.payment}</legend>
+              {/* Онлайн или при получении — решает магазин настройкой. Чем платить
+                  онлайн, выбирает покупатель, но только когда есть из чего:
+                  радиокнопка из одного пункта обещала бы выбор, которого нет, —
+                  тогда способ просто назван. Списка нет вовсе (старая админка,
+                  модуль оплаты выключен) — пишем, как до выбора, без имени
+                  сервиса: какой откроется, решит админка. */}
+              {choosePay ? (
+                <>
+                  <PaymentChoice
+                    lang={lang}
+                    name="co-pay"
+                    providers={providers.providers}
+                    value={provider}
+                    onChange={setProvider}
+                    className="mt-6"
+                    // Пока заказ уходит, способ уже в теле запроса: переключатель
+                    // врал бы о том, куда уведут покупателя.
+                    disabled={sending}
+                  />
+                  <p className="t-label t-muted mt-4 max-w-xl">{c.paymentNote}</p>
+                </>
+              ) : onlyPay ? (
+                <>
+                  <p className="t-nav mt-4">{onlyPay.title}</p>
+                  <p className="t-label t-muted mt-2 max-w-xl">{`${onlyPay.note}. ${c.paymentNote}`}</p>
+                </>
+              ) : (
+                <>
+                  <p className="t-nav mt-4">{online ? c.paymentOnline : c.paymentCod}</p>
+                  {online ? <p className="t-label t-muted mt-2 max-w-xl">{c.paymentOnlineNote}</p> : null}
+                </>
+              )}
+            </fieldset>
+          ) : null}
         </div>
 
         {/* ─── Итоги ─── */}
@@ -764,9 +1006,7 @@ export function CheckoutView({
                     <span>
                       <span className="t-label block">{l.product.name[lang]}</span>
                       <span className="t-label t-muted block pt-1">
-                        {l.info
-                          ? `${formatLength(l.info.length, lang)} · ${l.info.curl}`
-                          : l.variant}
+                        {variantText(l)}
                         {` · ${l.qty}`}
                       </span>
                     </span>
@@ -799,23 +1039,16 @@ export function CheckoutView({
                   id="co-promo"
                   value={promoInput}
                   onChange={(e) => setPromoInput(e.target.value)}
+                  // Enter применяет код, а не отправляет заказ: неявная отправка
+                  // формы оформила бы заказ без только что введённого кода (A-07).
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+                    e.preventDefault()
+                    applyPromoInput()
+                  }}
                   className="t-nav min-w-0 flex-1 border border-[var(--color-rule)] bg-transparent px-3 py-3 uppercase"
                 />
-                <button
-                  type="button"
-                  className="btn px-5"
-                  onClick={() => {
-                    const code = promoInput.trim().toUpperCase()
-                    // Решает всё равно сервер: он подтвердит код в расчёте.
-                    setAppliedPromo(code)
-                    // Корзина помнит промокод между страницами, но знает
-                    // только свой демонстрационный список. Чужой код она не
-                    // примет и промолчит — на оформление это не влияет, код
-                    // уже ушёл в расчёт выше.
-                    if (code) applyPromo(code)
-                    else clearPromo()
-                  }}
-                >
+                <button type="button" className="btn px-5" onClick={applyPromoInput}>
                   {t.cart.promoApply}
                 </button>
               </div>
@@ -855,12 +1088,31 @@ export function CheckoutView({
               <p className="t-label t-muted pt-2">{c.currencyNote.replace('{cur}', currency)}</p>
             ) : null}
 
-            <button type="submit" className="btn mt-6 w-full" disabled={sending}>
-              {sending ? c.sending : online ? c.submitPay : c.submit}
-            </button>
+            {/* Пока идёт расчёт, кнопка так и подписана: нажатие в это время
+                заказ не отправит. `aria-disabled`, а не `disabled`: погашенная
+                кнопка выбросила бы из себя фокус клавиатуры. */}
+            {served ? (
+              <button
+                type="submit"
+                className="btn mt-6 w-full"
+                disabled={sending}
+                aria-disabled={!sending && calculating ? true : undefined}
+              >
+                {sending
+                  ? c.sending
+                  : calculating
+                    ? line.kind === 'pending'
+                      ? c.calcDelivery
+                      : c.recalc
+                    : online
+                      ? c.submitPay
+                      : c.submit}
+              </button>
+            ) : null}
 
             {/* Отказ сервера и его причина — словами и вслух: на монохромной
-                витрине смена состояния иначе остаётся незамеченной. */}
+                витрине смена состояния иначе остаётся незамеченной. Сбой
+                расчёта повторяется отсюда же. */}
             <p
               className="t-label pt-3"
               style={notice ? { color: 'var(--color-sale)' } : undefined}
@@ -868,8 +1120,13 @@ export function CheckoutView({
             >
               {notice}
             </p>
+            {canRetry ? (
+              <button type="button" className="lnk tap t-label mt-2" onClick={retryQuote}>
+                {c.status.retry}
+              </button>
+            ) : null}
 
-            <p className="t-label t-muted pt-3">{c.agree}</p>
+            {served ? <p className="t-label t-muted pt-3">{c.agree}</p> : null}
           </div>
         </aside>
       </form>
@@ -888,6 +1145,8 @@ function Field({
   value,
   onChange,
   onBlur,
+  onKeyDown,
+  onClick,
   type = 'text',
   autoComplete,
   placeholder,
@@ -900,6 +1159,10 @@ function Field({
   value: string
   onChange: (v: string) => void
   onBlur?: () => void
+  /** Только для однострочного поля: в поле «Город» Enter не отправляет форму. */
+  onKeyDown?: React.KeyboardEventHandler<HTMLInputElement>
+  /** Только для однострочного поля: нажатие на «Город» снова открывает подсказки. */
+  onClick?: React.MouseEventHandler<HTMLInputElement>
   type?: string
   autoComplete?: string
   placeholder?: string
@@ -929,6 +1192,8 @@ function Field({
           type={type}
           autoComplete={autoComplete}
           onChange={(e) => onChange(e.target.value)}
+          onKeyDown={onKeyDown}
+          onClick={onClick}
         />
       )}
       {hint ? (

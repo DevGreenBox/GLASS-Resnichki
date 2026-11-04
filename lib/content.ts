@@ -308,7 +308,8 @@ type Dict = {
     totalNoShipping: string
     checkout: string
     country: string
-    post: string
+    /** Доставка в страну, куда заказ пока принимает менеджер: на сайте её не считаем. */
+    shippingManual: string
     /** Пока прайса нет, суммы не считаются — эта строка объясняет почему. */
     pricePending: string
   }
@@ -333,6 +334,8 @@ type Dict = {
     city: string
     cityHint: string
     cityEmpty: string
+    /** Подсказок нет, а город написан не по-русски: СДЭК знает только кириллицу. */
+    cityLatin: string
     /** Подсказки городов не загрузились — рядом кнопка повтора. */
     cityFailed: string
     address: string
@@ -341,6 +344,10 @@ type Dict = {
     pvzNoCity: string
     pvzChoose: string
     pvzEmpty: string
+    /** Пункты выдачи не загрузились — рядом кнопка повтора. */
+    pvzFailed: string
+    /** Кнопка в городе без пунктов: переключает на курьера. */
+    toCourier: string
     pvzLoading: string
     comment: string
     commentHint: string
@@ -374,6 +381,8 @@ type Dict = {
     deliveryWait: string
     /** Расчёт был нужен и не удался — оформить нельзя. */
     deliveryUnknown: string
+    /** Кнопка оформления, пока считается доставка выбранного города: нажимать рано. */
+    calcDelivery: string
     /** Оплата идёт в рублях, а цены показаны в выбранной валюте. */
     currencyNote: string
     submit: string
@@ -389,7 +398,25 @@ type Dict = {
     errInvalid: string
     errUnavailable: string
     errNetwork: string
+    /** Расчёт корзины не пришёл. Не `errNetwork`: тот про повторную отправку заказа. */
+    errQuote: string
+    /** Ручка заказа отказала: страну онлайн не обслуживаем. */
+    errCountry: string
     errOff: string
+    /**
+     * Страна, куда заказ пока принимает менеджер (`servedOnline`): вместо формы
+     * адреса, доставки и оплаты. `{country}` в `title` и `intro` — название после
+     * предлога («в Испанию»), в `subject` — как в списке стран.
+     */
+    manual: {
+      title: string
+      note: string
+      write: string
+      writeNote: string
+      subject: string
+      intro: string
+      ask: string
+    }
     done: {
       title: string
       number: string
@@ -799,7 +826,7 @@ const ru: Dict = {
     totalNoShipping: 'Итого без доставки',
     checkout: 'Оформить заказ',
     country: 'Страна',
-    post: 'Почта России',
+    shippingManual: 'Через менеджера',
     pricePending: 'Прайс витрины ещё не проставлен — итог здесь не считается. Цену и доставку посчитает магазин при оформлении.',
   },
   checkout: {
@@ -818,12 +845,15 @@ const ru: Dict = {
     city: 'Город',
     cityHint: 'Начните вводить название и выберите из списка.',
     cityEmpty: 'Такого города у СДЭК нет',
+    cityLatin: 'Введите название города по-русски, например «Алматы»',
     cityFailed: 'Список городов не загрузился',
     address: 'Улица, дом, квартира',
     pvzTitle: 'Пункт выдачи',
     pvzNoCity: 'Сначала выберите город из списка',
     pvzChoose: 'Выберите пункт выдачи',
-    pvzEmpty: 'В этом городе пунктов выдачи нет — выберите доставку курьером',
+    pvzEmpty: 'В этом городе пунктов выдачи СДЭК нет',
+    pvzFailed: 'Пункты выдачи не загрузились',
+    toCourier: 'Доставить курьером до адреса',
     pvzLoading: 'Загружаем пункты выдачи…',
     comment: 'Комментарий к заказу',
     commentHint: 'Необязательно. Что важно знать сборщику или курьеру.',
@@ -847,6 +877,7 @@ const ru: Dict = {
     recalc: 'Считаем…',
     deliveryWait: 'Рассчитаем после выбора города из списка',
     deliveryUnknown: 'Доставку по этому адресу рассчитать не удалось. Выберите другой способ или напишите нам.',
+    calcDelivery: 'Считаем доставку…',
     currencyNote: 'Магазин принимает оплату в рублях. Сумма в {cur} — справочная, по курсу витрины.',
     submit: 'Подтвердить заказ',
     sending: 'Отправляем…',
@@ -861,7 +892,18 @@ const ru: Dict = {
     errInvalid: 'Магазин не принял заказ: проверьте поля и промокод.',
     errUnavailable: 'Этих позиций больше нет в продаже',
     errNetwork: 'Магазин не ответил. Попробуйте ещё раз — повторная отправка не создаст второй заказ.',
+    errQuote: 'Магазин не ответил — суммы не посчитаны.',
+    errCountry: 'Доставку в эту страну пока оформляем через менеджера — напишите нам.',
     errOff: 'Оформление заказа пока не подключено. Напишите нам — соберём заказ вручную.',
+    manual: {
+      title: 'Доставку в {country} пока оформляем через менеджера',
+      note: 'Напишите или позвоните — менеджер посчитает доставку и расскажет, как оплатить заказ.',
+      write: 'Написать менеджеру',
+      writeNote: 'Откроется письмо, в котором уже есть состав корзины.',
+      subject: 'Заказ GLASS: {country}',
+      intro: 'Здравствуйте! Хочу заказать с доставкой в {country}:',
+      ask: 'Имя, телефон, город и адрес доставки:',
+    },
     done: {
       title: 'Заказ принят',
       number: 'Номер заказа',
@@ -1268,7 +1310,7 @@ const en: Dict = {
     totalNoShipping: 'Total before shipping',
     checkout: 'Checkout',
     country: 'Country',
-    post: 'Russian Post',
+    shippingManual: 'Via our manager',
     pricePending: 'Storefront prices are not in yet, so the total is not shown here. The shop calculates price and shipping at checkout.',
   },
   checkout: {
@@ -1285,14 +1327,17 @@ const en: Dict = {
     courier: 'Courier to your address',
     pvz: 'CDEK pickup point',
     city: 'City',
-    cityHint: 'Start typing the name and pick it from the list.',
+    cityHint: 'Type the name in Russian, e.g. “Алматы”, and pick it from the list.',
     cityEmpty: 'CDEK has no such city',
+    cityLatin: 'Type the city name in Russian, e.g. “Алматы”',
     cityFailed: 'The city list did not load',
     address: 'Street, building, apartment',
     pvzTitle: 'Pickup point',
     pvzNoCity: 'Pick the city from the list first',
     pvzChoose: 'Choose a pickup point',
-    pvzEmpty: 'No pickup points in this city — choose courier delivery',
+    pvzEmpty: 'There are no CDEK pickup points in this city',
+    pvzFailed: 'The pickup points did not load',
+    toCourier: 'Deliver by courier instead',
     pvzLoading: 'Loading pickup points…',
     comment: 'Order comment',
     commentHint: 'Optional. Anything the packer or the courier should know.',
@@ -1316,6 +1361,7 @@ const en: Dict = {
     recalc: 'Calculating…',
     deliveryWait: 'Calculated once you pick the city from the list',
     deliveryUnknown: 'Shipping to this address could not be calculated. Pick another method or write to us.',
+    calcDelivery: 'Calculating shipping…',
     currencyNote: 'The shop charges in roubles. The {cur} amount is indicative, at the storefront rate.',
     submit: 'Place the order',
     sending: 'Sending…',
@@ -1330,7 +1376,18 @@ const en: Dict = {
     errInvalid: 'The shop did not accept the order: check the fields and the promo code.',
     errUnavailable: 'These items are no longer on sale',
     errNetwork: 'The shop did not answer. Try again — a second attempt will not create a second order.',
+    errQuote: 'The shop did not answer, so the totals are not calculated.',
+    errCountry: 'Orders to this country go through our manager for now — please write to us.',
     errOff: 'Checkout is not connected yet. Write to us and we will put the order together by hand.',
+    manual: {
+      title: 'Delivery to {country} is arranged through our manager for now',
+      note: 'Write or call: the manager will work out the shipping and explain how to pay for the order.',
+      write: 'Email the manager',
+      writeNote: 'The email opens with your cart already in it.',
+      subject: 'GLASS order: {country}',
+      intro: 'Hello! I would like to order with delivery to {country}:',
+      ask: 'Name, phone, city and delivery address:',
+    },
     done: {
       title: 'Order placed',
       number: 'Order number',
@@ -1737,7 +1794,7 @@ const ar: Dict = {
     totalNoShipping: 'الإجمالي قبل الشحن',
     checkout: 'إتمام الطلب',
     country: 'الدولة',
-    post: 'البريد الروسي',
+    shippingManual: 'عبر مدير المتجر',
     pricePending: 'لم تُدرج أسعار الواجهة بعد، لذا لا يظهر الإجمالي هنا. يحسب المتجر السعر والشحن عند إتمام الطلب.',
   },
   checkout: {
@@ -1754,14 +1811,17 @@ const ar: Dict = {
     courier: 'توصيل للباب',
     pvz: 'نقطة استلام CDEK',
     city: 'المدينة',
-    cityHint: 'ابدأ بكتابة الاسم واختر من القائمة.',
+    cityHint: 'اكتب الاسم بالروسية، مثل «Алматы»، واختره من القائمة.',
     cityEmpty: 'لا توجد هذه المدينة في CDEK',
+    cityLatin: 'اكتب اسم المدينة بالروسية، مثل «Алматы»',
     cityFailed: 'لم تُحمَّل قائمة المدن',
     address: 'الشارع والمبنى والشقة',
     pvzTitle: 'نقطة الاستلام',
     pvzNoCity: 'اختر المدينة من القائمة أولاً',
     pvzChoose: 'اختر نقطة استلام',
-    pvzEmpty: 'لا توجد نقاط استلام في هذه المدينة — اختر التوصيل للباب',
+    pvzEmpty: 'لا توجد نقاط استلام CDEK في هذه المدينة',
+    pvzFailed: 'لم تُحمَّل نقاط الاستلام',
+    toCourier: 'التوصيل للباب بدلاً من ذلك',
     pvzLoading: 'جارٍ تحميل نقاط الاستلام…',
     comment: 'ملاحظة على الطلب',
     commentHint: 'اختياري. ما يهمّ مُعِدّ الطلب أو المندوب معرفته.',
@@ -1784,7 +1844,8 @@ const ar: Dict = {
     gift: 'هدية',
     recalc: 'جارٍ الحساب…',
     deliveryWait: 'يُحسب بعد اختيار المدينة من القائمة',
-    deliveryUnknown: 'لم يتعذّر حساب الشحن إلى هذا العنوان. اختر طريقة أخرى أو راسلنا.',
+    deliveryUnknown: 'تعذّر حساب الشحن إلى هذا العنوان. اختر طريقة أخرى أو راسلنا.',
+    calcDelivery: 'جارٍ حساب الشحن…',
     currencyNote: 'يستوفي المتجر الدفع بالروبل. المبلغ بـ {cur} إرشادي وفق سعر الواجهة.',
     submit: 'تأكيد الطلب',
     sending: 'جارٍ الإرسال…',
@@ -1799,7 +1860,18 @@ const ar: Dict = {
     errInvalid: 'لم يقبل المتجر الطلب: تحقّق من الحقول ورمز الخصم.',
     errUnavailable: 'هذه المنتجات لم تعد معروضة للبيع',
     errNetwork: 'لم يستجب المتجر. حاول مرة أخرى — الإرسال الثاني لن ينشئ طلباً ثانياً.',
+    errQuote: 'لم يستجب المتجر، فلم تُحسب المبالغ.',
+    errCountry: 'نرتّب التوصيل إلى هذه الدولة حالياً عبر مدير المتجر — راسلنا.',
     errOff: 'إتمام الطلب غير موصول بعد. راسلنا وسنجمع الطلب يدوياً.',
+    manual: {
+      title: 'نرتّب التوصيل إلى {country} حالياً عبر مدير المتجر',
+      note: 'راسلنا أو اتصل بنا: سيحسب المدير تكلفة الشحن ويشرح لك طريقة دفع الطلب.',
+      write: 'راسل المدير',
+      writeNote: 'تُفتح رسالة فيها محتويات السلة.',
+      subject: 'طلب GLASS: {country}',
+      intro: 'مرحباً! أودّ الطلب مع التوصيل إلى {country}:',
+      ask: 'الاسم والهاتف والمدينة وعنوان التسليم:',
+    },
     done: {
       title: 'تم استلام الطلب',
       number: 'رقم الطلب',

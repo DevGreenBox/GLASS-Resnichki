@@ -18,6 +18,13 @@
  * проверяется только по форме — предлагает ли магазин этот способ, знает
  * админка, и чужой откажет 422. Нет поля — способ выбирает админка.
  * Сумму для оплаты считает админка по заказу в БД, витрина её не передаёт.
+ *
+ * Куда везти. Правила формы оформления повторены здесь, а не только в
+ * браузере: старая вкладка, закэшированный скрипт или запрос мимо формы не
+ * должны дать заказ, который нельзя отгрузить. Страна — только из тех, где
+ * заказ оформляется на сайте (`servedOnline`), город — с кодом СДЭК из
+ * подсказки, пункт выдачи — с кодом пункта. Отказ — 400 со своим кодом, форма
+ * переводит его в человеческую строку.
  */
 
 import {
@@ -39,6 +46,7 @@ import {
 import { getCatalog } from '@/lib/admik-catalog'
 import { getPaymentProviders } from '@/lib/admik-payments'
 import { validEmail, validName, validPhone, type OrderCreated } from '@/lib/checkout'
+import { servedOnline } from '@/lib/checkout-delivery'
 import { DEFAULT_LOCALE, LOCALES } from '@/lib/i18n'
 
 type AdmikOrder = {
@@ -63,6 +71,11 @@ export async function POST(request: Request): Promise<Response> {
   const items = parseItems(body.items, products)
   if (!items) return errJson('bad-request', 400)
 
+  // Страна — до контактов и доставки: покупателю из неё нужен не разбор
+  // полей, а «напишите менеджеру».
+  const country = str(body.country, 8)?.toUpperCase() ?? ''
+  if (!servedOnline(country)) return errJson('country', 400)
+
   // Контакты проверяем теми же правилами, что и браузер: проверка в браузере —
   // подсказка покупателю, эта — граница доверия.
   const c = (typeof body.customer === 'object' && body.customer !== null ? body.customer : {}) as Record<string, unknown>
@@ -75,12 +88,20 @@ export async function POST(request: Request): Promise<Response> {
     return errJson('invalid', 422)
   }
 
-  const delivery = parseDelivery(body.delivery)
-  if (!delivery || !delivery.city) return errJson('invalid', 422)
-  // Курьеру нужен адрес, пункту выдачи — код. Без них заказ некуда отгрузить,
-  // и админка его тоже не примет (CreateOrderSchema).
+  // Город и пункт смотрим по сырому телу, а не только через `parseDelivery`:
+  // пункт выдачи без кода она возвращает пустым, как неполный выбор, и вместо
+  // «выберите пункт» покупатель получил бы общий отказ. Порядок — как в форме.
+  const d = (typeof body.delivery === 'object' && body.delivery !== null ? body.delivery : {}) as Record<string, unknown>
+  // Код города — только из подсказки СДЭК: по одному названию СДЭК угадывает
+  // сам, а одноимённых городов у него десятки.
+  const cityCode = Math.trunc(Number(d.cityCode))
+  if (!Number.isFinite(cityCode) || cityCode <= 0 || !str(d.city, 200)) return errJson('no-city', 400)
+  if (d.type === 'pvz' && !str(d.pvzCode, 64)) return errJson('no-pvz', 400)
+  const delivery = parseDelivery(d)
+  if (!delivery) return errJson('invalid', 422)
+  // Курьеру нужен адрес. Без него заказ некуда отгрузить, и админка его тоже
+  // не примет (CreateOrderSchema).
   if (delivery.type === 'courier' && !delivery.address) return errJson('invalid', 422)
-  if (delivery.type === 'pvz' && !delivery.pvzCode) return errJson('invalid', 422)
 
   const promoCode = str(body.promoCode, 64)
   const comment = str(body.comment, 2000)

@@ -105,6 +105,11 @@ export type Country = {
   currency: Currency
   /** Как посылка уходит в эту страну. См. комментарий к COUNTRIES. */
   shipping: 'cdek' | 'post'
+  /**
+   * Название после «в / to / إلى», где оно отличается от `name`: «доставка в
+   * Испанию», «delivery to the United Arab Emirates». Нет языка — берётся `name`.
+   */
+  to?: Partial<Record<Locale, string>>
 }
 
 /**
@@ -118,6 +123,11 @@ export type Country = {
  * посылку везёт он (курьером или до пункта выдачи), за их пределы уходит
  * Почта России. Отсюда и поле `shipping`: корзина по нему решает, показывать
  * ли выбор между курьером и пунктом выдачи, или ставить почту без вариантов.
+ *
+ * Так задумано, но не так устроено сейчас: почтового способа у магазина нет,
+ * а СДЭК тарифами «Посылка» возит только Россию и ЕАЭС. Корзина и оформление
+ * решают не по `shipping`, а по `servedOnline` из lib/checkout-delivery: в
+ * остальные страны заказ пока принимает менеджер.
  *
  * Валюта берётся из четырёх, названных клиентом (рубль, доллар, евро, тенге),
  * плюс дирхам для витрины ОАЭ и белорусский рубль: Беларусь — вторая страна
@@ -133,6 +143,7 @@ export const COUNTRIES: Country[] = [
     name: { ru: 'Россия', en: 'Russia', ar: 'روسيا' },
     currency: 'RUB',
     shipping: 'cdek',
+    to: { ru: 'Россию' },
   },
   {
     code: 'BY',
@@ -157,6 +168,7 @@ export const COUNTRIES: Country[] = [
     name: { ru: 'Армения', en: 'Armenia', ar: 'أرمينيا' },
     currency: 'USD',
     shipping: 'cdek',
+    to: { ru: 'Армению' },
   },
   {
     code: 'KG',
@@ -181,20 +193,28 @@ export const COUNTRIES: Country[] = [
     name: { ru: 'Турция', en: 'Türkiye', ar: 'تركيا' },
     currency: 'USD',
     shipping: 'post',
+    to: { ru: 'Турцию' },
   },
   {
     code: 'ES',
     name: { ru: 'Испания', en: 'Spain', ar: 'إسبانيا' },
     currency: 'EUR',
     shipping: 'post',
+    to: { ru: 'Испанию' },
   },
   {
     code: 'AE',
     name: { ru: 'ОАЭ', en: 'United Arab Emirates', ar: 'الإمارات' },
     currency: 'AED',
     shipping: 'post',
+    to: { en: 'the United Arab Emirates' },
   },
 ]
+
+/** Название страны после предлога направления: «в Испанию», «to Spain», «إلى إسبانيا». */
+export function countryTo(c: Country, locale: Locale): string {
+  return c.to?.[locale] ?? c.name[locale]
+}
 
 /** Подпись страны в выпадающем списке: «Россия · RUB», а не «RU · RUB». */
 export function countryLabel(c: Country, locale: Locale): string {
