@@ -7,7 +7,18 @@
 
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { BUDGETS, Limiter, clientIp, ipKey, limiter } from './rate-limit.ts'
+import {
+  BUDGETS,
+  LIMIT_MAX_KEYS as LIMIT_MAX,
+  Limiter,
+  SHARED_ENV,
+  SHARED_KEY,
+  clientIp,
+  ipKey,
+  limiter,
+  sharedBudgets,
+  sharedLimiter,
+} from './rate-limit.ts'
 import { RATE_WAIT_DEFAULT, payFailure, rateWait, refusalRetryAfter, waitFor } from './checkout-pay.ts'
 import { CONTENT } from './content.ts'
 import { COLLAB_UI } from './collab.ts'
@@ -255,5 +266,71 @@ describe('rate в браузере: срок и слова', () => {
       assert.match(CONTENT[lang].footer.subscribeRate, /\{wait\}/, lang)
       assert.match(COLLAB_UI[lang].rate, /\{wait\}/, lang)
     }
+  })
+})
+
+/* ─── Общий бюджет подсказок и пунктов выдачи (3-load.md, L4b) ───────────── */
+
+describe('Общий бюджет на справочники СДЭК — на все адреса разом', () => {
+  it('по умолчанию: подсказки 600 в минуту, пункты выдачи 300', () => {
+    const b = sharedBudgets({})
+    assert.deepEqual(b.cities, { limit: 600, windowMs: 60_000 })
+    assert.deepEqual(b.pvz, { limit: 300, windowMs: 60_000 })
+  })
+
+  it('каждый — не больше четверти бюджета ключа на чтение (3000 в минуту на проде)', () => {
+    const b = sharedBudgets({})
+    assert.ok(b.cities.limit <= 3000 / 4 && b.pvz.limit <= 3000 / 4)
+  })
+
+  it('меняется окружением; мусор, ноль и минус — значение по умолчанию', () => {
+    assert.equal(sharedBudgets({ [SHARED_ENV.cities]: '900', [SHARED_ENV.pvz]: ' 150 ' }).cities.limit, 900)
+    assert.equal(sharedBudgets({ [SHARED_ENV.cities]: '900', [SHARED_ENV.pvz]: ' 150 ' }).pvz.limit, 150)
+    for (const bad of ['', 'много', '0', '-5', '1.5', 'Infinity']) {
+      assert.equal(sharedBudgets({ [SHARED_ENV.cities]: bad }).cities.limit, 600, JSON.stringify(bad))
+    }
+  })
+
+  it('расчёт, статус заказа и заказ общим бюджетом не ограничиваются', () => {
+    const b = sharedBudgets({}) as Record<string, unknown>
+    assert.deepEqual(Object.keys(b).sort(), ['cities', 'pvz'])
+    for (const route of ['quote', 'status', 'order', 'pay']) assert.equal(b[route], undefined, route)
+  })
+
+  it('бот с 40 адресов по запросу в секунду: лимит адреса пропускает 1600 в минуту, общий — 600', () => {
+    const c = clock()
+    const perIp = new Limiter(BUDGETS, LIMIT_MAX, c.now)
+    const shared = new Limiter(sharedBudgets({}), 16, c.now)
+    let pastIp = 0
+    let toAdmik = 0
+    let refused: { retryAfter: number } | null = null
+    // 60 секунд, каждую — по запросу с каждого из 40 адресов.
+    for (let s = 0; s < 60; s++) {
+      for (let i = 0; i < 40; i++) {
+        if (!perIp.hit('cities', `203.0.113.${i + 1}`).ok) continue
+        pastIp++
+        const v = shared.hit('cities', SHARED_KEY)
+        if (v.ok) toAdmik++
+        else refused ??= v
+      }
+      c.go(1000)
+    }
+    assert.equal(pastIp, 1600)
+    assert.equal(toAdmik, 600)
+    // Отказ — со сроком до конца общего окна (600 набралось за 15 с — ждать 45).
+    assert.equal(refused?.retryAfter, 45)
+  })
+
+  it('первый отказ общего окна помечен (в журнал — одна строка), следующие — нет', () => {
+    const shared = new Limiter({ cities: { limit: 2, windowMs: 60_000 } }, 16, clock().now)
+    shared.hit('cities', SHARED_KEY)
+    shared.hit('cities', SHARED_KEY)
+    assert.equal((shared.hit('cities', SHARED_KEY) as { first: boolean }).first, true)
+    assert.equal((shared.hit('cities', SHARED_KEY) as { first: boolean }).first, false)
+  })
+
+  it('sharedLimiter(): один на процесс и отдельно от лимита по адресам', () => {
+    assert.equal(sharedLimiter(), sharedLimiter())
+    assert.notEqual(sharedLimiter(), limiter())
   })
 })

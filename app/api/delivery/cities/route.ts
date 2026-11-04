@@ -8,12 +8,19 @@
  *
  * Ответы держим в памяти 10 минут по (страна, запрос) — lib/ttl-cache: одни и
  * те же «Москва», «Краснодар» набирают все, а каждый промах — запрос к
- * админке под общим ключом и к СДЭК (аудит D-04). Отказ в кэш не попадает.
+ * админке под общим ключом и к СДЭК (аудит D-04). Запрос в ключе — без учёта
+ * регистра и лишних пробелов; пустой ответ («такого города нет») — минуту;
+ * отказ в кэш не попадает. Одновременные промахи по ключу ждут один запрос.
+ *
+ * Два лимита: по адресу (`overLimit`, до кэша) и общий на все адреса
+ * (`overShared`, только на промахах) — бот с десятков адресов выбирает общий
+ * бюджет подсказок, а не бюджет ключа, на котором живут расчёт и статус
+ * заказа (3-load.md, L4b).
  */
 
-import { admik, failJson, okJson, overLimit, type AdmikResult } from '@/lib/admik'
+import { admik, failJson, okJson, overLimit, overShared, type AdmikResult } from '@/lib/admik'
 import type { CdekCity } from '@/lib/checkout'
-import { CITY_HINTS_MAX, CITY_HINTS_TTL_MS, TtlCache, filledOk, hintsKey } from '@/lib/ttl-cache'
+import { CITY_HINTS_MAX, CITY_HINTS_TTL_MS, TtlCache, hintsKeep, hintsKey, hintsQuery } from '@/lib/ttl-cache'
 
 export const dynamic = 'force-dynamic'
 
@@ -27,7 +34,7 @@ export async function GET(request: Request): Promise<Response> {
   if (over) return over
 
   const params = new URL(request.url).searchParams
-  const q = (params.get('q') ?? '').trim().slice(0, 100)
+  const q = hintsQuery(params.get('q') ?? '').slice(0, 100)
   // Админка сама отвечает пустым списком на запрос короче двух символов —
   // не ходим к ней вовсе, чтобы каждая буква в поле не тратила запрос.
   if (q.length < 2) return okJson([] satisfies CdekCity[])
@@ -42,14 +49,13 @@ export async function GET(request: Request): Promise<Response> {
   const res = await HINTS.load(
     hintsKey(known, q),
     async (): Promise<AdmikResult<CdekCity[]>> => {
-      const r = await admik<AdmikCity[]>(
-        `/delivery/cdek/cities?q=${encodeURIComponent(q)}&limit=12${countryParam}`,
-        // Покупатель допечатал город — этот поиск уже не нужен.
-        { signal: request.signal },
-      )
+      const shared = overShared('cities')
+      if (shared) return shared
+      // Без `request.signal`: загрузку ждут все, кто спросил то же самое.
+      const r = await admik<AdmikCity[]>(`/delivery/cdek/cities?q=${encodeURIComponent(q)}&limit=12${countryParam}`)
       return r.ok ? { ...r, data: toCities(r.data) } : r
     },
-    filledOk,
+    hintsKeep,
   )
   if (!res.ok) return failJson(res)
   return okJson(res.data)

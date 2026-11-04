@@ -14,20 +14,25 @@
  * оформляется на сайте (`getCountryProviders`), — их пять, и смена страны на
  * оформлении меняет список без запроса из браузера.
  *
- * КЭШ — минута на страну, метка `payments`. Ключ кэша данных Next — адрес
- * запроса вместе с `?country=`, поэтому список России покупателю из Беларуси
- * не достанется. У этого кэша две особенности, которые надо знать:
- *   • кэшируется только ответ 200. Пока админка старая (ручки списка нет) или
- *     модуль оплаты выключен, 404 повторяется на каждой отрисовке оформления —
- *     это шесть запросов на петле (пять стран и список без страны), зато
- *     выбор появится сам, как только админку обновят;
- *   • прогретый кэш держится за последний удачный список. Когда минута вышла,
- *     Next отдаёт протухшую запись и обновляет её в фоне (уже без нашего
- *     таймаута), а фоновый ответ не 200 — 404 или сбой — запись не заменяет. Поэтому способ, выключенный
- *     в админке вместе со всем модулем, и откат админки на версию без выбора
- *     витрина не увидит, пока жив кэш. Последствия закрыты в другом месте:
- *     админка откажет в способе, которого не предлагает (422), а
- *     `initPayment` не отдаст ссылку, выданную не тем способом, что выбран.
+ * КЭШ — своя память процесса, минута на страну (`RefreshCache` из
+ * lib/ttl-cache), а не кэш `fetch` Next. Тот, когда запись протухла, запускал
+ * фоновое обновление на каждый просмотр, заставший её протухшей: пятьдесят
+ * просмотров оформления сразу после срока — 300 запросов в админку под общим
+ * ключом, 294 одновременно (3-load.md, L-03). Теперь:
+ *   • в срок — из памяти; срок вышел — одно обновление на страну, остальные
+ *     просмотры ждут его же (не дольше `TIMEOUT_MS`). Ключ — код страны,
+ *     поэтому список России покупателю из Беларуси не достанется;
+ *   • запоминается только ответ 200. Пока админка старая (ручки списка нет)
+ *     или модуль оплаты выключен, 404 повторяется на каждой отрисовке
+ *     оформления — это шесть запросов на петле (пять стран и список без
+ *     страны), зато выбор появится сам, как только админку обновят;
+ *   • обновление не удалось (не 200, сеть, таймаут, мусор) — прежний список
+ *     (stale-if-error) и предупреждение в журнал; спросить снова — через
+ *     `RETRY_MS`. Поэтому способ, выключенный в админке вместе со всем
+ *     модулем, и откат админки на версию без выбора витрина не увидит, пока
+ *     жив процесс. Последствия закрыты в другом месте: админка откажет в
+ *     способе, которого не предлагает (422), а `initPayment` не отдаст ссылку,
+ *     выданную не тем способом, что выбран.
  *
  * СБОЙ — НЕ ПАДЕНИЕ. На холодном кэше 404, сеть, таймаут, мусор в ответе —
  * пустой список: выбора на экране нет, и способ по умолчанию берёт админка —
@@ -46,17 +51,57 @@ import { NO_ONLINE, NO_PROVIDERS, isProviderCode, type CountryProviders, type Pa
 import { paymentCountry } from './checkout-pay'
 import { servedOnline } from './checkout-delivery'
 import { COUNTRIES } from './i18n'
+import { RefreshCache } from './ttl-cache'
 
 if (typeof window !== 'undefined') {
   throw new Error('lib/admik-payments: серверный модуль не должен попадать в браузер')
 }
 
-const TTL = 60
+/** Сколько список страны живёт в памяти. */
+const TTL_MS = 60_000
+
+/** После сбоя обновления прежний список отдаётся без запроса ещё столько. */
+const RETRY_MS = 15_000
 
 /** Петля админки отвечает за миллисекунды; дольше — значит, она занята или лежит. */
 const TIMEOUT_MS = 2500
 
 type AdmikProviders = { providers?: unknown; default?: unknown }
+
+/**
+ * Память списков — одна на процесс, на `globalThis`: страницы и ручка заказа —
+ * разные точки входа сборки, и модуль мог бы оказаться у каждой свой.
+ */
+const MEMO = Symbol.for('glass.payment-providers')
+
+function memo(): RefreshCache<PaymentProviders> {
+  const g = globalThis as { [MEMO]?: RefreshCache<PaymentProviders> }
+  return (g[MEMO] ??= new RefreshCache<PaymentProviders>(TTL_MS, RETRY_MS, Date.now, (key, ageMs) =>
+    console.warn(
+      `[admik] /payments/providers${key ? `?country=${key}` : ''}: список не обновился — отдаём прежний (${Math.round(ageMs / 1000)} с), повтор через ${RETRY_MS / 1000} с`,
+    ),
+  ))
+}
+
+/** Ответ админки → список; сбой и мусор — `undefined` (тогда — прежний или `NO_PROVIDERS`). */
+async function fetchProviders(code: string | undefined): Promise<PaymentProviders | undefined> {
+  // Без `revalidate`: кэш — своя память выше, кэш `fetch` Next здесь не нужен.
+  const res = await admik<AdmikProviders>(`/payments/providers${code ? `?country=${code}` : ''}`, {
+    timeoutMs: TIMEOUT_MS,
+  })
+  if (!res.ok || !res.data || !Array.isArray(res.data.providers)) return undefined
+  // Админка ответила пустым списком — онлайн-оплаты у страны нет, это ответ.
+  if (!res.data.providers.length) return NO_ONLINE
+
+  const providers = [...new Set(res.data.providers.filter(isProviderCode))]
+  if (!providers.length) return NO_PROVIDERS
+
+  const preferred = res.data.default
+  return {
+    providers,
+    default: isProviderCode(preferred) && providers.includes(preferred) ? preferred : providers[0],
+  }
+}
 
 /**
  * Список способов для покупателя из `country` — страниц и ручек оплаты.
@@ -71,29 +116,13 @@ type AdmikProviders = { providers?: unknown; default?: unknown }
  */
 export const getPaymentProviders = cache(async (country?: string): Promise<PaymentProviders> => {
   const code = paymentCountry(country)
-  const res = await admik<AdmikProviders>(`/payments/providers${code ? `?country=${code}` : ''}`, {
-    revalidate: TTL,
-    tags: ['payments'],
-    timeoutMs: TIMEOUT_MS,
-  })
-  if (!res.ok || !res.data || !Array.isArray(res.data.providers)) return NO_PROVIDERS
-  // Админка ответила пустым списком — онлайн-оплаты у страны нет, это ответ.
-  if (!res.data.providers.length) return NO_ONLINE
-
-  const providers = [...new Set(res.data.providers.filter(isProviderCode))]
-  if (!providers.length) return NO_PROVIDERS
-
-  const preferred = res.data.default
-  return {
-    providers,
-    default: isProviderCode(preferred) && providers.includes(preferred) ? preferred : providers[0],
-  }
+  return (await memo().load(code ?? '', () => fetchProviders(code))) ?? NO_PROVIDERS
 })
 
 /**
  * Списки способов всех стран, где заказ оформляется на сайте, и список без
- * страны — для оформления и кнопки «Оплатить». Запросы идут разом и под тем
- * же минутным кэшем, поэтому страница ждёт не дольше одного списка.
+ * страны — для оформления и кнопки «Оплатить». Запросы идут разом и под той
+ * же минутной памятью, поэтому страница ждёт не дольше одного списка.
  */
 export async function getCountryProviders(): Promise<CountryProviders> {
   const codes = COUNTRIES.map((c) => c.code).filter(servedOnline)

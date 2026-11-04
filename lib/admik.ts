@@ -25,6 +25,9 @@
  *   ADMIK_PAYMENT_METHOD — способ оплаты заказа, по умолчанию `cod`;
  *   ADMIK_CATALOG_TTL    — на сколько секунд кэшируются каталог и реквизиты
  *                          продавца (см. admik-catalog, admik-seller);
+ *   ADMIK_CITIES_PER_MIN, ADMIK_PVZ_PER_MIN — общий на все адреса бюджет
+ *                          подсказок городов и пунктов выдачи в минуту, по
+ *                          умолчанию 600 и 300 (lib/rate-limit, `sharedBudgets`);
  *   NEXT_PUBLIC_SITE_URL — публичный адрес витрины, нужен для возврата из оплаты.
  * В репозитории значений нет и быть не должно: ключ живёт только в окружении.
  */
@@ -32,7 +35,7 @@
 import type { Product } from './catalog'
 import { isProviderCode, type ApiErrorCode, type CheckoutItem, type DeliveryChoice } from './checkout'
 import { paymentInitRequest, readRefusal, refusalRetryAfter, type PromoReason, type RefusalDetail } from './checkout-pay'
-import { BUDGETS, clientIp, limiter, type LimitRoute } from './rate-limit'
+import { BUDGETS, SHARED_KEY, clientIp, limiter, sharedLimiter, type LimitRoute, type SharedRoute } from './rate-limit'
 import { loggedPath } from './log-path'
 
 // Ключ не должен попасть в браузерный бандл. Пакета `server-only` в
@@ -243,9 +246,11 @@ export async function admik<T>(
      * Сигнал запроса покупателя (`request.signal` ручки). Браузер бросил
      * запрос — покупатель уже сменил город — бросаем и мы, не дожидаясь
      * админки: поток витрины не висит на ответе, который никто не прочтёт.
-     * Только для подсказок, пунктов выдачи и расчёта; заказу и оплате сигнал
-     * не передают — начатый заказ доводится до конца, даже если покупатель
-     * закрыл вкладку.
+     * Только для расчёта. Подсказкам и пунктам выдачи — нет: их загрузка
+     * общая для всех, кто ждёт тот же ключ кэша (lib/ttl-cache, `load`), и
+     * ушедший первым не должен ронять её остальным. Заказу и оплате — тоже
+     * нет: начатый заказ доводится до конца, даже если покупатель закрыл
+     * вкладку.
      */
     signal?: AbortSignal
   },
@@ -542,6 +547,24 @@ export function overLimit(request: Request, route: LimitRoute): Response | null 
     )
   }
   return errJson('rate', 429, undefined, verdict.retryAfter)
+}
+
+/**
+ * Общий бюджет справочника СДЭК (lib/rate-limit, `sharedLimiter`) — в
+ * загрузчике кэша, прямо перед обращением к админке: считаются только
+ * промахи. Бюджет кончился — отказ `rate` со сроком до конца окна, в админку
+ * запрос не идёт и в кэш не попадает; иначе `null`. В журнал — первый отказ
+ * окна.
+ */
+export function overShared(route: SharedRoute): AdmikResult<never> | null {
+  const verdict = sharedLimiter().hit(route, SHARED_KEY)
+  if (verdict.ok) return null
+  if (verdict.first) {
+    console.warn(
+      `[limit] ${route}: общий бюджет витрины со всех адресов исчерпан, до конца окна (${verdict.retryAfter} с) — 429 без обращения к админке`,
+    )
+  }
+  return { ok: false, status: 429, code: 'rate', retryAfter: verdict.retryAfter }
 }
 
 /** Тело запроса. Невалидный JSON — ошибка витрины, а не покупателя. */

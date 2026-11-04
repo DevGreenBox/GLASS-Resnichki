@@ -218,3 +218,64 @@ export function limiter(): Limiter {
   const g = globalThis as { [GLOBAL]?: Limiter }
   return (g[GLOBAL] ??= new Limiter())
 }
+
+/* ─── Общий бюджет справочников СДЭК ───────────────────────────────────── */
+
+/**
+ * Общий — на все адреса разом — бюджет витрины на подсказки городов и пункты
+ * выдачи: сколько обращений к админке в минуту витрина на них тратит.
+ *
+ * ЗАЧЕМ. Лимит по IP не спасает от бота с десятков адресов: каждый адрес
+ * укладывается в свои 40 в минуту, а вместе они выбирают весь бюджет чтения
+ * ключа витрины в админке — и 429 получают расчёт и статус заказа у всех
+ * покупателей (3-load.md, L4b: 40 адресов по запросу в секунду). Подсказки и
+ * пункты — путь некритичный: при исчерпании общего бюджета отказывают они
+ * (429 `rate` с `Retry-After`), а расчёт, заказ и статус общим бюджетом не
+ * ограничиваются и остаются при своём бюджете ключа.
+ *
+ * СЧИТАЮТСЯ только настоящие обращения к админке — промахи кэша (проверка — в
+ * загрузчике кэша, `overShared` в lib/admik): ответ из кэша и ожидание чужой
+ * загрузки ключа не тратят, и покупатель с «Москвой» из кэша подсказку
+ * получает, даже когда бот выбрал бюджет.
+ *
+ * СКОЛЬКО. По умолчанию 600 подсказок и 300 запросов пунктов в минуту — по
+ * 20 % и 10 % бюджета чтения ключа на проде (3000 в минуту). Окно
+ * фиксированное, как у лимита по адресам: на стыке двух окон проходит до двух
+ * бюджетов подряд — 1800 из 3000, и расчёту со статусом остаётся больше
+ * трети. Поднимая бюджет ключа в админке, можно поднять и эти — окружением
+ * (`SHARED_ENV`); сумму держать не выше трети бюджета ключа.
+ */
+export const SHARED_DEFAULTS = { cities: 600, pvz: 300 } as const
+
+export type SharedRoute = keyof typeof SHARED_DEFAULTS
+
+/** Переменные окружения общего бюджета, в минуту: целое ≥ 1, иначе — по умолчанию. */
+export const SHARED_ENV: Readonly<Record<SharedRoute, string>> = {
+  cities: 'ADMIK_CITIES_PER_MIN',
+  pvz: 'ADMIK_PVZ_PER_MIN',
+}
+
+/** Окно общего бюджета — одно на ручку; адрес в ключе — эта звёздочка. */
+export const SHARED_KEY = '*'
+
+export function sharedBudgets(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): Record<SharedRoute, Budget> {
+  const perMin = (route: SharedRoute): number => {
+    const raw = env[SHARED_ENV[route]]?.trim() ?? ''
+    const n = Number(raw)
+    return /^\d+$/.test(raw) && Number.isSafeInteger(n) && n >= 1 ? n : SHARED_DEFAULTS[route]
+  }
+  return {
+    cities: { limit: perMin('cities'), windowMs: MINUTE },
+    pvz: { limit: perMin('pvz'), windowMs: MINUTE },
+  }
+}
+
+const SHARED = Symbol.for('glass.rate-limit.shared')
+
+/** Лимитер общего бюджета процесса — отдельно от лимита по адресам. Окружение читается при первом вызове. */
+export function sharedLimiter(): Limiter {
+  const g = globalThis as { [SHARED]?: Limiter }
+  return (g[SHARED] ??= new Limiter(sharedBudgets(), 16))
+}

@@ -12,10 +12,12 @@
  * Список города держим в памяти 20 минут — lib/ttl-cache: тридцать
  * покупателей из Москвы — это тридцать одинаковых списков на 500 пунктов, и
  * каждый шёл в админку под общим ключом и в СДЭК (аудит D-04). Отказ и
- * пустой список в кэш не попадают.
+ * пустой список в кэш не попадают. Одновременные промахи по городу ждут один
+ * запрос; промахи считает общий на все адреса бюджет пунктов (`overShared`,
+ * 3-load.md, L4b) — сверх него 429, а не бюджет ключа, нужный расчёту.
  */
 
-import { admik, errJson, failJson, okJson, overLimit, type AdmikResult } from '@/lib/admik'
+import { admik, errJson, failJson, okJson, overLimit, overShared, type AdmikResult } from '@/lib/admik'
 import type { CdekPvz } from '@/lib/checkout'
 import { PVZ_MAX, PVZ_TTL_MS, TtlCache, filledOk } from '@/lib/ttl-cache'
 
@@ -50,10 +52,10 @@ export async function GET(request: Request): Promise<Response> {
   const res = await POINTS.load(
     String(cityCode),
     async (): Promise<AdmikResult<CdekPvz[]>> => {
-      // Покупатель сменил город — список пунктов прежнего уже не нужен.
-      const r = await admik<AdmikPvz[]>(`/delivery/cdek/pvz?city_code=${cityCode}`, {
-        signal: request.signal,
-      })
+      const shared = overShared('pvz')
+      if (shared) return shared
+      // Без `request.signal`: загрузку ждут все, кто спросил тот же город.
+      const r = await admik<AdmikPvz[]>(`/delivery/cdek/pvz?city_code=${cityCode}`)
       return r.ok ? { ...r, data: toPoints(r.data) } : r
     },
     filledOk,
