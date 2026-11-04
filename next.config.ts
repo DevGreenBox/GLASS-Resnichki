@@ -25,7 +25,10 @@ const ADMIK_MEDIA_URL =
  *   свойство ответа, а не прокси: на стенде без Caddy он тоже должен быть.
  */
 const SECURITY_HEADERS = [
-  { key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' },
+  // Без includeSubDomains: почта магазина живёт на хостинге reg.ru под этим же
+  // доменом (mail., smtp., pop.), и браузер стал бы требовать https у всех
+  // поддоменов — вплоть до чужих панелей хостинга. HSTS нужен самому сайту.
+  { key: 'Strict-Transport-Security', value: 'max-age=31536000' },
   { key: 'X-Frame-Options', value: 'DENY' },
   { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
   { key: 'X-Content-Type-Options', value: 'nosniff' },
