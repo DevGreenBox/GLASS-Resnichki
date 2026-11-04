@@ -3,7 +3,7 @@ import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { CONTENT, BRAND, BRAND_SUB, MAKER, fillFree } from '@/lib/content'
 import { DEFAULT_LOCALE, LOCALES, isLocale, formatAmount, formatLength, type Locale } from '@/lib/i18n'
-import { bySlug, inStock } from '@/lib/catalog'
+import { bySlug, inStock, isSet, productLd } from '@/lib/catalog'
 import { getCatalog } from '@/lib/admik-catalog'
 import { getFreeDelivery, getSeller } from '@/lib/admik-seller'
 import { Header } from '@/components/site/Header'
@@ -44,7 +44,9 @@ export async function generateMetadata({
   if (!product) return {}
   return {
     title: product.name[lang],
-    description: product.description[lang],
+    // Описания в админке может не быть — тогда строка под названием; нет и
+    // её — общее описание витрины (`undefined` оставляет заданное макетом).
+    description: product.description[lang] || product.summary[lang] || undefined,
     openGraph: {
       title: `${product.name[lang]} — ${BRAND}`,
       description: product.summary[lang] || product.description[lang],
@@ -108,9 +110,12 @@ export default async function ProductPage({
      лишнего запроса в админку нет. */
   const seller = await getSeller()
   /* Длина — как её набрали в админке, по-русски; на витрине — на языке
-     страницы (`formatLength`, аудит E-10). */
-  const lengths = uniq(product.variants.map((v) => formatLength(v.length, lang)))
-  const curls = uniq(product.variants.map((v) => v.curl))
+     страницы (`formatLength`, аудит E-10). Неуказанное в админке (`isSet`) не
+     печатается: нет ни одного значения — нет и строки, а не «Изгиб —». */
+  const lengths = uniq(
+    product.variants.map((v) => v.length).filter(isSet).map((l) => formatLength(l, lang)),
+  )
+  const curls = uniq(product.variants.map((v) => v.curl).filter(isSet))
   /* Название рубрики — из навигации витрины, второго набора строк не заводим.
      Рубрики может не быть вовсе: товар лежит в категории админки, которой
      витрина не знает. Тогда строка «Категория» просто не рисуется — приписать
@@ -133,27 +138,8 @@ export default async function ProductPage({
     .sort((a, b) => a.rank - b.rank)
     .slice(0, 4)
 
-  // Микроразметка Product — требование брифа (SEO, п. 10.3). Оффер на каждый
-  // артикул: наличие у вариантов разное, один общий оффер соврал бы.
-  const ld = {
-    '@context': 'https://schema.org',
-    '@type': 'Product',
-    name: product.name[lang],
-    description: product.description[lang],
-    image: product.images,
-    ...(categoryLabel ? { category: categoryLabel } : {}),
-    brand: { '@type': 'Brand', name: `${BRAND} ${BRAND_SUB}` },
-    // Цену в разметку кладём, только когда она есть: price 0 поисковик
-    // прочитает как «бесплатно», а прайс от клиента ещё не получен.
-    offers: product.variants.map((v) => ({
-      '@type': 'Offer',
-      sku: v.sku,
-      ...(product.price > 0 ? { price: product.price, priceCurrency: 'RUB' } : {}),
-      availability: v.inStock
-        ? 'https://schema.org/InStock'
-        : 'https://schema.org/OutOfStock',
-    })),
-  }
+  // Микроразметка Product (SEO, п. 10.3 брифа): без пустых полей, см. `productLd`.
+  const ld = productLd(product, lang, { brand: `${BRAND} ${BRAND_SUB}`, category: categoryLabel })
 
   /* Характеристики. Материал и тип кожи стоят только у ресниц: у клея,
      праймера и пинцета «синтетический шёлк» был бы враньём. Страна и
@@ -162,8 +148,8 @@ export default async function ProductPage({
   const isLashes = product.category === 'lashes'
   const specs: [string, string][] = [
     ...(categoryLabel ? ([[t.catalog.category, categoryLabel]] as [string, string][]) : []),
-    [t.catalog.length, lengths.join(', ')],
-    [t.catalog.curl, curls.join(', ')],
+    ...(lengths.length ? ([[t.catalog.length, lengths.join(', ')]] as [string, string][]) : []),
+    ...(curls.length ? ([[t.catalog.curl, curls.join(', ')]] as [string, string][]) : []),
     ...(isLashes
       ? ([
           [t.product.specMaterial, t.product.specMaterialValue],
@@ -223,14 +209,18 @@ export default async function ProductPage({
             ) : null}
 
             <ul className="t-label mt-6 flex flex-col gap-2 border-t border-[var(--color-rule)] pt-6">
-              <li className="flex justify-between gap-4">
-                <span className="t-muted">{t.catalog.length}</span>
-                <span>{lengths.join(', ')}</span>
-              </li>
-              <li className="flex justify-between gap-4">
-                <span className="t-muted">{t.catalog.curl}</span>
-                <span>{curls.join(', ')}</span>
-              </li>
+              {lengths.length ? (
+                <li className="flex justify-between gap-4">
+                  <span className="t-muted">{t.catalog.length}</span>
+                  <span>{lengths.join(', ')}</span>
+                </li>
+              ) : null}
+              {curls.length ? (
+                <li className="flex justify-between gap-4">
+                  <span className="t-muted">{t.catalog.curl}</span>
+                  <span>{curls.join(', ')}</span>
+                </li>
+              ) : null}
               <li className="flex justify-between gap-4">
                 <span className="t-muted">{t.catalog.availability}</span>
                 <span>{available ? t.catalog.inStock : t.catalog.outOfStock}</span>

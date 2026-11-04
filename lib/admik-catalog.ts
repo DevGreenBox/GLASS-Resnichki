@@ -39,6 +39,8 @@ import { admik } from './admik'
 import {
   CATEGORIES,
   LOCAL_PHOTOS,
+  UNSET,
+  dropBlanks,
   type Badge,
   type Category,
   type Product,
@@ -151,8 +153,10 @@ const SUMMARY_KEYS = ['summary', 'краткое описание', 'подза�
  * или «микс 8–13 мм, изгиб C». Разбираем именно эту форму и ничего больше: не
  * разобралось — вся метка считается длиной, изгиб остаётся неизвестным.
  *
- * «—» значит «не указано»: фильтр такие значения не предлагает, а карточка
- * товара не показывает выбор варианта. Выдумывать изгиб по типу товара нельзя.
+ * `UNSET` («—») значит «не указано»: фильтр такие значения не предлагает,
+ * подписи и характеристики их не печатают (`isSet`, `variantLabel`), а
+ * карточка товара не показывает выбор варианта. Выдумывать изгиб по типу
+ * товара нельзя.
  */
 function variantSpec(v: AdmikVariant): { length: string; curl: string } {
   const fromAttrs = {
@@ -160,15 +164,15 @@ function variantSpec(v: AdmikVariant): { length: string; curl: string } {
     curl: attr(v.attributes, CURL_KEYS),
   }
   if (fromAttrs.length || fromAttrs.curl) {
-    return { length: fromAttrs.length || '—', curl: fromAttrs.curl || '—' }
+    return { length: fromAttrs.length || UNSET, curl: fromAttrs.curl || UNSET }
   }
 
   const label = text(v.name)
-  if (!label) return { length: '—', curl: '—' }
+  if (!label) return { length: UNSET, curl: UNSET }
 
   const m = /^(.*?),\s*(?:изгиб|curl)\s+(.+)$/i.exec(label)
-  if (m) return { length: m[1].trim() || '—', curl: m[2].trim() || '—' }
-  return { length: label, curl: '—' }
+  if (m) return { length: m[1].trim() || UNSET, curl: m[2].trim() || UNSET }
+  return { length: label, curl: UNSET }
 }
 
 /**
@@ -239,7 +243,7 @@ function pickVariants(detail: AdmikDetail, slug: string): Variant[] {
     .map((v) => ({ sku: text(v.sku), ...variantSpec(v), inStock: v.inStock === true }))
 
   if (variants.length) return variants
-  return [{ sku: text(detail.sku) || slug, length: '—', curl: '—', inStock: detail.inStock === true }]
+  return [{ sku: text(detail.sku) || slug, length: UNSET, curl: UNSET, inStock: detail.inStock === true }]
 }
 
 /**
@@ -260,6 +264,12 @@ function toProduct(detail: AdmikDetail): { product: Product; featured: boolean }
   const featured = detail.isFeatured === true
   const badge: Badge | undefined = isNew ? 'new' : featured ? 'hit' : undefined
   const texts = splitText(text(detail.description), attr(detail.attributes, SUMMARY_KEYS))
+  /* Цены нет: в админке у нового товара 0 по умолчанию. Такой товар витрина
+     не продаёт — он виден, но «нет в наличии», и цены на нём нет: ни «0 ₽»,
+     ни рамки «— ЦЕНА —». Оформить его значило бы отдать товар даром — цену
+     заказа админка считает по тому же нулю. */
+  const variants = pickVariants(detail, slug)
+  const forSale = price > 0 ? variants : variants.map((v) => ({ ...v, inStock: false }))
 
   return {
     featured,
@@ -267,8 +277,10 @@ function toProduct(detail: AdmikDetail): { product: Product; featured: boolean }
       id: slug,
       slug,
       name: localized(name),
-      summary: localized(texts.summary),
-      description: localized(texts.description),
+      // Без фраз с рамками первой вёрстки («— ОПИСАНИЕ —», «— УТОЧНЯЕТСЯ —»):
+      // их перенесли в админку вместе с каталогом (`dropBlanks`).
+      summary: localized(dropBlanks(texts.summary)),
+      description: localized(dropBlanks(texts.description)),
       category: pickCategory(detail.categories),
       price,
       // Зачёркнутая цена показывается, только когда она действительно выше:
@@ -277,7 +289,7 @@ function toProduct(detail: AdmikDetail): { product: Product; featured: boolean }
       ...(Number.isFinite(discount) && discount > 0 ? { discount: Math.trunc(discount) } : {}),
       ...(badge ? { badge } : {}),
       images: pickImages(detail.media, slug),
-      variants: pickVariants(detail, slug),
+      variants: forSale,
       rank: 0,
     },
   }

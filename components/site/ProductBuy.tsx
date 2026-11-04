@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { useState } from 'react'
 import { CONTENT } from '@/lib/content'
 import { SHOP_CURRENCY, formatAmount, formatLength, type Locale } from '@/lib/i18n'
-import type { Product } from '@/lib/catalog'
+import { variantLabel, type Product, type Variant } from '@/lib/catalog'
 import { useStore } from '@/components/StoreProvider'
 
 /**
@@ -34,6 +34,8 @@ export function ProductBuy({ product, lang }: { product: Product; lang: Locale }
     : (product.discount ?? null)
 
   const pick = (i: number) => setSel(i)
+  // Подпись варианта без неуказанного в админке: «MIX 8–14 MM», а не «… · —».
+  const label = (v: Variant) => variantLabel(formatLength(v.length, lang), v.curl)
 
   /* Одна и та же кнопка стоит в панели и в липкой полосе.
      Добавленный товар превращает её в ссылку на корзину: надпись «в корзине»
@@ -58,15 +60,18 @@ export function ProductBuy({ product, lang }: { product: Product; lang: Locale }
 
   return (
     <div>
-      <p className="flex flex-wrap items-baseline gap-3">
-        <span className="t-price">{price(product.price)}</span>
-        {/* Старая цена показывается только когда она есть. Плашка со скидкой
-            живёт отдельно: процент подтверждён витриной, а прайс — нет. */}
-        {product.oldPrice ? (
-          <span className="t-label t-muted line-through">{price(product.oldPrice)}</span>
-        ) : null}
-        {discount ? <span className="badge badge-sale">−{discount}%</span> : null}
-      </p>
+      {/* Цены нет (в админке 0) — нет и строки цены: товар не продаётся. */}
+      {product.price > 0 ? (
+        <p className="flex flex-wrap items-baseline gap-3">
+          <span className="t-price">{price(product.price)}</span>
+          {/* Старая цена показывается только когда она есть. Плашка со скидкой
+              живёт отдельно: процент подтверждён витриной, а прайс — нет. */}
+          {product.oldPrice ? (
+            <span className="t-label t-muted line-through">{price(product.oldPrice)}</span>
+          ) : null}
+          {discount ? <span className="badge badge-sale">−{discount}%</span> : null}
+        </p>
+      ) : null}
       {currency !== SHOP_CURRENCY && product.price > 0 ? (
         <p className="t-label t-muted mt-2">
           {t.product.rubPrice.replace('{sum}', formatAmount(product.price, SHOP_CURRENCY, lang))}
@@ -77,9 +82,9 @@ export function ProductBuy({ product, lang }: { product: Product; lang: Locale }
           группы достаются от браузера. Недоступные видны, но не выбираются.
 
           Группа не показывается, если выбирать нечего: у части позиций вариант
-          один и ни длины, ни изгиба у него нет — чип «— · —» читался бы как
+          один и ни длины, ни изгиба у него нет — пустой чип читался бы как
           сбой данных, а не как «характеристик пока нет». */}
-      {product.variants.length > 1 || variant.length !== '—' || variant.curl !== '—' ? (
+      {product.variants.length > 1 || label(variant) ? (
       <fieldset className="mt-8 border-0 p-0">
         <legend className="t-label t-muted">{t.product.variant}</legend>
         <div className="mt-3 flex flex-wrap gap-2">
@@ -97,9 +102,7 @@ export function ProductBuy({ product, lang }: { product: Product; lang: Locale }
                 disabled={!v.inStock}
                 onChange={() => pick(i)}
               />
-              <span>
-                {formatLength(v.length, lang)} · {v.curl}
-              </span>
+              <span>{label(v) || v.sku}</span>
               {!v.inStock ? <span className="ms-2 t-muted">({t.catalog.outOfStock})</span> : null}
             </label>
           ))}
@@ -123,9 +126,7 @@ export function ProductBuy({ product, lang }: { product: Product; lang: Locale }
         <div className="wrap flex items-center gap-4 py-3">
           <div className="min-w-0">
             <p className="t-price">{price(product.price)}</p>
-            <p className="t-label t-muted truncate">
-              {formatLength(variant.length, lang)} · {variant.curl}
-            </p>
+            {label(variant) ? <p className="t-label t-muted truncate">{label(variant)}</p> : null}
           </div>
           {cta('flex-1')}
         </div>

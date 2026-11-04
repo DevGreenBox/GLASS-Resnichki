@@ -1,7 +1,6 @@
 'use client'
 
 import Image from 'next/image'
-import { CONTENT } from '@/lib/content'
 import type { Locale } from '@/lib/i18n'
 import type { Product } from '@/lib/catalog'
 import { useStore } from '@/components/StoreProvider'
@@ -15,7 +14,6 @@ import { PhotoBlank } from '@/components/site/PhotoBlank'
  * элемента: вложенных кнопок и ссылок так не появится.
  */
 export function SuggestRow({ product, lang }: { product: Product; lang: Locale }) {
-  const t = CONTENT[lang]
   const { price } = useStore()
 
   return (
@@ -30,7 +28,7 @@ export function SuggestRow({ product, lang }: { product: Product; lang: Locale }
             <Image src={product.images[0]} alt="" width={160} height={160} sizes="80px" />
           </div>
         ) : (
-          <PhotoBlank note={t.product.photoBlank} compact />
+          <PhotoBlank compact />
         )}
       </div>
 

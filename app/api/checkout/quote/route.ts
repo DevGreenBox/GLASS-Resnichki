@@ -23,6 +23,7 @@ import {
 } from '@/lib/admik'
 import { getCatalog } from '@/lib/admik-catalog'
 import type { Quote } from '@/lib/checkout'
+import { lineName } from '@/lib/catalog'
 import { DEFAULT_LOCALE } from '@/lib/i18n'
 
 /** Ответ админки: суммы — строки NUMERIC, чтобы не терять копейки. */
@@ -47,7 +48,8 @@ function toQuote(raw: AdmikQuote): Quote {
     grandTotal: money(raw.grandTotal),
     currency: typeof raw.currency === 'string' ? raw.currency : 'RUB',
     lines: (raw.lines ?? []).map((l) => ({
-      name: typeof l.name === 'string' ? l.name : '',
+      // Подарок по промокоду показывается этим названием — без «, изгиб —».
+      name: typeof l.name === 'string' ? lineName(l.name) : '',
       sku: typeof l.sku === 'string' ? l.sku : '',
       qty: Math.trunc(Number(l.qty)) || 0,
       unitPrice: money(l.unitPrice),

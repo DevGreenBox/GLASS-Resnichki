@@ -15,6 +15,7 @@ import {
   formatLength,
   type Locale,
 } from '@/lib/i18n'
+import { variantLabel } from '@/lib/catalog'
 import { useCatalog } from '@/components/CatalogProvider'
 import { useStore } from '@/components/StoreProvider'
 import { Choice } from '@/components/site/Choice'
@@ -841,9 +842,11 @@ export function CheckoutView({
             ? c.errStock
             : ''
 
-  // Вариант позиции словами: «11 мм · C». Тот же — в составе заказа и в письме менеджеру.
+  // Вариант позиции словами: «11 мм · C». Тот же — в составе заказа и в письме
+  // менеджеру. Неуказанного в админке в нём нет: «микс 8–14 мм», а не
+  // «микс 8–14 мм · —»; не указано ничего — пустая строка.
   const variantText = (l: (typeof rows)[number]) =>
-    l.info ? `${formatLength(l.info.length, lang)} · ${l.info.curl}` : l.variant
+    l.info ? variantLabel(formatLength(l.info.length, lang), l.info.curl) : l.variant
 
   /*
     Письмо менеджеру — с тем, что покупатель уже собрал: страна, позиции,
@@ -856,7 +859,10 @@ export function CheckoutView({
     const body = [
       c.manual.intro.replace('{country}', here ? countryTo(here, lang) : country),
       '',
-      ...rows.map((l) => `${l.product.name[lang]} — ${variantText(l)} × ${l.qty}`),
+      ...rows.map((l) => {
+        const variant = variantText(l)
+        return `${l.product.name[lang]}${variant ? ` — ${variant}` : ''} × ${l.qty}`
+      }),
       ...(appliedPromo ? ['', `${t.cart.promo}: ${appliedPromo}`] : []),
       '',
       c.manual.ask,
@@ -1265,15 +1271,14 @@ export function CheckoutView({
                         sizes="56px"
                       />
                     ) : (
-                      <PhotoBlank note={t.product.photoBlank} compact />
+                      <PhotoBlank compact />
                     )}
                   </span>
                   <span className="flex items-start justify-between gap-3">
                     <span>
                       <span className="t-label block">{l.product.name[lang]}</span>
                       <span className="t-label t-muted block pt-1">
-                        {variantText(l)}
-                        {` · ${l.qty}`}
+                        {variantText(l) ? `${variantText(l)} · ${l.qty}` : `× ${l.qty}`}
                       </span>
                     </span>
                   </span>

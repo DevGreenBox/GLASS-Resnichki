@@ -39,7 +39,7 @@ export function ProductGallery({
   if (images.length === 0) {
     return (
       <div className="aspect-square">
-        <PhotoBlank name={alt} note={t.product.photoBlank} />
+        <PhotoBlank name={alt} />
       </div>
     )
   }

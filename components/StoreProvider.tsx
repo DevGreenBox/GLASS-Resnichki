@@ -3,7 +3,6 @@
 import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { COUNTRIES, CURRENCIES, type Currency, type Locale, pickCountry, shownPrice } from '@/lib/i18n'
 import { useCatalog } from '@/components/CatalogProvider'
-import { PRICE_BLANK } from '@/lib/content'
 import { STORE_KEY, parseStore, rereadStore, type StoreSignal } from '@/lib/store-sync'
 import { storedPromo } from '@/lib/checkout-pay'
 
@@ -53,7 +52,8 @@ type Store = {
   clearPromo: () => void
   /**
    * Цена прайса в валюте витрины: в рублях — как есть, в другой валюте — со
-   * знаком «≈» (`shownPrice`): спишут всё равно рубли.
+   * знаком «≈» (`shownPrice`): спишут всё равно рубли. Цены нет (0) — пустая
+   * строка.
    */
   price: (rub: number) => string
   count: number
@@ -283,9 +283,10 @@ export function StoreProvider({ locale, children }: { locale: Locale; children: 
       },
       applyPromo,
       clearPromo: () => setPromo(null),
-      // Цена 0 означает, что прайса ещё нет. Показывать «0 ₽» — врать
-      // покупателю; показываем явную дыру, которую видно и в макете, и в вёрстке.
-      price: (rub: number) => (rub > 0 ? shownPrice(rub, currency, locale) : PRICE_BLANK[locale]),
+      // Цена 0 — в админке её не проставили. Показывать «0 ₽» — врать
+      // покупателю, а рамка «— ЦЕНА —» — пометка для заказчика: цены просто
+      // нет. Такой товар витрина и не продаёт (`admik-catalog`).
+      price: (rub: number) => (rub > 0 ? shownPrice(rub, currency, locale) : ''),
       count: cart.reduce((n, l) => n + l.qty, 0),
       addedAt,
       ready,

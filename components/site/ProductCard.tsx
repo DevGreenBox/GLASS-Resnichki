@@ -73,7 +73,7 @@ export function ProductCard({
                 />
               </div>
             ) : (
-              <PhotoBlank name={product.name[lang]} note={t.product.photoBlank} />
+              <PhotoBlank name={product.name[lang]} />
             )}
           </div>
         </Link>

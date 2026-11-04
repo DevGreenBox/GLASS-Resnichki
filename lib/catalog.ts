@@ -22,6 +22,9 @@
  *      админка не дала ни одной; нет ни тех, ни других — честная заглушка
  *      `PhotoBlank`. Загрузят съёмку в админку — локальные перестанут
  *      использоваться сами, без правки кода.
+ *   4. ПУСТОЕ ИЗ АДМИНКИ (`isSet`, `variantLabel`, `lineName`, `dropBlanks`,
+ *      `productLd`) — чего в админке не указали, того на витрине нет: ни
+ *      «Изгиб —», ни «— ОПИСАНИЕ —», ни «, изгиб —» в строке заказа.
  */
 
 import type { Locale } from './i18n'
@@ -47,11 +50,33 @@ export type Badge = 'hit' | 'new'
 
 export type Variant = {
   sku: string
-  /** Длина в миллиметрах или «микс». «—» — в админке не указана. */
+  /** Длина в миллиметрах или «микс». `UNSET` — в админке не указана. */
   length: string
-  /** Изгиб: C, D, CC. «—» — в админке не указан. */
+  /** Изгиб: C, D, CC. `UNSET` — в админке не указан. */
   curl: string
   inStock: boolean
+}
+
+/**
+ * Длина или изгиб, которых в админке нет. Этой меткой их отдаёт
+ * `lib/admik-catalog`: фильтры её не предлагают, подписи не печатают.
+ */
+export const UNSET = '—'
+
+/** Указано ли значение длины или изгиба: пустое и `UNSET` — нет. */
+export function isSet(value: string): boolean {
+  const v = value.trim()
+  return v !== '' && v !== UNSET
+}
+
+/**
+ * Подпись варианта: «11 мм · C». Чего в админке нет, того в подписи нет —
+ * «микс 8–14 мм · —» в корзине и в письме менеджеру читалось как сбой, а не
+ * как «изгиб не указан». Не указано ничего — пустая строка, и подпись не
+ * рисуют вовсе. `length` — уже на языке страницы (`formatLength`).
+ */
+export function variantLabel(length: string, curl: string): string {
+  return [length, curl].filter(isSet).join(' · ')
 }
 
 export type Product = {
@@ -158,4 +183,87 @@ export function pickBySlugs(products: Product[], slugs: readonly string[]): Prod
 
 export function inStock(p: Product): boolean {
   return p.variants.some((v) => v.inStock)
+}
+
+/**
+ * Строка заказа без пустых частей варианта.
+ *
+ * Название строки собирает админка: «<товар> — <название варианта>», а
+ * варианты GLASS при переносе каталога заведены с меткой «микс 8–14 мм,
+ * изгиб —» и «—, изгиб —» (import-glass-catalog). Витрина показывает такую
+ * строку как «DUNE COCOA — микс 8–14 мм» и «Клей для пучков». В самой
+ * админке и в её письмах строка остаётся прежней, пока не поправят названия
+ * вариантов — это данные, а не витрина.
+ */
+export function lineName(name: string): string {
+  const at = name.lastIndexOf(` ${UNSET} `)
+  if (at < 0) return name
+  const variant = name
+    .slice(at + 3)
+    .replace(/,\s*(?:изгиб|curl)\s+—\s*$/i, '')
+    .replace(/^—\s*,\s*/, '')
+    .trim()
+  const product = name.slice(0, at)
+  return isSet(variant) ? `${product} — ${variant}` : product
+}
+
+/**
+ * Метка-заглушка первой вёрстки: «— ОПИСАНИЕ —», «— УТОЧНЯЕТСЯ —»,
+ * «— TO BE CONFIRMED —», «— الوصف —». Каталог переехал в админку вместе с
+ * ними (import-glass-catalog): «6 трендовых эффектов в одной палетке. —
+ * ОПИСАНИЕ —», «Пинцет с прямыми кончиками. Сталь и размер: — УТОЧНЯЕТСЯ —».
+ * Слово метки — прописными; в арабском письме прописных нет, поэтому две
+ * арабские метки названы прямо.
+ */
+const BLANK_MARK = /—[ \u00a0]*(?:\p{Lu}[\p{Lu} \u00a0]*\p{Lu}|الوصف|قيد التأكيد)[ \u00a0]*—/u
+
+/**
+ * Текст товара без фраз с метками: фраза «Состав и объём: — УТОЧНЯЕТСЯ —»
+ * уходит целиком, остальной текст бренда остаётся. Остался пустым — карточка
+ * блок описания не рисует, а разметка для поисковиков — поле.
+ */
+export function dropBlanks(text: string): string {
+  if (!BLANK_MARK.test(text)) return text
+  return text
+    .split('\n')
+    .map((line) =>
+      line
+        .split(/(?<=[.!?…])\s+/)
+        .filter((sentence) => !BLANK_MARK.test(sentence))
+        .join(' '),
+    )
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
+/**
+ * Микроразметка Product — требование брифа (SEO, п. 10.3). Оффер на каждый
+ * артикул: наличие у вариантов разное, один общий оффер соврал бы.
+ *
+ * Пустого в разметке нет: описания нет — нет и поля (пустая строка или
+ * метка вместо текста видна в выдаче), рубрики нет — нет и её, цены нет —
+ * оффер без цены: price 0 поисковик прочитает как «бесплатно».
+ */
+export function productLd(
+  product: Product,
+  lang: Locale,
+  { brand, category }: { brand: string; category: string | null },
+) {
+  const description = product.description[lang]
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'Product',
+    name: product.name[lang],
+    ...(description ? { description } : {}),
+    image: product.images,
+    ...(category ? { category } : {}),
+    brand: { '@type': 'Brand', name: brand },
+    offers: product.variants.map((v) => ({
+      '@type': 'Offer',
+      sku: v.sku,
+      ...(product.price > 0 ? { price: product.price, priceCurrency: 'RUB' } : {}),
+      availability: v.inStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+    })),
+  }
 }

@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import Image from 'next/image'
 import { useEffect, useState } from 'react'
-import { CONTENT, PRICE_BLANK } from '@/lib/content'
+import { CONTENT } from '@/lib/content'
 import {
   COUNTRIES,
   SHOP_CURRENCY,
@@ -12,6 +12,7 @@ import {
   formatLength,
   type Locale,
 } from '@/lib/i18n'
+import { variantLabel } from '@/lib/catalog'
 import { useCatalog } from '@/components/CatalogProvider'
 import { useStore } from '@/components/StoreProvider'
 import { PhotoBlank } from '@/components/site/PhotoBlank'
@@ -75,7 +76,6 @@ export function CartView({ lang }: { lang: Locale }) {
     setCodeShown(promo ?? '')
     setCode(promo ?? '')
   }
-  const blank = PRICE_BLANK[lang]
   /*
     Ответ расчёта админки на промокод — с телом запроса (`key`) и кодом, на
     которые он ответ. Скидка верна только для той корзины, о которой
@@ -104,10 +104,12 @@ export function CartView({ lang }: { lang: Locale }) {
     .map((l) => {
       const product = products.find((p) => p.id === l.id)
       if (!product) return null
-      // Имя `variant` в строке корзины — это артикул; разворачиваем его в объект
-      // под другим именем, иначе строковый ключ потерялся бы.
+      // Имя `variant` в строке корзины — это артикул; подпись варианта —
+      // отдельным полем, иначе строковый ключ потерялся бы. В подписи только
+      // указанное в админке: «микс 8–14 мм», а не «микс 8–14 мм · —».
       const info = product.variants.find((v) => v.sku === l.variant)
-      return { ...l, product, info }
+      const label = info ? variantLabel(formatLength(info.length, lang), info.curl) : l.variant
+      return { ...l, product, label }
     })
     .filter((l): l is NonNullable<typeof l> => l !== null)
 
@@ -184,12 +186,14 @@ export function CartView({ lang }: { lang: Locale }) {
   const note = totalNote(country, currency !== SHOP_CURRENCY)
 
   /**
-   * Прайса от клиента нет: у всех позиций цена 0. Раньше корзина всё равно
-   * показывала итог — в него попадала одна доставка, и покупатель видел
-   * «ИТОГО 9,78 $» за три палетки. Это враньё, а не заглушка.
+   * У позиции нет цены (в админке 0). Раньше корзина всё равно показывала
+   * итог — в него попадала одна доставка, и покупатель видел «ИТОГО 9,78 $»
+   * за три палетки. Это враньё, а не заглушка.
    *
-   * Пока хотя бы у одной строки нет цены, суммы не считаются вовсе и
-   * оформление недоступно. Проставят прайс в lib/catalog.ts — блок оживёт сам.
+   * Пока хотя бы у одной строки нет цены, суммы не показываются вовсе — ни
+   * числом, ни рамкой «— ЦЕНА —»; почему — сказано строкой под кнопкой.
+   * Положить такой товар в корзину сейчас нельзя (`admik-catalog`: без цены —
+   * «нет в наличии»), строка остаётся только от прежних посещений.
    */
   const priceless = lines.some((l) => l.product.price <= 0)
 
@@ -258,7 +262,7 @@ export function CartView({ lang }: { lang: Locale }) {
               <Link
                 href={`/${lang}/product/${l.product.slug}`}
                 className="tile aspect-square"
-                // У заглушки подпись «— ФОТО —», и ссылка звучала бы ею, а не товаром.
+                // У заглушки подписи нет: без названия ссылка была бы безымянной.
                 aria-label={l.product.images[0] ? undefined : l.product.name[lang]}
               >
                 {/* Товар без фото — заглушка, как на оформлении: `<img>` без
@@ -272,7 +276,7 @@ export function CartView({ lang }: { lang: Locale }) {
                     sizes="112px"
                   />
                 ) : (
-                  <PhotoBlank note={t.product.photoBlank} compact />
+                  <PhotoBlank compact />
                 )}
               </Link>
 
@@ -284,9 +288,7 @@ export function CartView({ lang }: { lang: Locale }) {
                         {l.product.name[lang]}
                       </Link>
                     </h2>
-                    <p className="t-label t-muted pt-1">
-                      {l.info ? `${formatLength(l.info.length, lang)} · ${l.info.curl}` : l.variant}
-                    </p>
+                    {l.label ? <p className="t-label t-muted pt-1">{l.label}</p> : null}
                   </div>
                   <p className="t-price whitespace-nowrap">{price(l.product.price * l.qty)}</p>
                 </div>
@@ -428,7 +430,7 @@ export function CartView({ lang }: { lang: Locale }) {
 
             {/* Суммы — в рублях: в них магазин принимает оплату. */}
             <dl className="mt-8 flex flex-col gap-2">
-              <Row label={t.cart.subtotal} value={priceless ? blank : rub(subtotal)} />
+              {priceless ? null : <Row label={t.cart.subtotal} value={rub(subtotal)} />}
               {priceless ? null : counting ? (
                 <Row label={t.cart.promo} value={co.recalc} />
               ) : discount > 0 ? (
@@ -440,13 +442,17 @@ export function CartView({ lang }: { lang: Locale }) {
               />
             </dl>
 
-            <hr className="hr my-5" />
-            <div className="flex items-baseline justify-between">
-              <span className="t-h3">{t.cart.totalNoShipping}</span>
-              <span className="t-h3" aria-live="polite">
-                {priceless ? blank : counting ? co.recalc : charge}
-              </span>
-            </div>
+            {priceless ? null : (
+              <>
+                <hr className="hr my-5" />
+                <div className="flex items-baseline justify-between">
+                  <span className="t-h3">{t.cart.totalNoShipping}</span>
+                  <span className="t-h3" aria-live="polite">
+                    {counting ? co.recalc : charge}
+                  </span>
+                </div>
+              </>
+            )}
             {/* Цены на витрине не в рублях: итог выше — рубли, которые спишет
                 банк, здесь — та же сумма справочно, и кто пересчитает рубли. */}
             {approx && !priceless && !counting ? (

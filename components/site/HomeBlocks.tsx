@@ -82,7 +82,7 @@ export function FeatureBlock({ lang, products }: { lang: Locale; products: Produ
                 />
               </span>
             ) : (
-              <PhotoBlank note={t.product.photoBlank} />
+              <PhotoBlank name={product.name[lang]} />
             )}
           </Link>
         </div>
@@ -399,7 +399,7 @@ export function CollectionsBlock({ lang, products }: { lang: Locale; products: P
                       />
                     </span>
                   ) : (
-                    <PhotoBlank note={t.product.photoBlank} />
+                    <PhotoBlank />
                   )}
                 </span>
                 <span className="mt-4 flex items-baseline gap-3">

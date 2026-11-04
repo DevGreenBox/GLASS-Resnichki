@@ -30,13 +30,6 @@ export const SOCIAL = [
   { name: 'Instagram', href: 'https://www.instagram.com/glass.eyelashes/' },
 ] as const
 
-/** Прайс от клиента не получен. Ноль в данных — это дыра, а не «бесплатно». */
-export const PRICE_BLANK: Record<string, string> = {
-  ru: '— ЦЕНА —',
-  en: '— PRICE —',
-  ar: '— السعر —',
-}
-
 /** Продавец, как его показывает витрина. `null` — поле в админке пустое. */
 export type Seller = {
   phone: string | null
@@ -287,7 +280,6 @@ type Dict = {
     zoom: string
     prev: string
     next: string
-    photoBlank: string
     variant: string
     sku: string
     /**
@@ -908,7 +900,6 @@ const ru: Dict = {
     zoom: 'Открыть во весь экран',
     prev: 'Предыдущий кадр',
     next: 'Следующий кадр',
-    photoBlank: '— ФОТО —',
     variant: 'Вариант',
     sku: 'Артикул',
     rubPrice: 'Оплата в рублях: {sum}',
@@ -1423,7 +1414,6 @@ const en: Dict = {
     zoom: 'Open full screen',
     prev: 'Previous image',
     next: 'Next image',
-    photoBlank: '— PHOTO —',
     variant: 'Option',
     sku: 'SKU',
     rubPrice: 'Charged in roubles: {sum}',
@@ -1938,7 +1928,6 @@ const ar: Dict = {
     zoom: 'عرض بملء الشاشة',
     prev: 'الصورة السابقة',
     next: 'الصورة التالية',
-    photoBlank: '— صورة —',
     variant: 'الخيار',
     sku: 'رقم المنتج',
     rubPrice: 'الدفع بالروبل: {sum}',

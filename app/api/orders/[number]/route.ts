@@ -12,6 +12,7 @@
 
 import { admik, failJson, money, okJson, overLimit } from '@/lib/admik'
 import { isProviderCode, type OrderState } from '@/lib/checkout'
+import { lineName } from '@/lib/catalog'
 
 export const dynamic = 'force-dynamic'
 
@@ -85,7 +86,9 @@ export async function GET(
       track: typeof raw.delivery?.track === 'string' ? raw.delivery.track : null,
     },
     items: (raw.items ?? []).map((i) => ({
-      name: text(i.name),
+      // Без пустых частей варианта: «DUNE COCOA — микс 8–14 мм», а не
+      // «…, изгиб —» — так строку собирает админка из своих данных.
+      name: lineName(text(i.name)),
       sku: text(i.sku),
       qty: Math.trunc(Number(i.qty)) || 0,
       unitPrice: money(i.unitPrice),
