@@ -18,6 +18,10 @@ import { Footer } from '@/components/site/Footer'
  *
  * `force-dynamic` — потому что записи приходят из админки. На статической
  * странице новая публикация появилась бы только после следующей выкатки.
+ * Сама страница рисуется на каждый запрос, но в админку за лентой она не
+ * ходит: у запроса свой `revalidate` (lib/blog, `BLOG_TTL`), а он действует
+ * и при `force-dynamic` — тот выключает кэш только запросам без своих
+ * настроек (Next 16, `patch-fetch`, `noFetchConfigAndForceDynamic`).
  */
 export const dynamic = 'force-dynamic'
 

@@ -180,6 +180,19 @@ const ADMIK_KEY = process.env.ADMIK_API_KEY?.trim() || null
 const ADMIK_ORIGIN =
   process.env.ADMIK_ORIGIN || process.env.NEXT_PUBLIC_SITE_URL || 'https://glassowm.com'
 /*
+  Сколько секунд лента живёт в кэше данных Next — столько же, сколько каталог
+  (`ADMIK_CATALOG_TTL`, по умолчанию 5 минут). Раньше запрос шёл с
+  `no-store`, и каждый просмотр «Событий» тратил запрос общего ключа витрины:
+  рассылка со ссылкой на блог или обход ботом выжигали ключ у оформления
+  заказа (аудит D-09). Блог меняется раз в дни — новая запись появится на
+  сайте не позже чем через TTL. В кэш Next кладёт только ответ 200: отказ
+  админки запасные записи не закрепляет.
+*/
+const BLOG_TTL = (() => {
+  const raw = Number(process.env.ADMIK_CATALOG_TTL)
+  return Number.isFinite(raw) && raw >= 0 ? Math.trunc(raw) : 300
+})()
+/*
   Admik отдаёт адреса кадров на своём домене, который смотрит в MinIO. Наружу
   MinIO не опубликован, поэтому путь переписывается на вход Caddy
   (`ADMIK_MEDIA_BASE=/admik-media`), который и отдаёт файл на чтение.
@@ -232,6 +245,8 @@ function fromAdmik(value: unknown): BlogPost {
  * Таймаут 2,5 секунды выбран не по скорости админки, а по терпению читателя:
  * страница рендерится на сервере, и пока ответа нет, в браузере пусто. Лучше
  * показать запасные записи через две секунды, чем настоящие через тридцать.
+ * Ждать приходится только на холодном кэше: прогретая лента отдаётся сразу,
+ * а протухшая — сразу же, с обновлением в фоне (`BLOG_TTL`).
  */
 export async function getBlogPosts(): Promise<BlogPost[]> {
   if (!ADMIK_URL) return getPosts()
@@ -244,7 +259,7 @@ export async function getBlogPosts(): Promise<BlogPost[]> {
         Accept: 'application/json',
         ...(ADMIK_KEY ? { 'X-Storefront-Key': ADMIK_KEY } : {}),
       },
-      cache: 'no-store',
+      next: { revalidate: BLOG_TTL, tags: ['blog'] },
       signal: abort.signal,
     })
     clearTimeout(timer)
