@@ -9,7 +9,7 @@ import { useStore } from '@/components/StoreProvider'
 import { orderCountry, orderToken, saveOrder } from '@/lib/orders-store'
 import type { ApiErrorCode, CountryProviders, OrderState } from '@/lib/checkout'
 import { NO_COUNTRY_PROVIDERS, isApiError, isPayable } from '@/lib/checkout'
-import { orderPayNote, paymentFlag, pollStep, providersFor, shopContacts } from '@/lib/checkout-pay'
+import { cancelKind, orderPayNote, paymentFlag, pollStep, providersFor, shopContacts } from '@/lib/checkout-pay'
 import { usePageRestore } from '@/lib/page-restore'
 import { OrderCancelled } from '@/components/site/OrderCancelled'
 import { PayButton } from '@/components/site/PayButton'
@@ -59,9 +59,11 @@ async function loadOrder(number: string, token: string | null, signal: AbortSign
  * Заказ «счётом» (онлайн-оплаты у страны не было) — «магазин свяжется с
  * вами», без кнопки «Оплатить».
  *
- * Онлайн-заказ, который админка отменила без оплаты (через два часа, docs/21
- * §2), — «заказ отменён: оплата не поступила» и «Оформить заново»: позиции
- * обратно в корзину. Раньше под подписью «Отменён» не было ни слова, ни пути.
+ * Отменённый заказ — что с деньгами и «Оформить заново»: позиции обратно в
+ * корзину (`cancelKind`). Онлайн-заказ, который админка отменила без оплаты
+ * (через два часа, docs/21 §2), — «оплата не поступила»; оплаченный и
+ * отменённый — «деньги вернём» и контакты; заказ «счётом» — «заказ отменён».
+ * Раньше под подписью «Отменён» не было ни слова, ни пути.
  *
  * У кнопки «Оплатить» своё сообщение — «оплата не прошла» над ней прячется:
  * тревога на экране одна, и та, что новее.
@@ -162,12 +164,9 @@ export function OrderStatusView({
         })
       : null
   const polling = state.kind === 'ok' && isPayable(state.order) && note?.poll === true && step.delay !== null
-  // Онлайн-заказ отменён без оплаты. Заказ «при получении», отменённый
-  // магазином, сюда не попадает: «оплата не поступила» было бы неправдой.
-  const cancelled =
-    state.kind === 'ok' &&
-    note?.text === 'cancelled' &&
-    (state.order.paymentMethod === 'card' || state.order.paymentMethod === 'sbp')
+  // Заказ отменён — что сказать о деньгах, решает оплата и способ: «оплата не
+  // поступила» только у онлайн-заказа без денег.
+  const cancelled = state.kind === 'ok' ? cancelKind(state.order) : null
 
   // Тихое перечитывание: сбой связи здесь не заменяет заказ ошибкой — на
   // экране остаётся прежний статус, а следующая попытка будет через шаг.
@@ -257,7 +256,7 @@ export function OrderStatusView({
                 сам. Опрос кончился — «Проверить статус» вместо обещания. */}
             {cancelled ? (
               <div className="mt-10 border-t border-[var(--color-rule)] pt-8">
-                <OrderCancelled lang={lang} items={state.order.items} />
+                <OrderCancelled lang={lang} kind={cancelled} items={state.order.items} contacts={contacts} />
               </div>
             ) : (isPayable(state.order) || contact) && note && pay ? (
               <div className="mt-10 border-t border-[var(--color-rule)] pt-8">

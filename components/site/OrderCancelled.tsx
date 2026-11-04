@@ -2,39 +2,62 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { CONTENT } from '@/lib/content'
+import { CONTENT, type Seller } from '@/lib/content'
 import type { Locale } from '@/lib/i18n'
 import type { QuoteLine } from '@/lib/checkout'
-import { reorderLines } from '@/lib/checkout-pay'
+import { reorderLines, type CancelKind } from '@/lib/checkout-pay'
 import { useCatalog } from '@/components/CatalogProvider'
 import { useStore } from '@/components/StoreProvider'
+import { SellerContacts } from '@/components/site/SellerContacts'
 
 /**
- * «Заказ отменён: оплата не поступила» и «Оформить заново».
+ * Отменённый заказ: что с деньгами и «Оформить заново».
  *
- * Неоплаченный онлайн-заказ админка с 04.11.2026 отменяет сама — через два
- * часа после создания или последней ссылки на оплату (docs/21 §2): резерв
- * товара и промокод возвращаются, оплатить заказ уже нельзя. Раньше «заказ
- * принят» в этом случае ждал банк и опрашивал закрытый заказ, а страница
- * заказа показывала голое «Отменён» без пути дальше.
+ * Что сказать, решает оплата и способ (lib/checkout-pay, `cancelKind`):
+ *   • онлайн-заказ без денег (автоотмена админки через два часа, docs/21 §2) —
+ *     «Заказ отменён: оплата не поступила», резерв и промокод возвращены;
+ *   • деньги пришли, а заказ отменён (Продамус, возврат руками магазина) —
+ *     «деньги вернём» и контакты магазина: если не пришли, спросить есть кого;
+ *   • возврат отмечен — «деньги возвращены»;
+ *   • заказ без онлайн-оплаты — просто «Заказ отменён».
+ * Раньше «оплата не поступила» стояло у любой отмены — и у оплаченного
+ * заказа, и у заказа «счётом», которого онлайн никто не оплачивал.
  *
  * «Оформить заново» кладёт позиции заказа обратно в корзину — по артикулам,
  * через каталог витрины (`reorderLines`), — и ведёт в корзину: проверить
  * состав и оформить. Ни одна позиция в каталоге не нашлась (снята с продажи,
  * каталог не прочитан) — вместо кнопки каталог.
  */
-export function OrderCancelled({ lang, items }: { lang: Locale; items: QuoteLine[] }) {
+export function OrderCancelled({
+  lang,
+  kind,
+  items,
+  contacts = { phone: null, email: null },
+}: {
+  lang: Locale
+  kind: CancelKind
+  items: QuoteLine[]
+  /** Телефон и почта магазина — к «деньги вернём»; нет — ссылка на контакты. */
+  contacts?: Pick<Seller, 'phone' | 'email'>
+}) {
   const t = CONTENT[lang]
   const p = t.checkout.pay
   const router = useRouter()
   const { products } = useCatalog()
   const { cart, add } = useStore()
   const back = reorderLines(items, products, cart)
+  const text = {
+    unpaid: p.cancelled,
+    refund: p.cancelledRefund,
+    refunded: p.cancelledRefunded,
+    closed: p.cancelledPlain,
+  }[kind]
 
   return (
     <div className="max-w-xl">
-      <p className="t-lead">{p.cancelled}</p>
-      <p className="t-label t-muted mt-3">{p.cancelledNote}</p>
+      <p className="t-lead">{text}</p>
+      {kind === 'unpaid' ? <p className="t-label t-muted mt-3">{p.cancelledNote}</p> : null}
+      {kind === 'refund' ? <SellerContacts lang={lang} contacts={contacts} /> : null}
       {back.found > 0 ? (
         <button
           type="button"

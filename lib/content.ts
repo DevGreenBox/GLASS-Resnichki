@@ -471,7 +471,7 @@ type Dict = {
     }
     done: {
       title: string
-      /** Заголовок вместо `title`, когда онлайн-заказ отменён без оплаты. */
+      /** Заголовок вместо `title`, когда заказ отменён — любым способом и с любой оплатой. */
       cancelledTitle: string
       number: string
       lead: string
@@ -527,6 +527,15 @@ type Dict = {
       /** Заказ отменён, не дождавшись денег (автоотмена админки, docs/21 §2). */
       cancelled: string
       cancelledNote: string
+      /**
+       * Отменён, а деньги пришли и ещё не возвращены: Продамус возвращает их
+       * руками магазина (docs/21 §4, пачка 7). Рядом контакты магазина.
+       */
+      cancelledRefund: string
+      /** Отменён, возврат денег отмечен. */
+      cancelledRefunded: string
+      /** Отменён заказ без онлайн-оплаты («счётом», при получении). */
+      cancelledPlain: string
       /** «Оформить заново» — позиции отменённого заказа обратно в корзину. */
       reorder: string
       /**
@@ -1069,6 +1078,10 @@ const ru: Dict = {
       method: 'Способ оплаты',
       cancelled: 'Заказ отменён: оплата не поступила.',
       cancelledNote: 'Резерв товаров снят. Позиции можно вернуть в корзину и оформить заказ заново.',
+      cancelledRefund:
+        'Заказ отменён. Деньги вернём на карту — обычно в течение нескольких дней; если не пришли — свяжитесь с магазином.',
+      cancelledRefunded: 'Заказ отменён, деньги возвращены.',
+      cancelledPlain: 'Заказ отменён.',
       reorder: 'Оформить заново',
       errReview:
         'Оплата по заказу проверяется — не платите повторно. Если вопрос не решится в течение дня, свяжитесь с магазином.',
@@ -1598,6 +1611,10 @@ const en: Dict = {
       method: 'Payment method',
       cancelled: 'The order was cancelled: the payment did not arrive.',
       cancelledNote: 'The items are no longer reserved. You can put them back in the cart and place the order again.',
+      cancelledRefund:
+        'The order was cancelled. We will refund the money to your card — usually within a few days; if it has not arrived, contact the shop.',
+      cancelledRefunded: 'The order was cancelled, the money has been refunded.',
+      cancelledPlain: 'The order was cancelled.',
       reorder: 'Order again',
       errReview:
         'The payment for this order is being checked — do not pay again. If it is not resolved within a day, contact the shop.',
@@ -2127,6 +2144,10 @@ const ar: Dict = {
       method: 'طريقة الدفع',
       cancelled: 'أُلغي الطلب: لم يصل الدفع.',
       cancelledNote: 'لم تعد المنتجات محجوزة. يمكنك إعادتها إلى السلة وإنشاء الطلب من جديد.',
+      cancelledRefund:
+        'أُلغي الطلب. سنعيد المبلغ إلى بطاقتك — عادةً خلال بضعة أيام؛ وإن لم يصل فتواصل مع المتجر.',
+      cancelledRefunded: 'أُلغي الطلب، وأُعيد المبلغ.',
+      cancelledPlain: 'أُلغي الطلب.',
       reorder: 'اطلب من جديد',
       errReview:
         'الدفع لهذا الطلب قيد المراجعة — لا تدفع مرة أخرى. إذا لم تُحلّ المسألة خلال يوم فتواصل مع المتجر.',

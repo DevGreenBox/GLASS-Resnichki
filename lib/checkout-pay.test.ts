@@ -10,7 +10,7 @@ import {
   RETRY_AFTER_MAX,
   SLOW_POLL_MS,
   SLOW_POLLS,
-  doneCancelled,
+  cancelKind,
   donePayView,
   newIdempotencyKey,
   orderPayNote,
@@ -427,8 +427,11 @@ describe('donePayView: «заказ принят» после оформлени
     assert.deepEqual(donePayView({ ...base, status: 'cancelled', flag: 'error' }), off)
     assert.deepEqual(donePayView({ ...base, status: 'cancelled', stage: 'slow' }), off)
   })
-  it('отменён, а деньги пришли — итог оплаты, а не «оплата не поступила»', () => {
-    assert.equal(donePayView({ ...base, status: 'cancelled', paymentStatus: 'paid' }).text, 'paid')
+  it('отменён, а деньги пришли или возвращены — всё равно отмена: не «заказ оплачен», без опроса', () => {
+    const off = { text: 'cancelled', poll: false, lock: false }
+    assert.deepEqual(donePayView({ ...base, status: 'cancelled', paymentStatus: 'paid' }), off)
+    assert.deepEqual(donePayView({ ...base, status: 'cancelled', paymentStatus: 'refunded' }), off)
+    assert.deepEqual(donePayView({ ...base, status: 'cancelled', paymentStatus: 'authorized' }), off)
   })
   it('статус не «отменён» — решает оплата, как раньше', () => {
     assert.deepEqual(donePayView({ ...base, status: 'new' }), { text: 'pending', poll: true, lock: true })
@@ -452,22 +455,49 @@ describe('payTextShown: одна тревога — текст страницы 
   })
 })
 
-describe('doneCancelled: «заказ принят» об отменённом заказе — и заголовок «Заказ отменён»', () => {
-  it('онлайн-заказ отменён без денег — отмена: заголовок, блок «Оформить заново», без «мы свяжемся»', () => {
-    assert.equal(doneCancelled('card', 'cancelled'), true)
-    assert.equal(doneCancelled('sbp', 'cancelled'), true)
+describe('cancelKind: что сказать об отменённом заказе', () => {
+  const order = (paymentStatus: string, paymentMethod = 'card', status = 'cancelled') => ({
+    status,
+    paymentStatus,
+    paymentMethod,
   })
-  it('заказ не отменён или оплачен — «Заказ принят», как его рисует сервер', () => {
-    for (const text of ['paid', 'pending', 'notOpened', 'failed', 'unpaid', 'stale'] as const) {
-      assert.equal(doneCancelled('card', text), false, text)
+
+  it('не отменён — не отмена, какой бы ни была оплата', () => {
+    for (const status of ['new', 'awaiting_payment', 'paid', 'refunded', undefined]) {
+      assert.equal(cancelKind({ status, paymentStatus: 'pending', paymentMethod: 'card' }), null, String(status))
     }
+    assert.equal(cancelKind(order('paid', 'card', 'new')), null)
   })
-  it('заказ ещё не прочитан — «Заказ принят»: сервер статуса не знает, и разметка не расходится', () => {
-    assert.equal(doneCancelled(undefined, undefined), false)
+
+  it('онлайн-заказ без денег (автоотмена) — «оплата не поступила»', () => {
+    for (const method of ['card', 'sbp']) {
+      assert.equal(cancelKind(order('pending', method)), 'unpaid', method)
+      assert.equal(cancelKind(order('failed', method)), 'unpaid', method)
+    }
+    // Банк деньги только держал — при отмене отпустит: это не деньги магазина.
+    assert.equal(cancelKind(order('authorized')), 'unpaid')
   })
-  it('заказ без онлайн-оплаты — блока отмены нет, и заголовок прежний', () => {
-    assert.equal(doneCancelled('invoice', 'cancelled'), false)
-    assert.equal(doneCancelled('cash', 'cancelled'), false)
+
+  it('деньги пришли, а заказ отменён (возврат через Продамус руками) — «деньги вернём», не «оплата не поступила»', () => {
+    assert.equal(cancelKind(order('paid')), 'refund')
+    assert.equal(cancelKind(order('paid', 'sbp')), 'refund')
+  })
+
+  it('возврат отмечен — «деньги возвращены»', () => {
+    assert.equal(cancelKind(order('refunded')), 'refunded')
+  })
+
+  it('заказ «счётом» и при получении — просто «заказ отменён»: онлайн его никто не оплачивал', () => {
+    assert.equal(cancelKind(order('pending', 'invoice')), 'closed')
+    assert.equal(cancelKind(order('failed', 'invoice')), 'closed')
+    assert.equal(cancelKind(order('pending', 'cod')), 'closed')
+    // Способа нет (старая админка) — тоже не «оплата не поступила».
+    assert.equal(cancelKind({ status: 'cancelled', paymentStatus: 'pending' }), 'closed')
+  })
+
+  it('деньги важнее способа: оплаченный «счётом» и отменённый — тоже «деньги вернём»', () => {
+    assert.equal(cancelKind(order('paid', 'invoice')), 'refund')
+    assert.equal(cancelKind(order('refunded', 'cod')), 'refunded')
   })
 })
 
@@ -542,6 +572,9 @@ describe('orderPayNote: страница заказа с кнопкой «Опл
     }
     assert.deepEqual(orderPayNote({ ...base, status: 'cancelled', paymentStatus: 'failed', flag: null }), off)
     assert.deepEqual(orderPayNote({ ...base, status: 'cancelled', flag: null, stage: 'over' }), off)
+    // Оплаченный и отменённый — тоже отмена: «деньги вернём», а не тревога и не опрос.
+    assert.deepEqual(orderPayNote({ ...base, status: 'cancelled', paymentStatus: 'paid', flag: 'failed' }), off)
+    assert.deepEqual(orderPayNote({ ...base, status: 'cancelled', flag: null, none: true }), off)
   })
 })
 

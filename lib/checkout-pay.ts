@@ -420,9 +420,10 @@ export function payLock(args: { paymentStatus: string; paymentProvider?: string 
  * «счётом»): «попробуйте ещё раз» вело бы в тупик, повторять нечем. Тогда
  * честно — «заказ сохранён, магазин свяжется с вами». Пришедшие деньги важнее.
  *
- * `cancelled` — заказ отменён, не дождавшись денег (`cancelledUnpaid`): ни
- * ожидания банка, ни «попробуйте ещё раз» — «заказ отменён: оплата не
- * поступила» и «Оформить заново».
+ * `cancelled` — заказ отменён: ни ожидания банка, ни «попробуйте ещё раз», ни
+ * «Оплатить». Что именно сказать об отмене — по оплате и способу (`cancelKind`):
+ * отмена важнее и пришедших денег — у отменённого оплаченного заказа это
+ * «деньги вернём», а не «заказ оплачен».
  */
 export function donePayView(args: {
   paymentStatus: string
@@ -445,8 +446,8 @@ export function donePayView(args: {
       : stage === 'slow'
         ? { text: 'pendingLong', poll: true, lock }
         : { text: 'stale', poll: false, lock }
+  if (args.status === 'cancelled') return { text: 'cancelled', poll: false, lock: false }
   if (status === 'paid') return { text: 'paid', poll: false, lock: false }
-  if (cancelledUnpaid(args)) return { text: 'cancelled', poll: false, lock: false }
   // Деньги уже у банка: подтверждение в пути, что бы ни случилось со ссылкой.
   if (status === 'authorized') return waiting()
   if (args.none) return { text: 'unavailable', poll: false, lock: false }
@@ -454,23 +455,6 @@ export function donePayView(args: {
   if (args.flag === 'error') return { text: 'notOpened', poll: false, lock }
   if (args.paymentProvider === null) return { text: 'unpaid', poll: false, lock: false }
   return waiting()
-}
-
-/**
- * «Заказ принят» об отменённом заказе: онлайн-заказ отменён, не дождавшись
- * денег (`donePayView` → `cancelled`). Тогда вместо оплаты — «заказ отменён:
- * оплата не поступила» и «Оформить заново», без обещания «мы свяжемся», и
- * заголовок «Заказ отменён», а не «Заказ принят» над этой отменой (2б1, П-3).
- *
- * Пока заказ не прочитан, — `false`: статус знает только браузер (ключ к
- * заказу лежит в нём), сервер рисует «Заказ принят», и первая отрисовка с
- * ним совпадает. Заказ без онлайн-оплаты — блока отмены нет, заголовок прежний.
- */
-export function doneCancelled(
-  paymentMethod: string | undefined,
-  text: ReturnType<typeof donePayView>['text'] | undefined,
-): boolean {
-  return (paymentMethod === 'card' || paymentMethod === 'sbp') && text === 'cancelled'
 }
 
 /**
@@ -502,8 +486,8 @@ export function payTextShown(text: string, buttonSays: boolean): boolean {
  * «счётом»): кнопки «Оплатить» не будет, и над её местом — «заказ сохранён,
  * магазин свяжется с вами» (docs/21 §4).
  *
- * `cancelled` — заказ отменён, не дождавшись денег (`cancelledUnpaid`):
- * «заказ отменён: оплата не поступила» и «Оформить заново», без опроса.
+ * `cancelled` — заказ отменён: без опроса и без «Оплатить»; что сказать —
+ * `cancelKind`.
  */
 export function orderPayNote(args: {
   paymentStatus: string
@@ -520,7 +504,7 @@ export function orderPayNote(args: {
   poll: boolean
 } {
   // Отмена — итог: признак отказа в адресе и стадия опроса после неё не важны.
-  if (cancelledUnpaid(args)) return { text: 'cancelled', alert: false, lock: false, poll: false }
+  if (args.status === 'cancelled') return { text: 'cancelled', alert: false, lock: false, poll: false }
   if (args.none) return { text: 'unavailable', alert: false, lock: false, poll: false }
   if (args.flag === 'failed' || args.paymentStatus === 'failed') {
     return { text: 'failed', alert: args.flag === 'failed', lock: false, poll: false }
@@ -539,15 +523,33 @@ export function orderPayNote(args: {
 /* ─── Заказ отменён ────────────────────────────────────────────────────── */
 
 /**
- * Заказ отменён, а денег по нему нет. Так админка закрывает неоплаченный
- * онлайн-заказ сама — через два часа после создания или последней ссылки
- * (docs/21 §2, с 04.11.2026): `status: cancelled` при `paymentStatus`
- * `pending`/`failed`. Витрине — «Заказ отменён: оплата не поступила» и путь
- * оформить заново, а не «ждём банк» и «Оплатить» (оплатить его админка уже
- * не даст, 409). Деньги пришли (`paid`) — это не «не поступила».
+ * Что сказать об отменённом заказе (`status: cancelled`) — на «заказ принят»
+ * и на странице заказа. Не отменён — `null`. Заголовок «заказ принят» —
+ * «Заказ отменён» у всех четырёх, кнопки «Оплатить» нет ни у одного (оплатить
+ * закрытый заказ админка не даст, 409).
+ *
+ *   • `refund` — деньги пришли (`paid`), а заказ отменён: так приходит заказ,
+ *     оплаченный через Продамус, — у него нет API возврата, и магазин
+ *     возвращает деньги руками (docs/21 §4, пачка 7 админки, с 04.11.2026).
+ *     «Оплата не поступила» тут — неправда: «деньги вернём» и контакты;
+ *   • `refunded` — возврат отмечен в админке: «деньги возвращены»;
+ *   • `unpaid` — онлайн-заказ (`card`/`sbp`) без денег: так админка закрывает
+ *     неоплаченный заказ сама через два часа (docs/21 §2) — «оплата не
+ *     поступила» и путь оформить заново;
+ *   • `closed` — заказ без онлайн-оплаты («счётом», при получении): платить
+ *     онлайн не предлагали, и «оплата не поступила» было бы неправдой —
+ *     просто «заказ отменён».
+ *
+ * Деньги, которые банк только держит (`authorized`), — ещё не деньги
+ * магазина: при отмене банк их отпустит, это `unpaid`.
  */
-export function cancelledUnpaid(order: { status?: string; paymentStatus: string }): boolean {
-  return order.status === 'cancelled' && order.paymentStatus !== 'paid'
+export type CancelKind = 'refund' | 'refunded' | 'unpaid' | 'closed'
+
+export function cancelKind(order: { status?: string; paymentStatus: string; paymentMethod?: string }): CancelKind | null {
+  if (order.status !== 'cancelled') return null
+  if (order.paymentStatus === 'paid') return 'refund'
+  if (order.paymentStatus === 'refunded') return 'refunded'
+  return order.paymentMethod === 'card' || order.paymentMethod === 'sbp' ? 'unpaid' : 'closed'
 }
 
 /**
