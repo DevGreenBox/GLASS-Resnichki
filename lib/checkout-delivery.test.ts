@@ -27,6 +27,7 @@ import {
   servedOnline,
   totalHasDelivery,
   typeCity,
+  withoutPostamats,
   type CityHints,
   type DeliveryForm,
 } from './checkout-delivery.ts'
@@ -331,6 +332,30 @@ describe('pvzState — блок «Пункт выдачи»', () => {
   it('есть из чего выбрать — выбирайте; выбран — готово', () => {
     assert.equal(pvzState({ cityCode: 44, pvzCode: '', loaded: loaded(44, P) }), 'pick')
     assert.equal(pvzState({ cityCode: 44, pvzCode: 'P44-1', loaded: loaded(44, P) }), 'chosen')
+  })
+})
+
+describe('withoutPostamats — постаматы покупателю не показываем', () => {
+  const point = (code: string, kind: 'pvz' | 'postamat' | null) => ({
+    code,
+    name: code,
+    address: `Москва, ${code}`,
+    workTime: null,
+    kind,
+  })
+
+  it('постаматы уходят, пункты с сотрудником и пункты без типа остаются — в прежнем порядке', () => {
+    const list = [point('A', 'pvz'), point('B', 'postamat'), point('C', null), point('D', 'postamat'), point('E', 'pvz')]
+    assert.deepEqual(
+      withoutPostamats(list).map((p) => p.code),
+      ['A', 'C', 'E'],
+    )
+  })
+
+  it('в городе одни постаматы — список пуст, и блок тот же, что «пунктов нет» (предложение курьера)', () => {
+    const left = withoutPostamats([point('B', 'postamat'), point('D', 'postamat')])
+    assert.deepEqual(left, [])
+    assert.equal(pvzState({ cityCode: 44, pvzCode: '', loaded: { city: 44, points: left, failed: false } }), 'empty')
   })
 })
 

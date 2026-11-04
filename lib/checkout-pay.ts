@@ -431,7 +431,7 @@ export function donePayView(args: {
   flag: PaymentFlag
   stage: PollStage
   none?: boolean
-  /** Статус заказа: `cancelled` — заказ закрыт, платить уже нечего. */
+  /** Статус заказа: `cancelled` и `refunded` — заказ закрыт, платить уже нечего. */
   status?: string
 }): {
   text: 'paid' | 'failed' | 'notOpened' | 'unpaid' | 'pending' | 'pendingLong' | 'stale' | 'unavailable' | 'cancelled'
@@ -446,7 +446,7 @@ export function donePayView(args: {
       : stage === 'slow'
         ? { text: 'pendingLong', poll: true, lock }
         : { text: 'stale', poll: false, lock }
-  if (args.status === 'cancelled') return { text: 'cancelled', poll: false, lock: false }
+  if (closedOrder(args.status)) return { text: 'cancelled', poll: false, lock: false }
   if (status === 'paid') return { text: 'paid', poll: false, lock: false }
   // Деньги уже у банка: подтверждение в пути, что бы ни случилось со ссылкой.
   if (status === 'authorized') return waiting()
@@ -495,7 +495,7 @@ export function orderPayNote(args: {
   flag: PaymentFlag
   stage: PollStage
   none?: boolean
-  /** Статус заказа: `cancelled` — заказ закрыт, платить уже нечего. */
+  /** Статус заказа: `cancelled` и `refunded` — заказ закрыт, платить уже нечего. */
   status?: string
 }): {
   text: 'failed' | 'returned' | 'stale' | 'unpaid' | 'unavailable' | 'cancelled'
@@ -504,7 +504,7 @@ export function orderPayNote(args: {
   poll: boolean
 } {
   // Отмена — итог: признак отказа в адресе и стадия опроса после неё не важны.
-  if (args.status === 'cancelled') return { text: 'cancelled', alert: false, lock: false, poll: false }
+  if (closedOrder(args.status)) return { text: 'cancelled', alert: false, lock: false, poll: false }
   if (args.none) return { text: 'unavailable', alert: false, lock: false, poll: false }
   if (args.flag === 'failed' || args.paymentStatus === 'failed') {
     return { text: 'failed', alert: args.flag === 'failed', lock: false, poll: false }
@@ -523,10 +523,19 @@ export function orderPayNote(args: {
 /* ─── Заказ отменён ────────────────────────────────────────────────────── */
 
 /**
+ * Заказ закрыт: отменён (`cancelled`) или возвращён (`refunded`). Платить уже
+ * нечего — ни опроса, ни «Оплатить» (как `isPayable` и `shopContacts`).
+ * Возвращённый витрина показывает как отменённый с возвратом (`cancelKind`).
+ */
+function closedOrder(status: string | undefined): boolean {
+  return status === 'cancelled' || status === 'refunded'
+}
+
+/**
  * Что сказать об отменённом заказе (`status: cancelled`) — на «заказ принят»
- * и на странице заказа. Не отменён — `null`. Заголовок «заказ принят» —
- * «Заказ отменён» у всех четырёх, кнопки «Оплатить» нет ни у одного (оплатить
- * закрытый заказ админка не даст, 409).
+ * и на странице заказа. Не отменён и не возвращён — `null`. Заголовок «заказ
+ * принят» — «Заказ отменён» у всех, кнопки «Оплатить» нет ни у одного
+ * (оплатить закрытый заказ админка не даст, 409).
  *
  *   • `refund` — деньги пришли (`paid`), а заказ отменён: так приходит заказ,
  *     оплаченный через Продамус, — у него нет API возврата, и магазин
@@ -542,14 +551,36 @@ export function orderPayNote(args: {
  *
  * Деньги, которые банк только держит (`authorized`), — ещё не деньги
  * магазина: при отмене банк их отпустит, это `unpaid`.
+ *
+ * Заказ возвращён (`status: refunded`) — отдельного блока у витрины нет, он
+ * показывается как отменённый с возвратом:
+ *   • `returnRefund` — деньги ещё у магазина (`paid`): «заказ возвращён,
+ *     деньги вернём» и контакты;
+ *   • `returnRefunded` — любая другая оплата: «заказ возвращён, деньги
+ *     возвращены».
  */
-export type CancelKind = 'refund' | 'refunded' | 'unpaid' | 'closed'
+export type CancelKind = 'refund' | 'refunded' | 'unpaid' | 'closed' | 'returnRefund' | 'returnRefunded'
 
 export function cancelKind(order: { status?: string; paymentStatus: string; paymentMethod?: string }): CancelKind | null {
+  if (order.status === 'refunded') return order.paymentStatus === 'paid' ? 'returnRefund' : 'returnRefunded'
   if (order.status !== 'cancelled') return null
   if (order.paymentStatus === 'paid') return 'refund'
   if (order.paymentStatus === 'refunded') return 'refunded'
   return order.paymentMethod === 'card' || order.paymentMethod === 'sbp' ? 'unpaid' : 'closed'
+}
+
+/**
+ * Ячейка «Оплата» на странице заказа — своя подпись вместо подписи админки,
+ * когда та спорит с блоком отмены: у отменённого оплаченного заказа админка
+ * пишет «Оплачен», а рядом стоит «деньги вернём». `refundDue` — «Ожидает
+ * возврата» (`refund`, `returnRefund`), `refunded` — «Возвращено» (`refunded`,
+ * `returnRefunded`). `null` — подпись админки как есть.
+ */
+export function paymentCell(order: { status?: string; paymentStatus: string; paymentMethod?: string }): 'refundDue' | 'refunded' | null {
+  const kind = cancelKind(order)
+  if (kind === 'refund' || kind === 'returnRefund') return 'refundDue'
+  if (kind === 'refunded' || kind === 'returnRefunded') return 'refunded'
+  return null
 }
 
 /**

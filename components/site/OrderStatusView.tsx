@@ -9,7 +9,7 @@ import { useStore } from '@/components/StoreProvider'
 import { orderCountry, orderToken, saveOrder } from '@/lib/orders-store'
 import type { ApiErrorCode, CountryProviders, OrderState } from '@/lib/checkout'
 import { NO_COUNTRY_PROVIDERS, isApiError, isPayable } from '@/lib/checkout'
-import { cancelKind, orderPayNote, paymentFlag, pollStep, providersFor, shopContacts } from '@/lib/checkout-pay'
+import { cancelKind, orderPayNote, paymentCell, paymentFlag, pollStep, providersFor, shopContacts } from '@/lib/checkout-pay'
 import { usePageRestore } from '@/lib/page-restore'
 import { OrderCancelled } from '@/components/site/OrderCancelled'
 import { PayButton } from '@/components/site/PayButton'
@@ -167,6 +167,9 @@ export function OrderStatusView({
   // Заказ отменён — что сказать о деньгах, решает оплата и способ: «оплата не
   // поступила» только у онлайн-заказа без денег.
   const cancelled = state.kind === 'ok' ? cancelKind(state.order) : null
+  // Ячейка «Оплата» у закрытого заказа — в лад с блоком отмены, а не админское
+  // «Оплачен» рядом с «деньги вернём».
+  const payCell = state.kind === 'ok' ? paymentCell(state.order) : null
 
   // Тихое перечитывание: сбой связи здесь не заменяет заказ ошибкой — на
   // экране остаётся прежний статус, а следующая попытка будет через шаг.
@@ -232,10 +235,12 @@ export function OrderStatusView({
         <div className="mt-10 grid gap-12 lg:grid-cols-12 lg:gap-[var(--col-gap)]">
           <div className="lg:col-span-7">
             {/* Подписи статусов приходят из админки: она ведёт их список, и
-                своя карта статусов на витрине разошлась бы с ней молча. */}
+                своя карта статусов на витрине разошлась бы с ней молча. Кроме
+                «Оплаты» у отменённого или возвращённого заказа с деньгами
+                (`paymentCell`): там своя — «Ожидает возврата» или «Возвращено». */}
             <dl className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
               <Cell label={s.state} value={state.order.statusLabel} strong />
-              <Cell label={s.payment} value={state.order.paymentStatusLabel} />
+              <Cell label={s.payment} value={payCell ? s[payCell] : state.order.paymentStatusLabel} />
               <Cell label={s.shipping} value={state.order.deliveryStatusLabel} />
               {state.order.delivery.city ? (
                 <Cell label={s.city} value={state.order.delivery.city} />

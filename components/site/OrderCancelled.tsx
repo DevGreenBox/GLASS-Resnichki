@@ -19,7 +19,10 @@ import { SellerContacts } from '@/components/site/SellerContacts'
  *   • деньги пришли, а заказ отменён (Продамус, возврат руками магазина) —
  *     «деньги вернём» и контакты магазина: если не пришли, спросить есть кого;
  *   • возврат отмечен — «деньги возвращены»;
- *   • заказ без онлайн-оплаты — просто «Заказ отменён».
+ *   • заказ без онлайн-оплаты — просто «Заказ отменён»;
+ *   • заказ возвращён (`status: refunded`) — «Заказ возвращён» и, как у
+ *     отмены, «деньги возвращены» или, пока деньги у магазина, «деньги вернём»
+ *     с контактами.
  * Раньше «оплата не поступила» стояло у любой отмены — и у оплаченного
  * заказа, и у заказа «счётом», которого онлайн никто не оплачивал.
  *
@@ -51,13 +54,15 @@ export function OrderCancelled({
     refund: p.cancelledRefund,
     refunded: p.cancelledRefunded,
     closed: p.cancelledPlain,
+    returnRefund: p.returnRefund,
+    returnRefunded: p.returnRefunded,
   }[kind]
 
   return (
     <div className="max-w-xl">
       <p className="t-lead">{text}</p>
       {kind === 'unpaid' ? <p className="t-label t-muted mt-3">{p.cancelledNote}</p> : null}
-      {kind === 'refund' ? <SellerContacts lang={lang} contacts={contacts} /> : null}
+      {kind === 'refund' || kind === 'returnRefund' ? <SellerContacts lang={lang} contacts={contacts} /> : null}
       {back.found > 0 ? (
         <button
           type="button"

@@ -4,10 +4,15 @@
  * Код города обязателен — это требование админки, и оно разумное: список ПВЗ
  * по всей стране бессмыслен и тяжёл. Поэтому пункт выдачи на витрине можно
  * выбрать только после города.
+ *
+ * Постаматы в ответ не попадают (`withoutPostamats`): админка оформляет
+ * накладную на любой пункт тарифом 136 «склад-склад», а постамату нужен 368
+ * «склад-постамат». Админка научится тарифу постамата — фильтр убрать.
  */
 
 import { admik, errJson, failJson, okJson } from '@/lib/admik'
 import type { CdekPvz } from '@/lib/checkout'
+import { withoutPostamats } from '@/lib/checkout-delivery'
 
 export const dynamic = 'force-dynamic'
 
@@ -36,5 +41,6 @@ export async function GET(request: Request): Promise<Response> {
       kind: typeof p.type === 'string' && Object.hasOwn(KINDS, p.type) ? KINDS[p.type] : null,
     }))
     .filter((p) => p.code && p.address)
-  return okJson(points)
+  // Тариф 136 ≠ постамат: заказ туда СДЭК, вероятно, не примет — не предлагаем.
+  return okJson(withoutPostamats(points))
 }

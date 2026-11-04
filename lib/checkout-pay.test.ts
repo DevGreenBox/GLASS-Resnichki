@@ -20,6 +20,7 @@ import {
   payLock,
   payStartProvider,
   payTextShown,
+  paymentCell,
   paymentFlag,
   paymentCountry,
   paymentInitRequest,
@@ -433,6 +434,12 @@ describe('donePayView: «заказ принят» после оформлени
     assert.deepEqual(donePayView({ ...base, status: 'cancelled', paymentStatus: 'refunded' }), off)
     assert.deepEqual(donePayView({ ...base, status: 'cancelled', paymentStatus: 'authorized' }), off)
   })
+  it('заказ возвращён (status: refunded) — тоже отмена: без «заказ оплачен» и без опроса', () => {
+    const off = { text: 'cancelled', poll: false, lock: false }
+    for (const paymentStatus of ['refunded', 'paid', 'pending']) {
+      assert.deepEqual(donePayView({ ...base, status: 'refunded', paymentStatus }), off, paymentStatus)
+    }
+  })
   it('статус не «отменён» — решает оплата, как раньше', () => {
     assert.deepEqual(donePayView({ ...base, status: 'new' }), { text: 'pending', poll: true, lock: true })
   })
@@ -463,7 +470,7 @@ describe('cancelKind: что сказать об отменённом заказ
   })
 
   it('не отменён — не отмена, какой бы ни была оплата', () => {
-    for (const status of ['new', 'awaiting_payment', 'paid', 'refunded', undefined]) {
+    for (const status of ['new', 'awaiting_payment', 'paid', 'shipped', undefined]) {
       assert.equal(cancelKind({ status, paymentStatus: 'pending', paymentMethod: 'card' }), null, String(status))
     }
     assert.equal(cancelKind(order('paid', 'card', 'new')), null)
@@ -498,6 +505,33 @@ describe('cancelKind: что сказать об отменённом заказ
   it('деньги важнее способа: оплаченный «счётом» и отменённый — тоже «деньги вернём»', () => {
     assert.equal(cancelKind(order('paid', 'invoice')), 'refund')
     assert.equal(cancelKind(order('refunded', 'cod')), 'refunded')
+  })
+
+  it('заказ возвращён (status: refunded) — как отмена с возвратом: «деньги возвращены», при paid — «деньги вернём»', () => {
+    assert.equal(cancelKind(order('refunded', 'card', 'refunded')), 'returnRefunded')
+    assert.equal(cancelKind(order('refunded', 'cod', 'refunded')), 'returnRefunded')
+    assert.equal(cancelKind(order('pending', 'cod', 'refunded')), 'returnRefunded')
+    assert.equal(cancelKind(order('paid', 'card', 'refunded')), 'returnRefund')
+    assert.equal(cancelKind(order('paid', 'invoice', 'refunded')), 'returnRefund')
+  })
+})
+
+describe('paymentCell: ячейка «Оплата» у закрытого заказа', () => {
+  const order = (status: string, paymentStatus: string) => ({ status, paymentStatus, paymentMethod: 'card' })
+
+  it('отменён, деньги пришли — «Ожидает возврата», а не админское «Оплачен» рядом с «деньги вернём»', () => {
+    assert.equal(paymentCell(order('cancelled', 'paid')), 'refundDue')
+  })
+  it('отменён, возврат отмечен — «Возвращено»', () => {
+    assert.equal(paymentCell(order('cancelled', 'refunded')), 'refunded')
+  })
+  it('возвращён (status: refunded) — так же: при paid «Ожидает возврата», иначе «Возвращено»', () => {
+    assert.equal(paymentCell(order('refunded', 'paid')), 'refundDue')
+    assert.equal(paymentCell(order('refunded', 'refunded')), 'refunded')
+  })
+  it('отменён без денег и открытый заказ — подпись админки', () => {
+    for (const ps of ['pending', 'failed', 'authorized']) assert.equal(paymentCell(order('cancelled', ps)), null, ps)
+    for (const ps of ['pending', 'paid', 'refunded']) assert.equal(paymentCell(order('new', ps)), null, ps)
   })
 })
 
@@ -575,6 +609,12 @@ describe('orderPayNote: страница заказа с кнопкой «Опл
     // Оплаченный и отменённый — тоже отмена: «деньги вернём», а не тревога и не опрос.
     assert.deepEqual(orderPayNote({ ...base, status: 'cancelled', paymentStatus: 'paid', flag: 'failed' }), off)
     assert.deepEqual(orderPayNote({ ...base, status: 'cancelled', flag: null, none: true }), off)
+  })
+  it('заказ возвращён (status: refunded) — как отменён: без тревоги и без опроса', () => {
+    const off = { text: 'cancelled', alert: false, lock: false, poll: false }
+    for (const paymentStatus of ['refunded', 'paid', 'pending']) {
+      assert.deepEqual(orderPayNote({ ...base, status: 'refunded', paymentStatus, flag: 'return' }), off, paymentStatus)
+    }
   })
 })
 

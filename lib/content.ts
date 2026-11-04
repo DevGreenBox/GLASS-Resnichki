@@ -507,6 +507,13 @@ type Dict = {
       notFound: string
       noToken: string
       retry: string
+      /**
+       * Ячейка «Оплата» закрытого заказа вместо подписи админки (lib/checkout-pay,
+       * `paymentCell`): деньги пришли, а заказ отменён или возвращён — «Ожидает
+       * возврата», а не «Оплачен» рядом с «деньги вернём»; возврат отмечен — «Возвращено».
+       */
+      refundDue: string
+      refunded: string
     }
     /** Онлайн-оплата: итог после банка и повторная попытка. */
     pay: {
@@ -550,6 +557,10 @@ type Dict = {
       cancelledRefunded: string
       /** Отменён заказ без онлайн-оплаты («счётом», при получении). */
       cancelledPlain: string
+      /** Заказ возвращён (`status: refunded`), деньги ещё у магазина (`paid`). Рядом контакты магазина. */
+      returnRefund: string
+      /** Заказ возвращён (`status: refunded`), деньги возвращены. */
+      returnRefunded: string
       /** «Оформить заново» — позиции отменённого заказа обратно в корзину. */
       reorder: string
       /**
@@ -1074,6 +1085,8 @@ const ru: Dict = {
       notFound: 'Заказ не найден. Проверьте номер или откройте ссылку из письма — в ней есть ключ доступа.',
       noToken: 'Этот заказ оформлен в другом браузере. Откройте ссылку из письма о заказе.',
       retry: 'Попробовать ещё раз',
+      refundDue: 'Ожидает возврата',
+      refunded: 'Возвращено',
     },
     pay: {
       pay: 'Оплатить заказ',
@@ -1097,6 +1110,9 @@ const ru: Dict = {
         'Заказ отменён. Деньги вернём на карту — обычно в течение нескольких дней; если не пришли — свяжитесь с магазином.',
       cancelledRefunded: 'Заказ отменён, деньги возвращены.',
       cancelledPlain: 'Заказ отменён.',
+      returnRefund:
+        'Заказ возвращён. Деньги вернём на карту — обычно в течение нескольких дней; если не пришли — свяжитесь с магазином.',
+      returnRefunded: 'Заказ возвращён, деньги возвращены.',
       reorder: 'Оформить заново',
       errReview:
         'Оплата по заказу проверяется — не платите повторно. Если вопрос не решится в течение дня, свяжитесь с магазином.',
@@ -1608,6 +1624,8 @@ const en: Dict = {
       notFound: 'Order not found. Check the number or open the link from the email — it carries the access key.',
       noToken: 'This order was placed in another browser. Open the link from the order email.',
       retry: 'Try again',
+      refundDue: 'Awaiting refund',
+      refunded: 'Refunded',
     },
     pay: {
       pay: 'Pay for the order',
@@ -1631,6 +1649,9 @@ const en: Dict = {
         'The order was cancelled. We will refund the money to your card — usually within a few days; if it has not arrived, contact the shop.',
       cancelledRefunded: 'The order was cancelled, the money has been refunded.',
       cancelledPlain: 'The order was cancelled.',
+      returnRefund:
+        'The order was returned. We will refund the money to your card — usually within a few days; if it has not arrived, contact the shop.',
+      returnRefunded: 'The order was returned, the money has been refunded.',
       reorder: 'Order again',
       errReview:
         'The payment for this order is being checked — do not pay again. If it is not resolved within a day, contact the shop.',
@@ -2142,6 +2163,8 @@ const ar: Dict = {
       notFound: 'لم يُعثر على الطلب. تحقّق من الرقم أو افتح الرابط من البريد — فيه مفتاح الوصول.',
       noToken: 'هذا الطلب أُنشئ في متصفّح آخر. افتح الرابط من بريد الطلب.',
       retry: 'إعادة المحاولة',
+      refundDue: 'بانتظار الاسترداد',
+      refunded: 'تم الاسترداد',
     },
     pay: {
       pay: 'ادفع ثمن الطلب',
@@ -2165,6 +2188,9 @@ const ar: Dict = {
         'أُلغي الطلب. سنعيد المبلغ إلى بطاقتك — عادةً خلال بضعة أيام؛ وإن لم يصل فتواصل مع المتجر.',
       cancelledRefunded: 'أُلغي الطلب، وأُعيد المبلغ.',
       cancelledPlain: 'أُلغي الطلب.',
+      returnRefund:
+        'أُرجع الطلب. سنعيد المبلغ إلى بطاقتك — عادةً خلال بضعة أيام؛ وإن لم يصل فتواصل مع المتجر.',
+      returnRefunded: 'أُرجع الطلب، وأُعيد المبلغ.',
       reorder: 'اطلب من جديد',
       errReview:
         'الدفع لهذا الطلب قيد المراجعة — لا تدفع مرة أخرى. إذا لم تُحلّ المسألة خلال يوم فتواصل مع المتجر.',
