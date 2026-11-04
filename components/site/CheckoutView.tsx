@@ -10,7 +10,6 @@ import {
   COUNTRIES,
   SHOP_CURRENCY,
   chargeAmounts,
-  countryLabel,
   countryTo,
   formatAmount,
   formatLength,
@@ -60,6 +59,7 @@ import {
 import { usePageRestore } from '@/lib/page-restore'
 import {
   CITY_MIN,
+  chargeOnButton,
   cityExample,
   cityLabel,
   cityProblem,
@@ -75,6 +75,7 @@ import {
   quoteBody,
   servedOnline,
   totalHasDelivery,
+  totalNote,
   typeCity,
   type CityHints,
   type DeliveryForm,
@@ -780,8 +781,13 @@ export function CheckoutView({
   })()
 
   // Цены на витрине не в рублях — кнопка называет сумму списания: на ней
-  // покупатель и соглашается платить (аудит B-03).
-  const withCharge = (text: string) => (totalLine?.approx ? `${text} · ${totalLine.charge}` : text)
+  // покупатель и соглашается платить (аудит B-03). Только с посчитанной
+  // доставкой: до выбора города итог без неё — не та сумма (`chargeOnButton`).
+  const withCharge = (text: string) =>
+    totalLine?.approx && chargeOnButton(line) ? `${text} · ${totalLine.charge}` : text
+  // Под итогом: «банк спишет рубли» — только где оплата на сайте; в страну
+  // через менеджера сумму и способ оплаты называет он (`totalNote`).
+  const note = totalNote(country, currency !== SHOP_CURRENCY)
 
   // Расчёт не пришёл — это не отказ заказа: `errNetwork` говорит о повторной
   // отправке заказа, которой здесь не было.
@@ -909,7 +915,9 @@ export function CheckoutView({
 
             {/* Страна — здесь же, а не только в подвале: от неё зависят
                 подсказки городов и то, оформляется ли заказ на сайте. Смена
-                сбрасывает город и пункт выдачи (см. `Place`). */}
+                сбрасывает город и пункт выдачи (см. `Place`). В подписи —
+                одно название, как в подвале: валюту можно сменить в шапке, и
+                «Россия · RUB» рядом с ценами в AED читалось противоречием (П3, З-5). */}
             <div className="mt-6 max-w-md">
               <Select
                 label={t.cart.country}
@@ -917,7 +925,7 @@ export function CheckoutView({
                 boxed
                 value={country}
                 onChange={setCountry}
-                options={COUNTRIES.map((x) => ({ value: x.code, label: countryLabel(x, lang) }))}
+                options={COUNTRIES.map((x) => ({ value: x.code, label: x.name[lang] }))}
               />
             </div>
 
@@ -1345,7 +1353,9 @@ export function CheckoutView({
             {totalLine?.approx ? (
               <p className="t-label t-muted pt-2 text-end">{c.approx.replace('{sum}', totalLine.approx)}</p>
             ) : null}
-            {currency !== SHOP_CURRENCY ? (
+            {note === 'manager' ? (
+              <p className="t-label t-muted pt-2">{c.managerNote}</p>
+            ) : note === 'bank' ? (
               <p className="t-label t-muted pt-2">{c.currencyNote.replace('{cur}', currency)}</p>
             ) : null}
 

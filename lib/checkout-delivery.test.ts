@@ -7,6 +7,7 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   PVZ_PAGE,
+  chargeOnButton,
   cityExample,
   cityLabel,
   cityProblem,
@@ -26,11 +27,13 @@ import {
   quoteBody,
   servedOnline,
   totalHasDelivery,
+  totalNote,
   typeCity,
   withoutPostamats,
   type CityHints,
   type DeliveryForm,
 } from './checkout-delivery.ts'
+import { CONTENT } from './content.ts'
 
 const items = [{ slug: 'test-lash-mix', sku: 'TLM-11C', qty: 1 }]
 const courier = (cityCode: number | null): DeliveryForm => ({ type: 'courier', cityCode, pvzCode: '' })
@@ -389,6 +392,57 @@ describe('totalHasDelivery — подпись «Итого»', () => {
     assert.equal(totalHasDelivery({ kind: 'city' }), false)
     assert.equal(totalHasDelivery({ kind: 'pvz' }), false)
     assert.equal(totalHasDelivery({ kind: 'unknown' }), false)
+  })
+})
+
+/**
+ * Кнопка оформления называет сумму списания (цены не в рублях). До выбора
+ * города она называла итог без доставки — «Перейти к оплате · 1 290 ₽», а
+ * спишут 1 640 ₽ (живая проверка П3, З-4).
+ */
+describe('chargeOnButton — сумма на кнопке оформления', () => {
+  it('доставка посчитана или бесплатна — сумма на кнопке', () => {
+    assert.equal(chargeOnButton({ kind: 'cost', amount: 350 }), true)
+    assert.equal(chargeOnButton({ kind: 'free' }), true)
+  })
+  it('до выбора города и пункта, пока считается и когда не посчиталась — без суммы', () => {
+    assert.equal(chargeOnButton({ kind: 'city' }), false)
+    assert.equal(chargeOnButton({ kind: 'pvz' }), false)
+    assert.equal(chargeOnButton({ kind: 'pending' }), false)
+    assert.equal(chargeOnButton({ kind: 'unknown' }), false)
+  })
+  it('сценарий П3: Москва ещё не выбрана — без суммы, выбрана и посчитана — с суммой', () => {
+    assert.equal(chargeOnButton(deliveryLine(courier(null), quote(0))), false)
+    assert.equal(chargeOnButton(deliveryLine(courier(44), null)), false)
+    assert.equal(chargeOnButton(deliveryLine(courier(44), quote(350))), true)
+  })
+})
+
+/**
+ * Подпись под итогом корзины и оформления. В страну «через менеджера» (ОАЭ,
+ * Испания…) стояло «Банк спишет рубли…», хотя онлайн-оплаты туда нет (П3, З-1).
+ */
+describe('totalNote — подпись под итогом по стране', () => {
+  it('страна через менеджера — «согласует менеджер», а не «банк спишет рубли», в любой валюте', () => {
+    for (const code of ['AE', 'ES', 'TR', 'UZ', 'AZ', 'TJ']) {
+      assert.equal(totalNote(code, true), 'manager', code)
+      assert.equal(totalNote(code, false), 'manager', code)
+    }
+  })
+  it('страна на сайте, цены не в рублях — «банк спишет рубли»', () => {
+    for (const code of ['RU', 'BY', 'KZ', 'AM', 'KG']) assert.equal(totalNote(code, true), 'bank', code)
+  })
+  it('страна на сайте, цены в рублях — подписи нет', () => {
+    assert.equal(totalNote('RU', false), null)
+  })
+  it('«согласует менеджер» — на каждом языке и без обещания списания', () => {
+    for (const lang of ['ru', 'en', 'ar'] as const) {
+      const note = CONTENT[lang].checkout.managerNote
+      assert.ok(note.trim(), lang)
+      assert.notEqual(note, CONTENT[lang].checkout.currencyNote, lang)
+    }
+    assert.doesNotMatch(CONTENT.ru.checkout.managerNote, /рубл|спишет|банк/i)
+    assert.doesNotMatch(CONTENT.en.checkout.managerNote, /roubl|charge|bank/i)
   })
 })
 

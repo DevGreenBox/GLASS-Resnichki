@@ -41,6 +41,23 @@ export function servedOnline(country: string): boolean {
   return ONLINE_COUNTRIES.has(country)
 }
 
+/**
+ * Подпись под итогом корзины и оформления.
+ *
+ * - `manager` — заказ в страну принимает менеджер (`servedOnline`): оплаты на
+ *   сайте у неё нет, сумму и способ оплаты называет он. Раньше и здесь стояло
+ *   «Банк спишет рубли…» — обещание списания картой, которого не будет (П3, З-1).
+ * - `bank` — цены на витрине не в рублях (`foreignPrices`): банк спишет рубли и
+ *   пересчитает их по своему курсу.
+ * - `null` — подписи нет: заказ на сайте, цены в рублях.
+ */
+export type TotalNote = 'bank' | 'manager' | null
+
+export function totalNote(country: string, foreignPrices: boolean): TotalNote {
+  if (!servedOnline(country)) return 'manager'
+  return foreignPrices ? 'bank' : null
+}
+
 /* ─── Куда везти ───────────────────────────────────────────────────────── */
 
 /**
@@ -410,4 +427,13 @@ export function deliveryLine(
 /** Входит ли доставка в «Итого». Нет — подпись «Итого без доставки». */
 export function totalHasDelivery(line: DeliveryLine): boolean {
   return line.kind === 'cost' || line.kind === 'free' || line.kind === 'pending'
+}
+
+/**
+ * Называть ли на кнопке оформления сумму списания — только когда доставка
+ * посчитана (или бесплатна) и вошла в итог. До выбора города кнопка называла
+ * итог без доставки — «Перейти к оплате · 1 290 ₽», а спишут 1 640 ₽ (П3, З-4).
+ */
+export function chargeOnButton(line: DeliveryLine): boolean {
+  return line.kind === 'cost' || line.kind === 'free'
 }

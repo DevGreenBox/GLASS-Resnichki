@@ -164,6 +164,14 @@ export function DonePayment({
   const total = order ? chargeAmounts(order.grandTotal, order.currency, currency, lang) : null
   const approx = order && isPayable(order) ? (total?.approx ?? null) : null
 
+  // Вкладка — как заголовок: у отменённого «Заказ отменён», а не «Заказ
+  // принят» (П3). Её пишет сервер по шаблону «%s — GLASS», а статус знает
+  // только браузер — меняем в ней название страницы, шаблон остаётся. Назад
+  // не возвращаем: при уходе со страницы вкладку переписывает Next.
+  useEffect(() => {
+    if (cancelled) document.title = document.title.replace(d.title, d.cancelledTitle)
+  }, [cancelled, d.title, d.cancelledTitle])
+
   // Итог оплаты: пока заказ не прочитан или платить онлайн нечего — пусто.
   const block =
     !order || !view ? null : cancelled ? (

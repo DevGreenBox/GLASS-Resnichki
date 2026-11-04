@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import {
   PROMO_MAX,
   PROMO_REASONS,
+  promoApply,
   promoInputCode,
   promoPending,
   promoReasonOf,
@@ -219,5 +220,33 @@ describe('promoToCarry: набранный в корзине код при пе�
   })
   it('в поле тот же код (другой регистр) — уже применён, менять нечего', () => {
     assert.equal(promoToCarry('qa150', 'QA150'), null)
+  })
+})
+
+/**
+ * «Применить» в корзине очищало поле, а пустое «Применить» снимает код: второй
+ * клик, двойной клик или второй Enter молча снимали только что применённый
+ * промокод (живая проверка П3, З-2). Теперь поле, как на оформлении, держит
+ * применённый код.
+ */
+describe('promoApply: поле промокода после «Применить»', () => {
+  it('после «Применить» в поле — применённый код, а не пустота', () => {
+    assert.deepEqual(promoApply('qa150'), { promo: 'qa150', field: 'qa150' })
+    assert.deepEqual(promoApply('  qa150 '), { promo: 'qa150', field: 'qa150' })
+  })
+  it('второй клик или второй Enter — тот же код: применённый не снимается', () => {
+    const first = promoApply('qa150')
+    const second = promoApply(first.field)
+    assert.equal(second.promo, 'qa150')
+    assert.deepEqual(promoApply(second.field), second)
+  })
+  it('поле стёрто покупателем — «Применить» снимает код', () => {
+    assert.deepEqual(promoApply(''), { promo: null, field: '' })
+    assert.deepEqual(promoApply('   '), { promo: null, field: '' })
+  })
+  it('в поле после «Применить» нет «набран, но не применён»: заказ не задерживается', () => {
+    const { promo, field } = promoApply(' qa150')
+    assert.equal(promoPending(field, promo ?? ''), false)
+    assert.equal(promoToCarry(field, promo), null)
   })
 })

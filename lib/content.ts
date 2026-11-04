@@ -434,6 +434,11 @@ type Dict = {
      * рубли и пересчитает их по своему курсу. `{cur}` — код валюты витрины.
      */
     currencyNote: string
+    /**
+     * Под итогом вместо `currencyNote` — в страну, куда заказ принимает
+     * менеджер: оплаты на сайте у неё нет, и «банк спишет рубли» туда неверно.
+     */
+    managerNote: string
     /** Справочная сумма в валюте витрины под рублёвым итогом. `{sum}` — она, уже со знаком «≈». */
     approx: string
     /** Итог с доставкой, когда цены на витрине не в рублях: сумма списания, а не «итого». */
@@ -1041,6 +1046,7 @@ const ru: Dict = {
     calcDelivery: 'Считаем доставку…',
     currencyNote:
       'Банк спишет рубли. Сумма в {cur} — справочная: рубли в вашу валюту пересчитает ваш банк, по своему курсу.',
+    managerNote: 'Стоимость и способ оплаты согласует менеджер.',
     approx: '{sum} по курсу магазина',
     toPay: 'К оплате',
     submit: 'Подтвердить заказ',
@@ -1612,6 +1618,7 @@ const en: Dict = {
     calcDelivery: 'Calculating shipping…',
     currencyNote:
       'Your bank will charge roubles. The {cur} amount is for reference only: your bank converts the roubles into your currency at its own rate.',
+    managerNote: 'Our manager will confirm the total and how to pay.',
     approx: '{sum} at the shop’s rate',
     toPay: 'To pay',
     submit: 'Place the order',
@@ -2182,6 +2189,7 @@ const ar: Dict = {
     deliveryUnknown: 'تعذّر حساب الشحن إلى هذا العنوان. اختر طريقة أخرى أو راسلنا.',
     calcDelivery: 'جارٍ حساب الشحن…',
     currencyNote: 'سيخصم مصرفك المبلغ بالروبل. المبلغ بـ {cur} للاسترشاد فقط: يحوّل مصرفك الروبل إلى عملتك وفق سعره.',
+    managerNote: 'يتّفق معك مدير المتجر على التكلفة وطريقة الدفع.',
     approx: '{sum} وفق سعر المتجر',
     toPay: 'المبلغ المستحق',
     submit: 'تأكيد الطلب',

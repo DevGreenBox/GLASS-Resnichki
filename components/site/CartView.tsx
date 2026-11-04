@@ -8,7 +8,6 @@ import {
   COUNTRIES,
   SHOP_CURRENCY,
   chargeAmounts,
-  countryLabel,
   formatAmount,
   formatLength,
   type Locale,
@@ -18,9 +17,9 @@ import { useStore } from '@/components/StoreProvider'
 import { PhotoBlank } from '@/components/site/PhotoBlank'
 import { RecentOrders, useRecentOrders } from '@/components/site/RecentOrders'
 import { Select } from '@/components/site/Select'
-import { servedOnline } from '@/lib/checkout-delivery'
+import { servedOnline, totalNote } from '@/lib/checkout-delivery'
 import type { CheckoutItem, Quote } from '@/lib/checkout'
-import { PROMO_MAX, promoToCarry, promoView, samePromo, type PromoQuote } from '@/lib/checkout-pay'
+import { PROMO_MAX, promoApply, promoToCarry, promoView, samePromo, type PromoQuote } from '@/lib/checkout-pay'
 
 /**
  * Корзина.
@@ -63,7 +62,19 @@ export function CartView({ lang }: { lang: Locale }) {
   // Удаление обратимо: диалог подтверждения на каждый товар раздражает,
   // а необратимое удаление в один клик — потерянный заказ.
   const [undo, setUndo] = useState<{ id: string; variant: string; qty: number } | null>(null)
-  const [code, setCode] = useState('')
+  /*
+    Поле промокода — как на оформлении: в нём применённый код, а набирают в
+    нём следующий. Сменился применённый (прочитано хранилище, «Применить»,
+    «Убрать», другая вкладка) — поле показывает его. Подстройка в отрисовке.
+    Раньше поле пустело после «Применить», а пустое «Применить» снимает код:
+    второй клик или Enter молча снимали только что применённый (П3, З-2).
+  */
+  const [code, setCode] = useState(promo ?? '')
+  const [codeShown, setCodeShown] = useState(promo ?? '')
+  if (codeShown !== (promo ?? '')) {
+    setCodeShown(promo ?? '')
+    setCode(promo ?? '')
+  }
   const blank = PRICE_BLANK[lang]
   /*
     Ответ расчёта админки на промокод — с телом запроса (`key`) и кодом, на
@@ -168,6 +179,9 @@ export function CartView({ lang }: { lang: Locale }) {
   // Сводка — в рублях, как спишет банк; под итогом — справочно в валюте витрины.
   const rub = (value: number) => formatAmount(value, SHOP_CURRENCY, lang)
   const { charge, approx } = chargeAmounts(total, SHOP_CURRENCY, currency, lang)
+  // Под итогом: «банк спишет рубли» — только где оплата на сайте; в страну
+  // через менеджера сумму и способ оплаты называет он (`totalNote`).
+  const note = totalNote(country, currency !== SHOP_CURRENCY)
 
   /**
    * Прайса от клиента нет: у всех позиций цена 0. Раньше корзина всё равно
@@ -320,28 +334,31 @@ export function CartView({ lang }: { lang: Locale }) {
         <aside className="lg:col-span-5 lg:sticky lg:top-28 lg:self-start">
           <div className="border-t border-[var(--color-ink)] pt-6">
             {/* Страна: от неё валюта и зона доставки. Способ доставки
-                выбирают на оформлении — там же, где город. */}
+                выбирают на оформлении — там же, где город. В подписи — одно
+                название, как в подвале: валюту можно сменить в шапке, и
+                «Россия · RUB» рядом с ценами в AED читалось противоречием (П3, З-5). */}
             <Select
               label={t.cart.country}
               block
               boxed
               value={country}
               onChange={setCountry}
-              options={COUNTRIES.map((c) => ({ value: c.code, label: countryLabel(c, lang) }))}
+              options={COUNTRIES.map((c) => ({ value: c.code, label: c.name[lang] }))}
             />
 
             {/* Промокод: любой код уходит в расчёт админки, она и отвечает,
                 действует ли он (см. `promoView`). Поле после «Применить»
-                пустеет, а код с ответом встаёт строкой под ним. «Применить»
-                на пустом поле снимает применённый код — как на оформлении;
-                раньше здесь писалось «Такого промокода нет», и строкой ниже
-                стояло «QA150 · Промокод применён». */}
+                держит код (`promoApply`), а ответ встаёт строкой под ним.
+                «Применить» на поле, которое стёр покупатель, снимает код —
+                как на оформлении; раньше здесь писалось «Такого промокода
+                нет», и строкой ниже стояло «QA150 · Промокод применён». */}
             <form
               className="mt-6"
               onSubmit={(e) => {
                 e.preventDefault()
-                applyPromo(code)
-                setCode('')
+                const next = promoApply(code)
+                applyPromo(next.promo ?? '')
+                setCode(next.field)
               }}
             >
               <label className="t-label t-muted" htmlFor="promo">
@@ -435,7 +452,9 @@ export function CartView({ lang }: { lang: Locale }) {
             {approx && !priceless && !counting ? (
               <p className="t-label t-muted pt-2 text-end">{co.approx.replace('{sum}', approx)}</p>
             ) : null}
-            {currency !== SHOP_CURRENCY ? (
+            {note === 'manager' ? (
+              <p className="t-label t-muted pt-2">{co.managerNote}</p>
+            ) : note === 'bank' ? (
               <p className="t-label t-muted pt-2">{co.currencyNote.replace('{cur}', currency)}</p>
             ) : null}
 
@@ -454,10 +473,7 @@ export function CartView({ lang }: { lang: Locale }) {
                 // Код набран, а «Применить» не нажато — применяем при переходе:
                 // на оформлении он будет в поле и в расчёте, с ответом админки.
                 const carry = promoToCarry(code, promo)
-                if (carry) {
-                  applyPromo(carry)
-                  setCode('')
-                }
+                if (carry) applyPromo(carry)
               }}
             >
               {t.cart.checkout}
