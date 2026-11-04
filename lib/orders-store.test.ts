@@ -6,7 +6,7 @@
 
 import { afterEach, describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { orderCountry, orderToken, saveOrder } from './orders-store.ts'
+import { RECENT_MS, orderCountry, orderToken, pickRecent, recentOrders, saveOrder, type SavedOrder } from './orders-store.ts'
 
 /** Хранилище, к которому браузер не пускает: любое обращение бросает, как SecurityError. */
 function denyStorage() {
@@ -85,5 +85,85 @@ describe('orders-store', () => {
     saveOrder('GLS-2026-000103', '')
     assert.equal(orderToken(''), null)
     assert.equal(orderToken('GLS-2026-000103'), null)
+  })
+})
+
+/**
+ * Блок «Ваш заказ оформлен» на пустой корзине и оформлении (аудит B-07):
+ * «Назад» из банка перезагружает оформление, корзина к этому времени уже
+ * пуста, и без блока путь к только что созданному заказу терялся.
+ */
+describe('pickRecent: какие заказы назвать в блоке «Ваш заказ оформлен»', () => {
+  const now = Date.UTC(2026, 10, 4, 12, 0, 0)
+  const order = (number: string, agoMs: number): SavedOrder => ({ number, token: `tok-${number}`, at: now - agoMs })
+
+  it('заказ этого браузера за последние сутки — в блоке; старше суток — нет', () => {
+    const list = [order('GLS-A', 60_000), order('GLS-B', RECENT_MS + 60_000)]
+    assert.deepEqual(
+      pickRecent(list, now).map((o) => o.number),
+      ['GLS-A'],
+    )
+  })
+
+  it('несколько — сначала последний, и не больше трёх', () => {
+    const list = [
+      order('GLS-1', 5 * 3_600_000),
+      order('GLS-2', 60_000),
+      order('GLS-3', 3_600_000),
+      order('GLS-4', 2 * 3_600_000),
+    ]
+    assert.deepEqual(
+      pickRecent(list, now).map((o) => o.number),
+      ['GLS-2', 'GLS-3', 'GLS-4'],
+    )
+  })
+
+  it('нет заказов или время не число (испорченное хранилище) — блока нет', () => {
+    assert.deepEqual(pickRecent([], now), [])
+    const broken = { number: 'GLS-X', token: 't', at: 'вчера' } as unknown as SavedOrder
+    assert.deepEqual(pickRecent([broken], now), [])
+  })
+})
+
+describe('recentOrders: свежие заказы из хранилища браузера', () => {
+  it('читает хранилище: свежий — да, суточной давности — нет', () => {
+    const data = fakeStorage()
+    // «Сейчас» — на неделю вперёд: заказы из памяти вкладки, оставленные
+    // тестами выше, для него старше суток и в выборку не попадают.
+    const now = Date.now() + 7 * RECENT_MS
+    data.set(
+      'glass.orders.v1',
+      JSON.stringify([
+        { number: 'GLS-2026-000201', token: 'tok-201', at: now - 10 * 60_000, country: 'RU' },
+        { number: 'GLS-2026-000202', token: 'tok-202', at: now - 2 * RECENT_MS },
+      ]),
+    )
+    assert.deepEqual(
+      recentOrders(now).map((o) => o.number),
+      ['GLS-2026-000201'],
+    )
+  })
+
+  it('повторное сохранение ключа (ссылка из письма) не делает старый заказ свежим', () => {
+    const data = fakeStorage()
+    const old = Date.now() - 3 * RECENT_MS
+    data.set('glass.orders.v1', JSON.stringify([{ number: 'GLS-2026-000203', token: 'tok-203', at: old }]))
+    saveOrder('GLS-2026-000203', 'tok-203')
+    const saved = JSON.parse(data.get('glass.orders.v1') ?? '[]') as SavedOrder[]
+    assert.equal(saved[0].number, 'GLS-2026-000203')
+    assert.equal(saved[0].at, old)
+    assert.ok(!recentOrders().some((o) => o.number === 'GLS-2026-000203'))
+  })
+
+  it('новый заказ — свежий сразу после оформления', () => {
+    fakeStorage()
+    saveOrder('GLS-2026-000204', 'tok-204', 'KZ')
+    assert.equal(recentOrders()[0]?.number, 'GLS-2026-000204')
+  })
+
+  it('хранилище запрещено — свежий заказ всё равно находится, пока жива вкладка', () => {
+    denyStorage()
+    saveOrder('GLS-2026-000205', 'tok-205', 'RU')
+    assert.ok(recentOrders().some((o) => o.number === 'GLS-2026-000205'))
   })
 })

@@ -24,7 +24,7 @@ const LIMIT = 10
  * Переходы внутри сайта вкладку не перезагружают, поэтому ключ доживает и до
  * «заказ принят» после оформления.
  */
-const memory = new Map<string, { token: string; country?: string }>()
+const memory = new Map<string, { token: string; at: number; country?: string }>()
 
 /**
  * `country` — страна, с которой заказ оформляли. Способы онлайн-оплаты у
@@ -57,11 +57,17 @@ export function saveOrder(number: string, token: string, country?: string): void
   const saved = read()
   // Ссылка из письма приходит без страны: страну, сохранённую при оформлении,
   // повторное сохранение ключа не стирает.
-  const known = country || memory.get(number)?.country || saved.find((o) => o.number === number)?.country
+  const before = saved.find((o) => o.number === number)
+  const known = country || memory.get(number)?.country || before?.country
   const place = known ? { country: known } : {}
-  memory.set(number, { token, ...place })
+  // Время — первого знакомства браузера с заказом, а не последнего сохранения
+  // ключа: открытая ссылка из письма не делает недельный заказ «только что
+  // оформленным» в блоке на пустой корзине (`recentOrders`).
+  const first = before?.at ?? memory.get(number)?.at
+  const at = typeof first === 'number' && Number.isFinite(first) ? first : Date.now()
+  memory.set(number, { token, at, ...place })
   try {
-    const next = [{ number, token, at: Date.now(), ...place }, ...saved.filter((o) => o.number !== number)]
+    const next = [{ number, token, at, ...place }, ...saved.filter((o) => o.number !== number)]
     localStorage.setItem(KEY, JSON.stringify(next.slice(0, LIMIT)))
   } catch {
     /* не сохранилось — до закрытия вкладки ключ держит `memory`, дальше — ссылка из письма */
@@ -80,4 +86,43 @@ export function orderCountry(number: string): string | null {
 
 export function lastOrder(): SavedOrder | null {
   return read()[0] ?? null
+}
+
+/* ─── «Ваш заказ оформлен» ─────────────────────────────────────────────── */
+
+/**
+ * Сколько заказ считается свежим для блока «Ваш заказ оформлен»: сутки.
+ * Неоплаченный онлайн-заказ админка сама отменяет через два часа, но ссылка
+ * на заказ полезна и после: там видно, что с ним стало.
+ */
+export const RECENT_MS = 24 * 60 * 60 * 1000
+/** Больше трёх заказов блок не называет: это подсказка, а не кабинет. */
+const RECENT_LIMIT = 3
+
+/**
+ * Свежие заказы — сначала последний (аудит B-07).
+ *
+ * «Назад» со страницы банка перезагружает оформление: страницы витрины идут с
+ * `no-store`, и Chrome в bfcache их не кладёт. Корзина к этому времени уже
+ * пуста — заказ создан, — и вместо пути к нему покупатель видел «Корзина
+ * пуста». Пустая корзина и оформление называют свежие заказы этого браузера
+ * и ведут на их страницы: там «Оплатить» и статус.
+ */
+export function pickRecent(list: readonly SavedOrder[], now: number, maxAge = RECENT_MS): SavedOrder[] {
+  return list
+    .filter((o) => typeof o.at === 'number' && Number.isFinite(o.at) && now - o.at <= maxAge)
+    .sort((a, b) => b.at - a.at)
+    .slice(0, RECENT_LIMIT)
+}
+
+/**
+ * Свежие заказы браузера: из хранилища и — когда оно запрещено — из памяти
+ * вкладки. Читает localStorage: звать только в браузере, после монтирования.
+ */
+export function recentOrders(now = Date.now()): SavedOrder[] {
+  const saved = read()
+  const onlyHere = [...memory]
+    .filter(([number]) => !saved.some((o) => o.number === number))
+    .map(([number, o]) => ({ number, ...o }))
+  return pickRecent([...saved, ...onlyHere], now)
 }

@@ -428,6 +428,17 @@ type Dict = {
     promoReasons: Record<PromoReason, string>
     promoDrop: string
     /**
+     * Пустая корзина или оформление, а в браузере есть свежий заказ (аудит
+     * B-07): «Назад» из банка возвращает сюда уже без корзины. `{number}` —
+     * номер заказа.
+     */
+    recent: {
+      title: string
+      note: string
+      open: string
+      more: string
+    }
+    /**
      * Страна, куда заказ пока принимает менеджер (`servedOnline`): вместо формы
      * адреса, доставки и оплаты. `{country}` в `title` и `intro` — название после
      * предлога («в Испанию»), в `subject` — как в списке стран.
@@ -494,6 +505,17 @@ type Dict = {
       unavailable: string
       /** Подпись выбора способа у кнопки «Оплатить». */
       method: string
+      /** Заказ отменён, не дождавшись денег (автоотмена админки, docs/21 §2). */
+      cancelled: string
+      cancelledNote: string
+      /** «Оформить заново» — позиции отменённого заказа обратно в корзину. */
+      reorder: string
+      /**
+       * 409 без срока по заказу с Продамусом: деньги пришли, но заказу не
+       * засчитаны, и оплату сверяет магазин (docs/21 §4). Срока нет — без
+       * «через минуту»; рядом контакты магазина.
+       */
+      errReview: string
       errConflict: string
       /**
        * 409 без срока, когда этим способом оплату уже начинали: оплата в пути
@@ -964,6 +986,12 @@ const ru: Dict = {
       invalid_kind: 'Этот промокод не подходит к заказу.',
     },
     promoDrop: 'Уберите его — заказ оформится без скидки.',
+    recent: {
+      title: 'Ваш заказ {number} оформлен',
+      note: 'Если оплата не прошла, оплатить его можно на странице заказа — там же его статус.',
+      open: 'Перейти к заказу',
+      more: 'Ещё заказы за сутки:',
+    },
     manual: {
       title: 'Доставку в {country} пока оформляем через менеджера',
       note: 'Напишите или позвоните — менеджер посчитает доставку и расскажет, как оплатить заказ.',
@@ -1012,6 +1040,11 @@ const ru: Dict = {
       check: 'Проверить статус',
       unavailable: 'Онлайн-оплата сейчас недоступна, заказ сохранён — магазин свяжется с вами.',
       method: 'Способ оплаты',
+      cancelled: 'Заказ отменён: оплата не поступила.',
+      cancelledNote: 'Резерв товаров снят. Позиции можно вернуть в корзину и оформить заказ заново.',
+      reorder: 'Оформить заново',
+      errReview:
+        'Оплата по заказу проверяется — не платите повторно. Если вопрос не решится в течение дня, свяжитесь с магазином.',
       errConflict: 'Заказ уже оплачен или оплата идёт прямо сейчас. Обновите страницу через минуту.',
       errProgress:
         'Оплата по этому заказу уже идёт — не платите повторно. Статус на этой странице обновится, как только банк её подтвердит.',
@@ -1474,6 +1507,12 @@ const en: Dict = {
       invalid_kind: 'This promo code does not apply to the order.',
     },
     promoDrop: 'Remove it to place the order without the discount.',
+    recent: {
+      title: 'Your order {number} is placed',
+      note: 'If the payment did not go through, you can pay on the order page — its status is there too.',
+      open: 'Go to the order',
+      more: 'Other orders from the last day:',
+    },
     manual: {
       title: 'Delivery to {country} is arranged through our manager for now',
       note: 'Write or call: the manager will work out the shipping and explain how to pay for the order.',
@@ -1522,6 +1561,11 @@ const en: Dict = {
       check: 'Check status',
       unavailable: 'Online payment is not available right now. Your order is saved — the shop will contact you.',
       method: 'Payment method',
+      cancelled: 'The order was cancelled: the payment did not arrive.',
+      cancelledNote: 'The items are no longer reserved. You can put them back in the cart and place the order again.',
+      reorder: 'Order again',
+      errReview:
+        'The payment for this order is being checked — do not pay again. If it is not resolved within a day, contact the shop.',
       errConflict: 'The order is already paid or a payment is in progress. Refresh the page in a minute.',
       errProgress:
         'A payment for this order is already in progress — do not pay again. The status on this page will update as soon as the bank confirms it.',
@@ -1984,6 +2028,12 @@ const ar: Dict = {
       invalid_kind: 'رمز الخصم هذا لا ينطبق على الطلب.',
     },
     promoDrop: 'احذفه ليُنشأ الطلب دون خصم.',
+    recent: {
+      title: 'طلبك {number} مُسجَّل',
+      note: 'إذا لم يتم الدفع فيمكنك الدفع من صفحة الطلب — وفيها حالته أيضاً.',
+      open: 'الانتقال إلى الطلب',
+      more: 'طلبات أخرى خلال اليوم:',
+    },
     manual: {
       title: 'نرتّب التوصيل إلى {country} حالياً عبر مدير المتجر',
       note: 'راسلنا أو اتصل بنا: سيحسب المدير تكلفة الشحن ويشرح لك طريقة دفع الطلب.',
@@ -2032,6 +2082,11 @@ const ar: Dict = {
       check: 'تحقّق من الحالة',
       unavailable: 'الدفع الإلكتروني غير متاح الآن. طلبك محفوظ — سيتواصل معك المتجر.',
       method: 'طريقة الدفع',
+      cancelled: 'أُلغي الطلب: لم يصل الدفع.',
+      cancelledNote: 'لم تعد المنتجات محجوزة. يمكنك إعادتها إلى السلة وإنشاء الطلب من جديد.',
+      reorder: 'اطلب من جديد',
+      errReview:
+        'الدفع لهذا الطلب قيد المراجعة — لا تدفع مرة أخرى. إذا لم تُحلّ المسألة خلال يوم فتواصل مع المتجر.',
       errConflict: 'الطلب مدفوع بالفعل أو أن الدفع جارٍ الآن. حدّث الصفحة بعد دقيقة.',
       errProgress:
         'الدفع لهذا الطلب جارٍ بالفعل — لا تدفع مرة أخرى. ستتحدّث الحالة في هذه الصفحة فور تأكيد البنك.',

@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useEffect, useState } from 'react'
-import { CONTENT } from '@/lib/content'
+import { CONTENT, type Seller } from '@/lib/content'
 import { INTL_LOCALE, formatAmount, formatPrice, type Locale } from '@/lib/i18n'
 import { useStore } from '@/components/StoreProvider'
 import { orderCountry, orderToken, saveOrder } from '@/lib/orders-store'
@@ -11,6 +11,7 @@ import type { ApiErrorCode, CountryProviders, OrderState } from '@/lib/checkout'
 import { NO_COUNTRY_PROVIDERS, isApiError, isPayable } from '@/lib/checkout'
 import { orderPayNote, paymentFlag, pollStep, providersFor, shopContacts } from '@/lib/checkout-pay'
 import { usePageRestore } from '@/lib/page-restore'
+import { OrderCancelled } from '@/components/site/OrderCancelled'
 import { PayButton } from '@/components/site/PayButton'
 
 /**
@@ -58,6 +59,13 @@ async function loadOrder(number: string, token: string | null, signal: AbortSign
  * Заказ «счётом» (онлайн-оплаты у страны не было) — «магазин свяжется с
  * вами», без кнопки «Оплатить».
  *
+ * Онлайн-заказ, который админка отменила без оплаты (через два часа, docs/21
+ * §2), — «заказ отменён: оплата не поступила» и «Оформить заново»: позиции
+ * обратно в корзину. Раньше под подписью «Отменён» не было ни слова, ни пути.
+ *
+ * У кнопки «Оплатить» своё сообщение — «оплата не прошла» над ней прячется:
+ * тревога на экране одна, и та, что новее.
+ *
  * Чужой ключ и несуществующий номер дают один и тот же ответ «не найдено» —
  * так устроена админка, и иначе по разнице ответов можно перебрать номера
  * заказов.
@@ -72,11 +80,14 @@ export function OrderStatusView({
   lang,
   number,
   providers = NO_COUNTRY_PROVIDERS,
+  contacts,
 }: {
   lang: Locale
   number: string
   /** Способы онлайн-оплаты магазина по странам — для выбора у кнопки «Оплатить». */
   providers?: CountryProviders
+  /** Телефон и почта магазина — когда оплату сверяет магазин. */
+  contacts?: Pick<Seller, 'phone' | 'email'>
 }) {
   const t = CONTENT[lang]
   const s = t.checkout.status
@@ -90,6 +101,8 @@ export function OrderStatusView({
   const [polls, setPolls] = useState(0)
   /** Страница разморожена из bfcache: покупатель побывал в банке после этого признака. */
   const [restored, setRestored] = useState(false)
+  /** У кнопки «Оплатить» своё сообщение — «оплата не прошла» над ней прячем. */
+  const [buttonSays, setButtonSays] = useState(false)
   // С чем вернул эквайринг: отказ банка или просто ушли со страницы оплаты.
   const flag = restored ? null : paymentFlag(params.get('payment'))
 
@@ -140,6 +153,7 @@ export function OrderStatusView({
   const note =
     state.kind === 'ok'
       ? orderPayNote({
+          status: state.order.status,
           paymentStatus: state.order.paymentStatus,
           paymentProvider: state.order.paymentProvider,
           flag,
@@ -148,6 +162,12 @@ export function OrderStatusView({
         })
       : null
   const polling = state.kind === 'ok' && isPayable(state.order) && note?.poll === true && step.delay !== null
+  // Онлайн-заказ отменён без оплаты. Заказ «при получении», отменённый
+  // магазином, сюда не попадает: «оплата не поступила» было бы неправдой.
+  const cancelled =
+    state.kind === 'ok' &&
+    note?.text === 'cancelled' &&
+    (state.order.paymentMethod === 'card' || state.order.paymentMethod === 'sbp')
 
   // Тихое перечитывание: сбой связи здесь не заменяет заказ ошибкой — на
   // экране остаётся прежний статус, а следующая попытка будет через шаг.
@@ -235,11 +255,18 @@ export function OrderStatusView({
                 Онлайн-оплаты у заказа нет (у страны пустой список, заказ
                 «счётом») — кнопки нет, а текст говорит, что магазин свяжется
                 сам. Опрос кончился — «Проверить статус» вместо обещания. */}
-            {(isPayable(state.order) || contact) && note && pay ? (
+            {cancelled ? (
               <div className="mt-10 border-t border-[var(--color-rule)] pt-8">
-                <p className="t-lead max-w-xl" role={note.alert ? 'alert' : undefined}>
-                  {t.checkout.pay[note.text]}
-                </p>
+                <OrderCancelled lang={lang} items={state.order.items} />
+              </div>
+            ) : (isPayable(state.order) || contact) && note && pay ? (
+              <div className="mt-10 border-t border-[var(--color-rule)] pt-8">
+                {/* «Оплата не прошла» уступает место сообщению кнопки, если оно есть. */}
+                {note.text === 'failed' && buttonSays ? null : (
+                  <p className="t-lead max-w-xl" role={note.alert ? 'alert' : undefined}>
+                    {t.checkout.pay[note.text]}
+                  </p>
+                )}
                 {note.text === 'stale' ? (
                   // Перечитать сейчас и снова ждать банк — уже реже.
                   <button
@@ -261,11 +288,15 @@ export function OrderStatusView({
                     country={pay.country}
                     current={state.order.paymentProvider ?? null}
                     lock={note.lock}
+                    refused={note.text === 'failed'}
+                    contacts={contacts}
+                    onError={setButtonSays}
                     onConflict={() => {
                       // Заказ перечитываем и ждём банк заново — с частого опроса.
                       setPolls(0)
                       setAttempt((n) => n + 1)
                     }}
+                    onReview={() => setAttempt((n) => n + 1)}
                   />
                 )}
               </div>

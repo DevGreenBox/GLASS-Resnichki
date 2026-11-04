@@ -8,6 +8,7 @@ import { Footer } from '@/components/site/Footer'
 import { DonePayment } from '@/components/site/DonePayment'
 import { isOnlinePayment, paymentMethod } from '@/lib/admik'
 import { getCountryProviders } from '@/lib/admik-payments'
+import { getSeller } from '@/lib/admik-seller'
 import { NO_COUNTRY_PROVIDERS } from '@/lib/checkout'
 import { paymentFlag } from '@/lib/checkout-pay'
 
@@ -25,6 +26,11 @@ import { paymentFlag } from '@/lib/checkout-pay'
  * спрашиваем: кнопки «Оплатить» там не бывает.
  * `payment=error` ставит оформление, когда заказ создан, а ссылку на оплату
  * админка не выдала: тогда сразу «не удалось открыть оплату» и повтор.
+ *
+ * Телефон и почта продавца — для «оплата проверяется, свяжитесь с магазином»
+ * у кнопки «Оплатить»; подвал зовёт тот же `getSeller` (React `cache`), лишнего
+ * запроса нет. «Мы свяжемся с вами…» — внутри блока оплаты: у заказа, который
+ * админка отменила без оплаты, этого обещания нет.
  */
 export async function generateMetadata({
   params,
@@ -49,8 +55,9 @@ export default async function CheckoutDonePage({
   const { lang } = await params
   if (!isLocale(lang)) notFound()
   const { number, payment } = await searchParams
-  const providers =
-    number && isOnlinePayment(paymentMethod()) ? await getCountryProviders() : NO_COUNTRY_PROVIDERS
+  const online = isOnlinePayment(paymentMethod())
+  const providers = number && online ? await getCountryProviders() : NO_COUNTRY_PROVIDERS
+  const seller = number && online ? await getSeller() : null
   const t = CONTENT[lang]
   const d = t.checkout.done
 
@@ -69,10 +76,18 @@ export default async function CheckoutDonePage({
 
         {/* Итог онлайн-оплаты: сюда банк возвращает покупателя после формы. */}
         {number ? (
-          <DonePayment lang={lang} number={number} providers={providers} flag={paymentFlag(payment)} />
-        ) : null}
-
-        <p className="t-lead mt-8 max-w-xl">{d.lead}</p>
+          <DonePayment
+            lang={lang}
+            number={number}
+            providers={providers}
+            flag={paymentFlag(payment)}
+            contacts={seller ? { phone: seller.phone, email: seller.email } : undefined}
+          >
+            <p className="t-lead mt-8 max-w-xl">{d.lead}</p>
+          </DonePayment>
+        ) : (
+          <p className="t-lead mt-8 max-w-xl">{d.lead}</p>
+        )}
         <p className="t-label t-muted mt-4 max-w-xl">{d.note}</p>
 
         <div className="mt-10 flex flex-wrap gap-4">

@@ -20,7 +20,9 @@ import { useStore } from '@/components/StoreProvider'
 import { Choice } from '@/components/site/Choice'
 import { PaymentChoice } from '@/components/site/PaymentChoice'
 import { PhotoBlank } from '@/components/site/PhotoBlank'
+import { RecentOrders, useRecentOrders } from '@/components/site/RecentOrders'
 import { Select } from '@/components/site/Select'
+import { SellerContacts } from '@/components/site/SellerContacts'
 import { saveOrder } from '@/lib/orders-store'
 import {
   NO_COUNTRY_PROVIDERS,
@@ -254,6 +256,8 @@ export function CheckoutView({
   const [sendError, setSendError] = useState<ApiErrorCode | null>(null)
   /** Почему админка не приняла промокод при отправке — если назвала причину. */
   const [sendPromo, setSendPromo] = useState<PromoReason | null>(null)
+  // Свежие заказы этого браузера — для пустой корзины (см. ниже).
+  const recent = useRecentOrders()
   // Повтор расчёта: смена числа заново отправляет тот же запрос. Раньше
   // «Магазин не ответил. Попробуйте ещё раз» повторить было нечем (аудит A-12).
   const [quoteTry, setQuoteTry] = useState(0)
@@ -288,8 +292,17 @@ export function CheckoutView({
   // «Назад» из банка: страница разморожена на «Отправляем…», а корзина уже
   // пуста — заказ создан. Ведём на его страницу: там «Оплатить» тем же
   // способом и статус, который перечитывается сам.
+  //
+  // Переход жёсткий, `location.replace`, а не `router.replace`: Next 16 сам
+  // слушает `pageshow` с `persisted` и следом за нашим слушателем
+  // восстанавливает роутер на текущий адрес (`ACTION_RESTORE`) — мягкий
+  // переход им перебивался, и экран навсегда оставался «Отправляем…»
+  // (живая проверка 04.11: Chromium через прокси, снимающий `no-store`; Safari
+  // кладёт страницу в bfcache и с ним). `replace`, а не
+  // `assign`: запись оформления в истории заменяется страницей заказа, и
+  // «Назад» с неё ведёт в корзину, а не снова сюда — круга нет.
   usePageRestore(() => {
-    if (placed) router.replace(`/${lang}/orders/${encodeURIComponent(placed)}`)
+    if (placed) window.location.replace(`/${lang}/orders/${encodeURIComponent(placed)}`)
   })
 
   useEffect(() => {
@@ -610,12 +623,17 @@ export function CheckoutView({
     )
   }
 
+  // Корзина пуста, а в браузере свежий заказ — чаще всего это «Назад» из
+  // банка без bfcache (аудит B-07): заказ создан, корзина отдана ему. Путь к
+  // заказу — главная кнопка, каталог — вторая.
   if (!rows.length) {
+    const hasOrder = recent.length > 0
     return (
       <section className="wrap sec-tall">
         <h1 className="t-h2">{c.title}</h1>
-        <p className="t-lead t-muted mt-6">{t.cart.empty}</p>
-        <Link href={`/${lang}/catalog`} className="btn btn-wide mt-8">
+        {hasOrder ? <RecentOrders lang={lang} orders={recent} /> : null}
+        <p className={`t-lead t-muted ${hasOrder ? 'mt-10' : 'mt-6'}`}>{t.cart.empty}</p>
+        <Link href={`/${lang}/catalog`} className={`btn btn-wide mt-8${hasOrder ? ' btn-ghost' : ''}`}>
           {t.cart.toShop}
         </Link>
       </section>
@@ -1001,38 +1019,7 @@ export function CheckoutView({
                   {c.manual.title.replace('{country}', here ? countryTo(here, lang) : country)}
                 </p>
                 <p className="t-label t-muted mt-3">{c.manual.note}</p>
-                {contacts.phone || contacts.email ? (
-                  <dl className="mt-6 flex flex-col gap-4">
-                    {contacts.phone ? (
-                      <div>
-                        <dt className="t-label t-muted">{c.phone}</dt>
-                        <dd className="t-nav mt-2">
-                          <a className="lnk" href={`tel:${contacts.phone.replace(/[^+\d]/g, '')}`} dir="ltr">
-                            {contacts.phone}
-                          </a>
-                        </dd>
-                      </div>
-                    ) : null}
-                    {contacts.email ? (
-                      <div>
-                        <dt className="t-label t-muted">{c.email}</dt>
-                        <dd className="t-nav mt-2">
-                          {/* Адрес почты — как в настройках: прописными он читается
-                              хуже и выглядит не тем адресом. */}
-                          <a className="lnk normal-case" href={`mailto:${contacts.email}`} dir="ltr">
-                            {contacts.email}
-                          </a>
-                        </dd>
-                      </div>
-                    ) : null}
-                  </dl>
-                ) : (
-                  // Админка не ответила и запасных контактов нет — ведём туда,
-                  // где их ищут.
-                  <Link href={`/${lang}/info/contacts`} className="lnk tap t-label mt-6 inline-block">
-                    {t.footer.contacts}
-                  </Link>
-                )}
+                <SellerContacts lang={lang} contacts={contacts} />
                 {mailHref ? (
                   <div className="mt-8">
                     <a href={mailHref} className="btn">

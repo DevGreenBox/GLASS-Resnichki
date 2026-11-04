@@ -220,6 +220,23 @@ export function pickProvider(list: PaymentProviders, picked: string): string {
   return list.providers[0] ?? ''
 }
 
+/**
+ * Какой способ отмечен у кнопки «Оплатить», когда она появилась.
+ *
+ * Банк только что отказал (`refused`) — отмечен другой способ: тот, которым
+ * отказали, скорее всего откажет снова, а выбор и есть ради смены способа.
+ * Другого нет — тот же. Отказа не было — способ, которым заказ уже начинали
+ * оплачивать (`current`), если магазин его ещё предлагает, иначе способ
+ * магазина по умолчанию.
+ */
+export function payStartProvider(list: PaymentProviders, current: string | null, refused: boolean): string {
+  if (refused && current) {
+    const other = list.providers.filter((p) => p !== current)
+    if (other.length) return list.default && other.includes(list.default) ? list.default : other[0]
+  }
+  return pickProvider(list, current ?? '')
+}
+
 /* ─── Ссылка на оплату ─────────────────────────────────────────────────── */
 
 /**
@@ -292,17 +309,36 @@ export type PayFailure =
    * Продамуса), и сказать надо «оплата уже идёт», а не «обновите страницу».
    */
   | { kind: 'progress' }
+  /**
+   * 409 без срока по заказу с Продамусом: по его ссылке пришли деньги, но
+   * заказу не засчитаны (сумма не та и т. п.), и оплату сверяет магазин
+   * (docs/21 §4). Срока у такой блокировки нет — ни «через минуту», ни
+   * «оплатить снова»: «оплата проверяется, не платите повторно» и контакты.
+   */
+  | { kind: 'review' }
   /** Этим способом не вышло, а рядом есть другой. */
   | { kind: 'method' }
   | { kind: 'pay' }
+
+/** Продамус: у его 409 без срока свой смысл (`review`). */
+const PRODAMUS = 'prodamus'
 
 /**
  * Ответ ручки витрины `POST /api/orders/:number/pay` → что сказать.
  * `busy` важнее всего: в этот момент нельзя подталкивать к другому способу —
  * оплата по прежней ссылке ещё может пройти, и вторая стала бы двойной.
  * `locked` — способ закреплён (`payLock`): 409 без срока тогда `progress`.
+ * `previous` — кем заказ начинали оплачивать (`paymentProvider`): 409 без
+ * срока по Продамусу — `review`, оплату сверяет магазин. Оказался заказ
+ * всё-таки оплачен или закрыт — родитель перечитает его, и кнопка уйдёт.
  */
-export function payFailure(status: number, payload: unknown, canChoose: boolean, locked = false): PayFailure {
+export function payFailure(
+  status: number,
+  payload: unknown,
+  canChoose: boolean,
+  locked = false,
+  previous: string | null = null,
+): PayFailure {
   const p = (typeof payload === 'object' && payload !== null ? payload : {}) as {
     error?: unknown
     retryAfter?: unknown
@@ -311,7 +347,10 @@ export function payFailure(status: number, payload: unknown, canChoose: boolean,
     const sec = typeof p.retryAfter === 'number' ? clampRetry(p.retryAfter) : null
     return { kind: 'busy', minutes: sec ? waitMinutes(sec) : BUSY_DEFAULT_MIN }
   }
-  if (status === 409 || p.error === 'conflict') return locked ? { kind: 'progress' } : { kind: 'conflict' }
+  if (status === 409 || p.error === 'conflict') {
+    if (previous === PRODAMUS) return { kind: 'review' }
+    return locked ? { kind: 'progress' } : { kind: 'conflict' }
+  }
   if (canChoose && p.error === 'invalid') return { kind: 'method' }
   return { kind: 'pay' }
 }
@@ -380,6 +419,10 @@ export function payLock(args: { paymentStatus: string; paymentProvider?: string 
  * `none` — онлайн-оплаты у заказа нет (пустой список у страны или заказ
  * «счётом»): «попробуйте ещё раз» вело бы в тупик, повторять нечем. Тогда
  * честно — «заказ сохранён, магазин свяжется с вами». Пришедшие деньги важнее.
+ *
+ * `cancelled` — заказ отменён, не дождавшись денег (`cancelledUnpaid`): ни
+ * ожидания банка, ни «попробуйте ещё раз» — «заказ отменён: оплата не
+ * поступила» и «Оформить заново».
  */
 export function donePayView(args: {
   paymentStatus: string
@@ -387,8 +430,10 @@ export function donePayView(args: {
   flag: PaymentFlag
   stage: PollStage
   none?: boolean
+  /** Статус заказа: `cancelled` — заказ закрыт, платить уже нечего. */
+  status?: string
 }): {
-  text: 'paid' | 'failed' | 'notOpened' | 'unpaid' | 'pending' | 'pendingLong' | 'stale' | 'unavailable'
+  text: 'paid' | 'failed' | 'notOpened' | 'unpaid' | 'pending' | 'pendingLong' | 'stale' | 'unavailable' | 'cancelled'
   poll: boolean
   lock: boolean
 } {
@@ -401,6 +446,7 @@ export function donePayView(args: {
         ? { text: 'pendingLong', poll: true, lock }
         : { text: 'stale', poll: false, lock }
   if (status === 'paid') return { text: 'paid', poll: false, lock: false }
+  if (cancelledUnpaid(args)) return { text: 'cancelled', poll: false, lock: false }
   // Деньги уже у банка: подтверждение в пути, что бы ни случилось со ссылкой.
   if (status === 'authorized') return waiting()
   if (args.none) return { text: 'unavailable', poll: false, lock: false }
@@ -424,6 +470,9 @@ export function donePayView(args: {
  * `none` — онлайн-оплаты у заказа нет (пустой список у страны или заказ
  * «счётом»): кнопки «Оплатить» не будет, и над её местом — «заказ сохранён,
  * магазин свяжется с вами» (docs/21 §4).
+ *
+ * `cancelled` — заказ отменён, не дождавшись денег (`cancelledUnpaid`):
+ * «заказ отменён: оплата не поступила» и «Оформить заново», без опроса.
  */
 export function orderPayNote(args: {
   paymentStatus: string
@@ -431,7 +480,16 @@ export function orderPayNote(args: {
   flag: PaymentFlag
   stage: PollStage
   none?: boolean
-}): { text: 'failed' | 'returned' | 'stale' | 'unpaid' | 'unavailable'; alert: boolean; lock: boolean; poll: boolean } {
+  /** Статус заказа: `cancelled` — заказ закрыт, платить уже нечего. */
+  status?: string
+}): {
+  text: 'failed' | 'returned' | 'stale' | 'unpaid' | 'unavailable' | 'cancelled'
+  alert: boolean
+  lock: boolean
+  poll: boolean
+} {
+  // Отмена — итог: признак отказа в адресе и стадия опроса после неё не важны.
+  if (cancelledUnpaid(args)) return { text: 'cancelled', alert: false, lock: false, poll: false }
   if (args.none) return { text: 'unavailable', alert: false, lock: false, poll: false }
   if (args.flag === 'failed' || args.paymentStatus === 'failed') {
     return { text: 'failed', alert: args.flag === 'failed', lock: false, poll: false }
@@ -445,6 +503,50 @@ export function orderPayNote(args: {
       : { text: 'returned', alert: false, lock, poll: true }
   }
   return { text: 'unpaid', alert: false, lock, poll: false }
+}
+
+/* ─── Заказ отменён ────────────────────────────────────────────────────── */
+
+/**
+ * Заказ отменён, а денег по нему нет. Так админка закрывает неоплаченный
+ * онлайн-заказ сама — через два часа после создания или последней ссылки
+ * (docs/21 §2, с 04.11.2026): `status: cancelled` при `paymentStatus`
+ * `pending`/`failed`. Витрине — «Заказ отменён: оплата не поступила» и путь
+ * оформить заново, а не «ждём банк» и «Оплатить» (оплатить его админка уже
+ * не даст, 409). Деньги пришли (`paid`) — это не «не поступила».
+ */
+export function cancelledUnpaid(order: { status?: string; paymentStatus: string }): boolean {
+  return order.status === 'cancelled' && order.paymentStatus !== 'paid'
+}
+
+/**
+ * «Оформить заново»: позиции отменённого заказа → строки корзины.
+ *
+ * Товар находится по артикулу варианта (у товара без вариантов артикул —
+ * его собственный, lib/admik-catalog): в заказе админки slug-а нет. Подарок
+ * по промокоду не возвращается — его даёт промокод, а не корзина; снятые с
+ * продажи позиции — тоже, их нечем положить. Что уже лежит в корзине, не
+ * удваиваем: добавляется только недостающее до количества в заказе.
+ * `found` — сколько позиций заказа нашлось в каталоге: ноль — возвращать
+ * нечего, и вместо «Оформить заново» — каталог.
+ */
+export function reorderLines(
+  items: readonly { sku: string; qty: number; isGift?: boolean }[],
+  products: readonly { id: string; variants: readonly { sku: string }[] }[],
+  cart: readonly { id: string; variant: string; qty: number }[],
+): { add: { id: string; variant: string; qty: number }[]; found: number } {
+  const add: { id: string; variant: string; qty: number }[] = []
+  let found = 0
+  for (const item of items) {
+    const qty = Math.min(99, Math.trunc(item.qty))
+    if (item.isGift || !item.sku || !(qty >= 1)) continue
+    const product = products.find((p) => p.variants.some((v) => v.sku === item.sku))
+    if (!product) continue
+    found += 1
+    const inCart = cart.find((l) => l.id === product.id && l.variant === item.sku)?.qty ?? 0
+    if (qty > inCart) add.push({ id: product.id, variant: item.sku, qty: qty - inCart })
+  }
+  return { add, found }
 }
 
 /* ─── Заказ без онлайн-оплаты ──────────────────────────────────────────── */

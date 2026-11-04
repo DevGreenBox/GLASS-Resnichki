@@ -17,6 +17,7 @@ import {
   orderRefusal,
   payFailure,
   payLock,
+  payStartProvider,
   paymentFlag,
   paymentCountry,
   paymentInitRequest,
@@ -27,6 +28,7 @@ import {
   readRefusal,
   refusalSlugs,
   renewIdempotencyKey,
+  reorderLines,
   retryAfterSeconds,
   shopContacts,
   waitMinutes,
@@ -334,6 +336,19 @@ describe('payFailure: отказ выдать ссылку → что сказа
     assert.deepEqual(payFailure(409, { error: 'conflict' }, false, true), { kind: 'progress' })
     assert.deepEqual(payFailure(409, null, false, true), { kind: 'progress' })
   })
+  it('409 без срока по заказу с Продамусом — оплата проверяется магазином, а не «через минуту»', () => {
+    assert.deepEqual(payFailure(409, { error: 'conflict' }, false, true, 'prodamus'), { kind: 'review' })
+    assert.deepEqual(payFailure(409, { error: 'conflict' }, true, false, 'prodamus'), { kind: 'review' })
+  })
+  it('409 без срока по Т-Банку — по-прежнему «оплата уже идёт» (3-D Secure)', () => {
+    assert.deepEqual(payFailure(409, { error: 'conflict' }, false, true, 'tbank'), { kind: 'progress' })
+  })
+  it('409 со сроком по Продамусу — busy: ссылка жива, и срок известен', () => {
+    assert.deepEqual(payFailure(409, { error: 'busy', retryAfter: 1800 }, true, true, 'prodamus'), {
+      kind: 'busy',
+      minutes: 30,
+    })
+  })
   it('busy важнее закрепления: срок всё равно называем', () => {
     assert.deepEqual(payFailure(409, { error: 'busy', retryAfter: 600 }, false, true), { kind: 'busy', minutes: 10 })
   })
@@ -402,6 +417,20 @@ describe('donePayView: «заказ принят» после оформлени
     assert.deepEqual(donePayView({ ...none, paymentStatus: 'paid' }).text, 'paid')
     assert.deepEqual(donePayView({ ...none, paymentStatus: 'authorized' }), { text: 'pending', poll: true, lock: true })
   })
+  it('заказ отменён (автоотмена неоплаченного) — «отменён», без опроса и без «Оплатить» тем же способом', () => {
+    const off = { text: 'cancelled', poll: false, lock: false }
+    assert.deepEqual(donePayView({ ...base, status: 'cancelled' }), off)
+    assert.deepEqual(donePayView({ ...base, status: 'cancelled', paymentStatus: 'failed' }), off)
+    assert.deepEqual(donePayView({ ...base, status: 'cancelled', paymentProvider: null }), off)
+    assert.deepEqual(donePayView({ ...base, status: 'cancelled', flag: 'error' }), off)
+    assert.deepEqual(donePayView({ ...base, status: 'cancelled', stage: 'slow' }), off)
+  })
+  it('отменён, а деньги пришли — итог оплаты, а не «оплата не поступила»', () => {
+    assert.equal(donePayView({ ...base, status: 'cancelled', paymentStatus: 'paid' }).text, 'paid')
+  })
+  it('статус не «отменён» — решает оплата, как раньше', () => {
+    assert.deepEqual(donePayView({ ...base, status: 'new' }), { text: 'pending', poll: true, lock: true })
+  })
 })
 
 describe('orderPayNote: страница заказа с кнопкой «Оплатить»', () => {
@@ -467,6 +496,83 @@ describe('orderPayNote: страница заказа с кнопкой «Опл
       assert.deepEqual(orderPayNote({ ...base, flag, none: true }), off)
     }
     assert.deepEqual(orderPayNote({ ...base, paymentStatus: 'failed', paymentProvider: null, flag: null, none: true }), off)
+  })
+  it('заказ отменён — «отменён», без тревоги, без опроса, что бы ни было в адресе', () => {
+    const off = { text: 'cancelled', alert: false, lock: false, poll: false }
+    for (const flag of [null, 'failed', 'return'] as const) {
+      assert.deepEqual(orderPayNote({ ...base, status: 'cancelled', flag }), off)
+    }
+    assert.deepEqual(orderPayNote({ ...base, status: 'cancelled', paymentStatus: 'failed', flag: null }), off)
+    assert.deepEqual(orderPayNote({ ...base, status: 'cancelled', flag: null, stage: 'over' }), off)
+  })
+})
+
+describe('payStartProvider: какой способ отмечен у кнопки «Оплатить»', () => {
+  const two = { providers: ['tbank', 'prodamus'], default: 'tbank' }
+  it('банк отказал — отмечен другой способ, а не тот, которым только что отказали', () => {
+    assert.equal(payStartProvider(two, 'prodamus', true), 'tbank')
+    assert.equal(payStartProvider(two, 'tbank', true), 'prodamus')
+  })
+  it('банк отказал, а способ один — он и отмечен: выбирать не из чего', () => {
+    assert.equal(payStartProvider({ providers: ['tbank'], default: 'tbank' }, 'tbank', true), 'tbank')
+  })
+  it('отказа не было — прежний способ заказа, иначе способ магазина по умолчанию', () => {
+    assert.equal(payStartProvider(two, 'prodamus', false), 'prodamus')
+    assert.equal(payStartProvider(two, null, false), 'tbank')
+    assert.equal(payStartProvider(two, null, true), 'tbank')
+  })
+  it('прежнего способа в списке нет — способ по умолчанию; списка нет — пусто', () => {
+    assert.equal(payStartProvider(two, 'ozon', false), 'tbank')
+    assert.equal(payStartProvider({ providers: [], default: null }, 'tbank', true), '')
+  })
+})
+
+describe('reorderLines: «Оформить заново» — позиции отменённого заказа в корзину', () => {
+  const products = [
+    { id: 'lash-a', variants: [{ sku: 'A-11C' }, { sku: 'A-12D' }] },
+    { id: 'glue', variants: [{ sku: 'GLUE' }] },
+  ]
+  const items = [
+    { sku: 'A-11C', qty: 2, isGift: false },
+    { sku: 'GLUE', qty: 1, isGift: false },
+  ]
+  it('позиция находится по артикулу варианта — в корзину тем же количеством', () => {
+    assert.deepEqual(reorderLines(items, products, []), {
+      add: [
+        { id: 'lash-a', variant: 'A-11C', qty: 2 },
+        { id: 'glue', variant: 'GLUE', qty: 1 },
+      ],
+      found: 2,
+    })
+  })
+  it('в корзине уже есть — добавляем только недостающее, не удваиваем', () => {
+    assert.deepEqual(
+      reorderLines(items, products, [
+        { id: 'lash-a', variant: 'A-11C', qty: 1 },
+        { id: 'glue', variant: 'GLUE', qty: 3 },
+      ]),
+      { add: [{ id: 'lash-a', variant: 'A-11C', qty: 1 }], found: 2 },
+    )
+  })
+  it('подарок по промокоду и снятые с продажи позиции не возвращаются', () => {
+    assert.deepEqual(
+      reorderLines(
+        [
+          { sku: 'GIFT', qty: 1, isGift: true },
+          { sku: 'GLUE', qty: 1, isGift: true },
+          { sku: 'OLD-1', qty: 1, isGift: false },
+        ],
+        products,
+        [],
+      ),
+      { add: [], found: 0 },
+    )
+  })
+  it('количество — от 1 до 99, как в корзине', () => {
+    assert.deepEqual(reorderLines([{ sku: 'GLUE', qty: 500, isGift: false }], products, []).add, [
+      { id: 'glue', variant: 'GLUE', qty: 99 },
+    ])
+    assert.deepEqual(reorderLines([{ sku: 'GLUE', qty: 0, isGift: false }], products, []), { add: [], found: 0 })
   })
 })
 

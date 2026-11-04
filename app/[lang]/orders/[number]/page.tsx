@@ -8,6 +8,7 @@ import { Footer } from '@/components/site/Footer'
 import { OrderStatusView } from '@/components/site/OrderStatusView'
 import { isOnlinePayment, paymentMethod } from '@/lib/admik'
 import { getCountryProviders } from '@/lib/admik-payments'
+import { getSeller } from '@/lib/admik-seller'
 import { NO_COUNTRY_PROVIDERS } from '@/lib/checkout'
 
 /**
@@ -51,7 +52,11 @@ export default async function OrderPage({
 }) {
   const { lang, number } = await params
   if (!isLocale(lang)) notFound()
-  const providers = isOnlinePayment(paymentMethod()) ? await getCountryProviders() : NO_COUNTRY_PROVIDERS
+  const online = isOnlinePayment(paymentMethod())
+  const providers = online ? await getCountryProviders() : NO_COUNTRY_PROVIDERS
+  // Телефон и почта продавца — для «оплата проверяется, свяжитесь с магазином»
+  // у кнопки «Оплатить». Подвал зовёт тот же `getSeller` (React `cache`).
+  const seller = online ? await getSeller() : null
 
   return (
     <>
@@ -60,7 +65,12 @@ export default async function OrderPage({
         {/* Границу ожидания требует сам Next: клиентская часть читает параметры
             адреса, и до гидратации их значение неизвестно. */}
         <Suspense fallback={<div className="wrap sec" style={{ minHeight: '40vh' }} />}>
-          <OrderStatusView lang={lang} number={number} providers={providers} />
+          <OrderStatusView
+            lang={lang}
+            number={number}
+            providers={providers}
+            contacts={seller ? { phone: seller.phone, email: seller.email } : undefined}
+          />
         </Suspense>
       </main>
       <Footer lang={lang} />

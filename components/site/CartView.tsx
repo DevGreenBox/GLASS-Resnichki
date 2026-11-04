@@ -8,6 +8,7 @@ import { COUNTRIES, countryLabel, type Locale, formatLength } from '@/lib/i18n'
 import { useCatalog } from '@/components/CatalogProvider'
 import { promoDiscount, useStore } from '@/components/StoreProvider'
 import { PhotoBlank } from '@/components/site/PhotoBlank'
+import { RecentOrders, useRecentOrders } from '@/components/site/RecentOrders'
 import { Select } from '@/components/site/Select'
 import { servedOnline } from '@/lib/checkout-delivery'
 
@@ -37,6 +38,9 @@ export function CartView({ lang }: { lang: Locale }) {
   const [code, setCode] = useState('')
   const blank = PRICE_BLANK[lang]
   const [promoError, setPromoError] = useState(false)
+  // Свежие заказы этого браузера — для пустой корзины: «Назад» из банка
+  // приводит сюда уже без корзины, и путь к заказу должен быть на виду.
+  const recent = useRecentOrders()
 
   useEffect(() => {
     if (!undo) return
@@ -98,13 +102,16 @@ export function CartView({ lang }: { lang: Locale }) {
        хуже того, человек решил бы, что заказ потерялся. Сами строки при этом
        целы и покажутся, как только каталог прочитается. */
     const lost = !ok && cart.length > 0
+    // Свежий заказ есть — главная кнопка у него, а каталог — второй.
+    const hasOrder = !lost && recent.length > 0
     return (
       <section className="wrap sec-tall">
         <h1 className="t-h2">{t.cart.title}</h1>
         {undoStrip}
-        <p className="t-lead t-muted mt-6">{lost ? t.catalog.offline : t.cart.empty}</p>
+        {hasOrder ? <RecentOrders lang={lang} orders={recent} /> : null}
+        <p className={`t-lead t-muted ${hasOrder ? 'mt-10' : 'mt-6'}`}>{lost ? t.catalog.offline : t.cart.empty}</p>
         {lost ? <p className="t-label t-muted mt-3 max-w-sm">{t.catalog.offlineHint}</p> : null}
-        <Link href={`/${lang}/catalog`} className="btn btn-wide mt-8">
+        <Link href={`/${lang}/catalog`} className={`btn btn-wide mt-8${hasOrder ? ' btn-ghost' : ''}`}>
           {t.cart.toShop}
         </Link>
       </section>
