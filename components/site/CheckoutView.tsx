@@ -29,6 +29,17 @@ import {
   type PaymentProviders,
   type Quote,
 } from '@/lib/checkout'
+import {
+  CITY_MIN,
+  cityProblem,
+  cityState,
+  deliveryChoice,
+  deliveryLine,
+  quoteBody,
+  totalHasDelivery,
+  type CityHints,
+  type DeliveryForm,
+} from '@/lib/checkout-delivery'
 
 /**
  * Оформление заказа.
@@ -119,11 +130,9 @@ export function CheckoutView({
     `suggestions`/`points` ниже: состояние не гасится, а просто не относится к
     делу, пока не пришёл свежий ответ.
   */
-  const [cityHints, setCityHints] = useState<{ q: string; country: string; items: CdekCity[] }>({
-    q: '',
-    country: '',
-    items: [],
-  })
+  const [cityHints, setCityHints] = useState<CityHints>({ q: '', country: '', items: [], failed: false })
+  // Повтор упавших подсказок: смена числа заново запускает поиск того же текста.
+  const [hintsTry, setHintsTry] = useState(0)
   const [pvzData, setPvzData] = useState<{ city: number; points: CdekPvz[]; failed: boolean } | null>(
     null,
   )
@@ -133,10 +142,8 @@ export function CheckoutView({
   // посёлок под Красноярском. Вне зоны СДЭК страну не передаём — там поиск
   // прежний, по России.
   const hintCountry = cdek ? country : ''
-  const suggestions =
-    city.code === null && cityHints.q === cityQuery && cityHints.country === hintCountry
-      ? cityHints.items
-      : []
+  const cityNow = cityState({ query: cityQuery, country: hintCountry, cityCode: city.code, hints: cityHints })
+  const suggestions = cityNow === 'pick' ? cityHints.items : []
   const pvzFresh = city.code !== null && pvzData?.city === city.code ? pvzData : null
   const points = delivery === 'pvz' ? (pvzFresh?.points ?? []) : []
   const pvzLoading = delivery === 'pvz' && city.code !== null && pvzFresh === null
@@ -156,7 +163,8 @@ export function CheckoutView({
 
   /* ─── Серверный расчёт ────────────────────────────────────────────────── */
 
-  const [quote, setQuote] = useState<Quote | null>(null)
+  // Расчёт хранится с телом запроса, на который он ответ (`key`): см. `fresh`.
+  const [quoteState, setQuoteState] = useState<{ key: string; data: Quote } | null>(null)
   const [quoteError, setQuoteError] = useState<ApiErrorCode | null>(null)
   const [badSlugs, setBadSlugs] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
@@ -164,18 +172,14 @@ export function CheckoutView({
   const [sent, setSent] = useState(false)
   const [sendError, setSendError] = useState<ApiErrorCode | null>(null)
 
-  // Доставку отправляем в расчёт только когда она определена: без города
-  // считать нечего, а пункт выдачи без кода админка отвергнет схемой.
-  const deliveryReady = Boolean(city.name.trim()) && (delivery === 'courier' || Boolean(pvzCode))
-  const deliveryPayload = useMemo<DeliveryChoice>(
-    () => ({
-      type: delivery,
-      city: city.name.trim() || undefined,
-      cityCode: city.code ?? undefined,
-      pvzCode: delivery === 'pvz' ? pvzCode || undefined : undefined,
-    }),
-    [delivery, city.name, city.code, pvzCode],
-  )
+  // Доставку отправляем в расчёт только когда она определена: город выбран из
+  // подсказки (есть код СДЭК), а для пункта выдачи выбран и пункт. Буквы в
+  // поле городом не считаются — правило и причины в lib/checkout-delivery.
+  const form: DeliveryForm = { type: delivery, cityCode: city.code, pvzCode }
+  const choice: DeliveryChoice | null = deliveryChoice(form, city.name)
+  // Строка, а не объект: эффект расчёта ниже зависит от её значения, и пока
+  // покупатель печатает город, она не меняется — запрос не уходит.
+  const quoteRequest = quoteBody({ items, promoCode: appliedPromo, form, cityName: city.name })
 
   /**
    * Ключ идемпотентности живёт на всю жизнь страницы.
@@ -202,29 +206,30 @@ export function CheckoutView({
       fetch('/api/checkout/quote', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          items,
-          ...(appliedPromo ? { promoCode: appliedPromo } : {}),
-          ...(deliveryReady ? { delivery: deliveryPayload } : {}),
-        }),
+        body: quoteRequest,
         signal: ctrl.signal,
       })
         .then(async (res) => {
           const payload: unknown = await res.json().catch(() => null)
-          if (res.ok) {
-            setQuote((payload as { data: Quote }).data)
+          // Выбор уже сменился — ответ на старый не нужен, даже если успел
+          // прийти. Отмена посреди чтения тела давала здесь `payload = null` и
+          // ложное «Магазин не ответил» поверх живого расчёта.
+          if (ctrl.signal.aborted) return
+          const data = res.ok ? (payload as { data?: Quote } | null)?.data : undefined
+          if (data) {
+            setQuoteState({ key: quoteRequest, data })
             setQuoteError(null)
             setBadSlugs([])
           } else {
-            setQuote(null)
+            setQuoteState(null)
             setQuoteError(isApiError(payload) ? payload.error : 'upstream')
             setBadSlugs(isApiError(payload) ? (payload.slugs ?? []) : [])
           }
         })
-        .catch((e: unknown) => {
+        .catch(() => {
           // Отмена предыдущего запроса — не ошибка: его результат уже не нужен.
-          if (e instanceof DOMException && e.name === 'AbortError') return
-          setQuote(null)
+          if (ctrl.signal.aborted) return
+          setQuoteState(null)
           setQuoteError('upstream')
         })
         .finally(() => {
@@ -235,29 +240,38 @@ export function CheckoutView({
       clearTimeout(id)
       ctrl.abort()
     }
-  }, [items, appliedPromo, deliveryReady, deliveryPayload])
+  }, [items.length, quoteRequest])
 
   /* ─── Подсказки города ────────────────────────────────────────────────── */
 
   useEffect(() => {
     // Город уже выбран из списка или введено слишком мало — спрашивать нечего.
-    if (city.code !== null || cityQuery.length < 2) return
+    if (city.code !== null || cityQuery.length < CITY_MIN) return
     const ctrl = new AbortController()
     const params = new URLSearchParams({ q: cityQuery })
     if (hintCountry) params.set('country', hintCountry)
+    // Ищем после паузы в наборе, а не на каждую букву; набранное дальше
+    // отменяет и ожидание, и запрос, который уже ушёл.
     const id = setTimeout(() => {
       fetch(`/api/delivery/cities?${params}`, { signal: ctrl.signal })
-        .then(async (res) => (res.ok ? ((await res.json()) as { data: CdekCity[] }).data : []))
-        .then((items) => setCityHints({ q: cityQuery, country: hintCountry, items }))
-        .catch(() => {
-          /* подсказки — удобство, а не условие заказа: город можно ввести руками */
+        .then(async (res) => {
+          // Не-200 — это «не загрузилось», а не «города нет»: без подсказки
+          // заказ не оформить, и врать покупателю, что города нет, нельзя.
+          const list = res.ok ? (((await res.json()) as { data?: CdekCity[] }).data ?? null) : null
+          // Ответ на прежний текст новый не перетирает: тот уже отменён.
+          if (ctrl.signal.aborted) return
+          setCityHints({ q: cityQuery, country: hintCountry, items: list ?? [], failed: list === null })
         })
-    }, 300)
+        .catch(() => {
+          if (ctrl.signal.aborted) return
+          setCityHints({ q: cityQuery, country: hintCountry, items: [], failed: true })
+        })
+    }, 400)
     return () => {
       clearTimeout(id)
       ctrl.abort()
     }
-  }, [cityQuery, city.code, hintCountry])
+  }, [cityQuery, city.code, hintCountry, hintsTry])
 
   /* ─── Пункты выдачи ──────────────────────────────────────────────────── */
 
@@ -281,6 +295,17 @@ export function CheckoutView({
 
   /* ─── Деньги ─────────────────────────────────────────────────────────── */
 
+  /*
+    Последний пришедший расчёт и расчёт ровно на текущий выбор — не одно и то
+    же. Пока покупатель меняет город, на экране ещё прежний ответ: по нему
+    можно показать товары и скидку, но не доставку и не итог — иначе сразу
+    после выбора города мелькнуло бы «Бесплатно» из расчёта без доставки, а
+    после правки названия в «Итого» осталась бы доставка в прежний город.
+  */
+  const quote = quoteState?.data ?? null
+  const fresh = quoteState !== null && quoteState.key === quoteRequest ? quoteState.data : null
+  const line = deliveryLine(form, fresh)
+
   /**
    * Суммы приходят в валюте магазина (рубль). Витрина мультивалютная, поэтому
    * рублёвые показываем в выбранной валюте по курсу витрины — так же, как
@@ -294,21 +319,27 @@ export function CheckoutView({
 
   /*
     «Доставку рассчитать не удалось» — только когда её и просили рассчитать.
-    Пока город не выбран, доставка в расчёт не уходит вовсе, и неудачей это
-    называть нельзя: в строке доставки стоит «рассчитаем после выбора города».
+    Пока город не выбран из списка, доставка в расчёт не уходит вовсе, и
+    неудачей это называть нельзя: в строке доставки стоит «рассчитаем после
+    выбора города из списка».
   */
-  const deliveryUnknown = Boolean(quote) && deliveryReady && !quote!.delivery.available
-  const blocked = Boolean(quote) && (!quote!.fulfillable || deliveryUnknown)
+  const deliveryUnknown = line.kind === 'unknown'
+  const blocked = fresh !== null && (!fresh.fulfillable || deliveryUnknown)
 
   /* ─── Проверка полей ─────────────────────────────────────────────────── */
 
+  // Город — только из подсказки: вписанный руками СДЭК угадывает сам, и
+  // одноимённых у него десятки. Почему именно не так — пишем под полем.
+  const cityIssue = cityProblem(cityNow)
   const fieldErrors: Record<string, string> = {
     name: validName(name) ? '' : c.badName,
     email: validEmail(email) ? '' : c.badEmail,
     phone: validPhone(phone) ? '' : c.badPhone,
-    city: city.name.trim() ? '' : c.badCity,
+    city: cityIssue ? c[cityIssue.text] : '',
     address: delivery === 'courier' && !address.trim() ? c.badAddress : '',
-    pvz: delivery === 'pvz' && !pvzCode ? c.badPvz : '',
+    // Пока город не выбран, пунктов на экране нет, и просить пункт рано:
+    // ошибку и фокус забирает поле «Город».
+    pvz: delivery === 'pvz' && city.code !== null && !pvzCode ? c.badPvz : '',
   }
   const shows = (field: string) => (submitted || touched[field] ? fieldErrors[field] : '')
   const blur = (field: string) => () => setTouched((prev) => ({ ...prev, [field]: true }))
@@ -345,8 +376,9 @@ export function CheckoutView({
       document.getElementById(`co-${bad[0]}`)?.focus()
       return
     }
-    // Нечего отправлять, пока сервер не подтвердил состав и суммы.
-    if (!quote || blocked) return
+    // Нечего отправлять, пока сервер не подтвердил состав и суммы — именно
+    // этого выбора, а не прежнего: на экране в это время «Считаем…».
+    if (!fresh || !choice || blocked) return
 
     setSending(true)
     try {
@@ -360,7 +392,7 @@ export function CheckoutView({
           items,
           customer: { name, email, phone },
           delivery: {
-            ...deliveryPayload,
+            ...choice,
             address: delivery === 'courier' ? address.trim() : undefined,
           },
           ...(appliedPromo ? { promoCode: appliedPromo } : {}),
@@ -384,7 +416,9 @@ export function CheckoutView({
       clear()
       if (order.paymentUrl) {
         // Онлайн-оплата: заказ создан, дальше покупателя ведёт эквайринг.
-        window.location.href = order.paymentUrl
+        // `assign`, а не присваивание `href`: то же самое для браузера, но
+        // React Compiler считает запись в `window` из компонента ошибкой.
+        window.location.assign(order.paymentUrl)
         return
       }
       router.push(`/${lang}/checkout/done?number=${encodeURIComponent(order.number)}`)
@@ -423,6 +457,27 @@ export function CheckoutView({
       </section>
     )
   }
+
+  // Строка «Доставка»: без города из списка — ни цены, ни ошибки, а просьба
+  // его выбрать (правило — в lib/checkout-delivery).
+  const deliveryText = ((): string => {
+    switch (line.kind) {
+      case 'city':
+        return c.deliveryWait
+      case 'pvz':
+        // Пунктов в городе нет или список не загрузился — выбирать не из
+        // чего, почему — сказано в блоке пунктов слева.
+        return pvzFresh && points.length === 0 ? '—' : c.pvzChoose
+      case 'pending':
+        return quoteError ? '—' : c.recalc
+      case 'unknown':
+        return c.deliveryUnknown
+      case 'free':
+        return t.cart.shippingFree
+      case 'cost':
+        return money(line.amount)
+    }
+  })()
 
   const notice = sendError
     ? errorText(sendError)
@@ -516,7 +571,10 @@ export function CheckoutView({
             )}
 
             {/* Город с подсказками СДЭК: вместе с названием приходит код, по
-                которому считается доставка и находятся пункты выдачи. */}
+                которому считается доставка и находятся пункты выдачи. Без
+                выбора из списка заказ не оформить — «такого города нет» и
+                «список не загрузился» видны сразу, «выберите из списка» — как
+                прочие ошибки формы, после ухода из поля. */}
             <div className="relative mt-8 max-w-md">
               <Field
                 id="co-city"
@@ -524,14 +582,30 @@ export function CheckoutView({
                 hint={c.cityHint}
                 value={cityInput}
                 onChange={(v) => {
+                  // Любая правка снимает выбор: код был у выбранного названия,
+                  // а не у того, что получилось теперь.
                   setCityInput(v)
                   setCity({ name: v, code: null })
                   setPvzCode('')
                 }}
                 onBlur={blur('city')}
-                error={shows('city')}
+                error={cityIssue?.now ? fieldErrors.city : shows('city')}
                 autoComplete="address-level2"
               />
+              {cityNow === 'failed' ? (
+                <button
+                  type="button"
+                  className="lnk tap t-label mt-2"
+                  onClick={() => {
+                    // Прежний отказ убираем сразу: пока ищем заново, под полем
+                    // не должна висеть та же ошибка.
+                    setCityHints((prev) => ({ ...prev, q: '' }))
+                    setHintsTry((n) => n + 1)
+                  }}
+                >
+                  {c.status.retry}
+                </button>
+              ) : null}
               {suggestions.length ? (
                 <ul className="pick-list" style={{ top: '4.5rem' }}>
                   {suggestions.map((item) => (
@@ -539,6 +613,10 @@ export function CheckoutView({
                       <button
                         type="button"
                         className="pick-opt t-nav w-full text-start"
+                        // Фокус остаётся в поле: иначе нажатие на подсказку
+                        // сначала уводит из него, и на миг краснеет
+                        // «выберите город из списка» — ровно во время выбора.
+                        onMouseDown={(e) => e.preventDefault()}
                         onClick={() => {
                           setCity({ name: item.name, code: item.code })
                           setCityInput(item.name)
@@ -571,7 +649,7 @@ export function CheckoutView({
                   {c.pvzTitle}
                 </p>
                 {city.code === null ? (
-                  <p className="t-nav mt-2">{c.pvzChoose}</p>
+                  <p className="t-nav mt-2">{c.pvzNoCity}</p>
                 ) : pvzLoading ? (
                   <p className="t-nav mt-2" aria-live="polite">
                     {c.pvzLoading}
@@ -760,33 +838,19 @@ export function CheckoutView({
               {quote && quote.discountTotal > 0 ? (
                 <Row label={t.cart.promo} value={`− ${money(quote.discountTotal)}`} accent />
               ) : null}
-              <Row
-                label={t.cart.shipping}
-                value={
-                  !quote
-                    ? '—'
-                    : !deliveryReady
-                      ? // Город выбран, а пункт выдачи ещё нет: тогда ждём не город.
-                        delivery === 'pvz' && city.name.trim()
-                        ? c.pvzChoose
-                        : c.deliveryWait
-                      : !quote.delivery.available
-                        ? c.deliveryUnknown
-                        : quote.deliveryTotal === 0
-                          ? t.cart.shippingFree
-                          : money(quote.deliveryTotal)
-                }
-              />
+              <Row label={t.cart.shipping} value={deliveryText} />
             </dl>
 
             <hr className="hr my-5" />
+            {/* Итог — только расчёт на текущий выбор: пока новый не пришёл,
+                здесь «Считаем…», а не прежняя сумма. Не вошла доставка —
+                так и подписано. */}
             <div className="flex items-baseline justify-between gap-4">
-              <span className="t-h3">{t.cart.total}</span>
+              <span className="t-h3">{totalHasDelivery(line) ? t.cart.total : t.cart.totalNoShipping}</span>
               <span className="t-h3" aria-live="polite">
-                {busy && !quote ? c.recalc : quote ? money(quote.grandTotal) : '—'}
+                {fresh ? money(fresh.grandTotal) : quoteError ? '—' : c.recalc}
               </span>
             </div>
-            {busy && quote ? <p className="t-label t-muted pt-2">{c.recalc}</p> : null}
             {currency !== 'RUB' ? (
               <p className="t-label t-muted pt-2">{c.currencyNote.replace('{cur}', currency)}</p>
             ) : null}

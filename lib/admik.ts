@@ -211,6 +211,15 @@ export async function admik<T>(
      * ради выбора, который можно и не показать.
      */
     timeoutMs?: number
+    /**
+     * Сигнал запроса покупателя (`request.signal` ручки). Браузер бросил
+     * запрос — покупатель уже сменил город — бросаем и мы, не дожидаясь
+     * админки: поток витрины не висит на ответе, который никто не прочтёт.
+     * Только для подсказок, пунктов выдачи и расчёта; заказу и оплате сигнал
+     * не передают — начатый заказ доводится до конца, даже если покупатель
+     * закрыл вкладку.
+     */
+    signal?: AbortSignal
   },
 ): Promise<AdmikResult<T>> {
   const cfg = config()
@@ -239,9 +248,14 @@ export async function admik<T>(
       ...(init?.revalidate === undefined
         ? { cache: 'no-store' as const }
         : { next: { revalidate: init.revalidate, tags: init.tags } }),
-      signal: AbortSignal.timeout(init?.timeoutMs ?? TIMEOUT_MS),
+      signal: init?.signal
+        ? AbortSignal.any([init.signal, AbortSignal.timeout(init.timeoutMs ?? TIMEOUT_MS)])
+        : AbortSignal.timeout(init?.timeoutMs ?? TIMEOUT_MS),
     })
   } catch (e) {
+    // Покупатель ушёл сам — это не сбой админки, и в журнал ему не место.
+    // Ответ всё равно никто не прочтёт; 499 — «клиент закрыл запрос».
+    if (init?.signal?.aborted) return { ok: false, status: 499, code: 'upstream' }
     // Сеть, таймаут, упавший контейнер админки. Подробность — в журнал,
     // покупателю — «не дозвонились».
     console.error(`[admik] ${path}: нет ответа`, e instanceof Error ? e.message : e)

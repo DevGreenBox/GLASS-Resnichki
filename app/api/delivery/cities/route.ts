@@ -29,6 +29,8 @@ export async function GET(request: Request): Promise<Response> {
 
   const res = await admik<AdmikCity[]>(
     `/delivery/cdek/cities?q=${encodeURIComponent(q)}&limit=12${countryParam}`,
+    // Покупатель допечатал город — этот поиск уже не нужен.
+    { signal: request.signal },
   )
   if (!res.ok) return failJson(res)
 

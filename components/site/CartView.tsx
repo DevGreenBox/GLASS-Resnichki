@@ -12,20 +12,16 @@ import { Select } from '@/components/site/Select'
 /**
  * Корзина.
  *
- * Считает всё на клиенте и мгновенно: количество, промокод, страна и способ
- * доставки меняют итог без перезагрузки — это требование брифа.
+ * Считает на клиенте и мгновенно: количество и промокод меняют сумму без
+ * перезагрузки — это требование брифа.
  *
- * Стоимость доставки здесь демонстрационная. Реальную считает бэкенд по API
- * СДЭК и Почты; точка подстановки одна — `shippingCost`.
+ * Доставку корзина не считает и не обещает. Её цену, бесплатный порог и способ
+ * знает только админка, и считает она по городу из подсказки СДЭК, а город
+ * спрашивают на оформлении. Своя цифра здесь была бы выдумкой: раньше корзина
+ * брала 450 ₽ «курьером» и вписывала их в «Итого», хотя города никто не
+ * называл. Поэтому в строке доставки — «рассчитаем при оформлении», а итог
+ * подписан как итог без доставки.
  */
-
-const FREE_FROM = 5000
-function shippingCost(method: string, subtotal: number): number {
-  if (subtotal >= FREE_FROM) return 0
-  if (method === 'pickup') return 250
-  if (method === 'courier') return 450
-  return 900 // Почта России в страны вне зоны СДЭК
-}
 
 export function CartView({ lang }: { lang: Locale }) {
   const t = CONTENT[lang]
@@ -45,13 +41,6 @@ export function CartView({ lang }: { lang: Locale }) {
     return () => clearTimeout(id)
   }, [undo])
 
-  // Что везёт посылку, решает не корзина, а зона: СДЭК по России и СНГ,
-  // Почта России — за их пределы. Отсюда и разный выбор ниже: у СДЭК есть
-  // курьер и пункт выдачи, у почты — только адрес.
-  const shippingKind = COUNTRIES.find((c) => c.code === country)?.shipping ?? 'post'
-  const [method, setMethod] = useState<'courier' | 'pickup' | 'post'>('courier')
-  const activeMethod = shippingKind === 'cdek' ? method : 'post'
-
   const lines = cart
     .map((l) => {
       const product = products.find((p) => p.id === l.id)
@@ -65,8 +54,7 @@ export function CartView({ lang }: { lang: Locale }) {
 
   const subtotal = lines.reduce((s, l) => s + l.product.price * l.qty, 0)
   const discount = Math.round(subtotal * promoDiscount(promo))
-  const ship = lines.length ? shippingCost(activeMethod, subtotal - discount) : 0
-  const total = subtotal - discount + ship
+  const total = subtotal - discount
 
   /**
    * Прайса от клиента нет: у всех позиций цена 0. Раньше корзина всё равно
@@ -201,7 +189,8 @@ export function CartView({ lang }: { lang: Locale }) {
             за пределы экрана. На мобиле — обычным потоком внизу. */}
         <aside className="lg:col-span-5 lg:sticky lg:top-28 lg:self-start">
           <div className="border-t border-[var(--color-ink)] pt-6">
-            {/* Страна и доставка */}
+            {/* Страна: от неё валюта и зона доставки. Способ доставки
+                выбирают на оформлении — там же, где город. */}
             <Select
               label={t.cart.country}
               block
@@ -210,35 +199,6 @@ export function CartView({ lang }: { lang: Locale }) {
               onChange={setCountry}
               options={COUNTRIES.map((c) => ({ value: c.code, label: countryLabel(c, lang) }))}
             />
-
-            <fieldset className="mt-6">
-              <legend className="t-label t-muted">{t.cart.method}</legend>
-              <div className="mt-2 flex flex-col gap-px">
-                {shippingKind === 'cdek' ? (
-                  <>
-                    <MethodOption
-                      checked={activeMethod === 'courier'}
-                      onChange={() => setMethod('courier')}
-                      title={`${t.cart.cdek} — ${t.cart.courier}`}
-                      note={price(shippingCost('courier', subtotal - discount))}
-                    />
-                    <MethodOption
-                      checked={activeMethod === 'pickup'}
-                      onChange={() => setMethod('pickup')}
-                      title={`${t.cart.cdek} — ${t.cart.pickup}`}
-                      note={price(shippingCost('pickup', subtotal - discount))}
-                    />
-                  </>
-                ) : (
-                  <MethodOption
-                    checked
-                    onChange={() => setMethod('post')}
-                    title={t.cart.post}
-                    note={price(shippingCost('post', subtotal - discount))}
-                  />
-                )}
-              </div>
-            </fieldset>
 
             {/* Промокод */}
             <form
@@ -295,15 +255,12 @@ export function CartView({ lang }: { lang: Locale }) {
               {discount && !priceless ? (
                 <Row label={t.cart.promo} value={`− ${price(discount)}`} accent />
               ) : null}
-              <Row
-                label={t.cart.shipping}
-                value={priceless ? blank : ship === 0 ? t.cart.shippingFree : price(ship)}
-              />
+              <Row label={t.cart.shipping} value={t.cart.shippingLater} />
             </dl>
 
             <hr className="hr my-5" />
             <div className="flex items-baseline justify-between">
-              <span className="t-h3">{t.cart.total}</span>
+              <span className="t-h3">{t.cart.totalNoShipping}</span>
               <span className="t-h3" aria-live="polite">
                 {priceless ? blank : price(total)}
               </span>
@@ -338,36 +295,5 @@ function Row({ label, value, accent = false }: { label: string; value: string; a
         {value}
       </dd>
     </div>
-  )
-}
-
-function MethodOption({
-  checked,
-  onChange,
-  title,
-  note,
-}: {
-  checked: boolean
-  onChange: () => void
-  title: string
-  note: string
-}) {
-  return (
-    <label
-      className="flex cursor-pointer items-center justify-between gap-4 border px-3 py-3"
-      style={{ borderColor: checked ? 'var(--color-ink)' : 'var(--color-rule)' }}
-    >
-      <span className="flex items-center gap-3">
-        <input
-          type="radio"
-          name="shipping"
-          checked={checked}
-          onChange={onChange}
-          className="accent-[var(--color-ink)]"
-        />
-        <span className="t-nav">{title}</span>
-      </span>
-      <span className="t-label t-muted">{note}</span>
-    </label>
   )
 }

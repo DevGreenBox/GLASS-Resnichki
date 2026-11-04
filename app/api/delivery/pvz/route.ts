@@ -18,7 +18,10 @@ export async function GET(request: Request): Promise<Response> {
   const cityCode = Math.trunc(Number(raw))
   if (!raw || !Number.isFinite(cityCode) || cityCode <= 0) return errJson('bad-request', 400)
 
-  const res = await admik<AdmikPvz[]>(`/delivery/cdek/pvz?city_code=${cityCode}`)
+  // Покупатель сменил город — список пунктов прежнего уже не нужен.
+  const res = await admik<AdmikPvz[]>(`/delivery/cdek/pvz?city_code=${cityCode}`, {
+    signal: request.signal,
+  })
   if (!res.ok) return failJson(res)
 
   const points: CdekPvz[] = (Array.isArray(res.data) ? res.data : [])

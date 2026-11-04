@@ -301,13 +301,13 @@ type Dict = {
     subtotal: string
     shipping: string
     shippingFree: string
+    /** Корзина доставку не считает: город спрашивают на оформлении. */
+    shippingLater: string
     total: string
+    /** «Итого», в которое доставка не вошла: в корзине и до выбора города. */
+    totalNoShipping: string
     checkout: string
     country: string
-    method: string
-    courier: string
-    pickup: string
-    cdek: string
     post: string
     /** Пока прайса нет, суммы не считаются — эта строка объясняет почему. */
     pricePending: string
@@ -333,8 +333,12 @@ type Dict = {
     city: string
     cityHint: string
     cityEmpty: string
+    /** Подсказки городов не загрузились — рядом кнопка повтора. */
+    cityFailed: string
     address: string
     pvzTitle: string
+    /** Пунктов не показать, пока город не выбран из списка. */
+    pvzNoCity: string
     pvzChoose: string
     pvzEmpty: string
     pvzLoading: string
@@ -790,13 +794,11 @@ const ru: Dict = {
     subtotal: 'Товары',
     shipping: 'Доставка',
     shippingFree: 'Бесплатно',
+    shippingLater: 'Рассчитаем при оформлении',
     total: 'Итого',
+    totalNoShipping: 'Итого без доставки',
     checkout: 'Оформить заказ',
     country: 'Страна',
-    method: 'Способ доставки',
-    courier: 'Курьером',
-    pickup: 'До пункта выдачи',
-    cdek: 'СДЭК',
     post: 'Почта России',
     pricePending: 'Прайс витрины ещё не проставлен — итог здесь не считается. Цену и доставку посчитает магазин при оформлении.',
   },
@@ -816,8 +818,10 @@ const ru: Dict = {
     city: 'Город',
     cityHint: 'Начните вводить название и выберите из списка.',
     cityEmpty: 'Такого города у СДЭК нет',
+    cityFailed: 'Список городов не загрузился',
     address: 'Улица, дом, квартира',
     pvzTitle: 'Пункт выдачи',
+    pvzNoCity: 'Сначала выберите город из списка',
     pvzChoose: 'Выберите пункт выдачи',
     pvzEmpty: 'В этом городе пунктов выдачи нет — выберите доставку курьером',
     pvzLoading: 'Загружаем пункты выдачи…',
@@ -841,7 +845,7 @@ const ru: Dict = {
     summary: 'Ваш заказ',
     gift: 'Подарок',
     recalc: 'Считаем…',
-    deliveryWait: 'Рассчитаем после выбора города',
+    deliveryWait: 'Рассчитаем после выбора города из списка',
     deliveryUnknown: 'Доставку по этому адресу рассчитать не удалось. Выберите другой способ или напишите нам.',
     currencyNote: 'Магазин принимает оплату в рублях. Сумма в {cur} — справочная, по курсу витрины.',
     submit: 'Подтвердить заказ',
@@ -850,7 +854,7 @@ const ru: Dict = {
     badName: 'Напишите имя — хотя бы два символа',
     badEmail: 'Проверьте адрес: в нём должны быть собака и точка',
     badPhone: 'Номер короче десяти цифр — проверьте код',
-    badCity: 'Выберите город',
+    badCity: 'Выберите город из списка',
     badAddress: 'Укажите улицу и дом',
     badPvz: 'Выберите пункт выдачи',
     errStock: 'Пока вы оформляли, часть позиций разобрали. Вернитесь в корзину и уменьшите количество.',
@@ -1259,13 +1263,11 @@ const en: Dict = {
     subtotal: 'Items',
     shipping: 'Shipping',
     shippingFree: 'Free',
+    shippingLater: 'Calculated at checkout',
     total: 'Total',
+    totalNoShipping: 'Total before shipping',
     checkout: 'Checkout',
     country: 'Country',
-    method: 'Shipping method',
-    courier: 'Courier',
-    pickup: 'Pickup point',
-    cdek: 'CDEK',
     post: 'Russian Post',
     pricePending: 'Storefront prices are not in yet, so the total is not shown here. The shop calculates price and shipping at checkout.',
   },
@@ -1285,8 +1287,10 @@ const en: Dict = {
     city: 'City',
     cityHint: 'Start typing the name and pick it from the list.',
     cityEmpty: 'CDEK has no such city',
+    cityFailed: 'The city list did not load',
     address: 'Street, building, apartment',
     pvzTitle: 'Pickup point',
+    pvzNoCity: 'Pick the city from the list first',
     pvzChoose: 'Choose a pickup point',
     pvzEmpty: 'No pickup points in this city — choose courier delivery',
     pvzLoading: 'Loading pickup points…',
@@ -1310,7 +1314,7 @@ const en: Dict = {
     summary: 'Your order',
     gift: 'Gift',
     recalc: 'Calculating…',
-    deliveryWait: 'Calculated once you pick the city',
+    deliveryWait: 'Calculated once you pick the city from the list',
     deliveryUnknown: 'Shipping to this address could not be calculated. Pick another method or write to us.',
     currencyNote: 'The shop charges in roubles. The {cur} amount is indicative, at the storefront rate.',
     submit: 'Place the order',
@@ -1319,7 +1323,7 @@ const en: Dict = {
     badName: 'Please write your name — at least two characters',
     badEmail: 'Check the address: it needs an @ and a dot',
     badPhone: 'Fewer than ten digits — check the country code',
-    badCity: 'Choose the city',
+    badCity: 'Pick the city from the list',
     badAddress: 'Add the street and building',
     badPvz: 'Choose the pickup point',
     errStock: 'Some items sold out while you were checking out. Go back to the cart and lower the quantity.',
@@ -1728,13 +1732,11 @@ const ar: Dict = {
     subtotal: 'المنتجات',
     shipping: 'الشحن',
     shippingFree: 'مجاني',
+    shippingLater: 'يُحسب عند إتمام الطلب',
     total: 'الإجمالي',
+    totalNoShipping: 'الإجمالي قبل الشحن',
     checkout: 'إتمام الطلب',
     country: 'الدولة',
-    method: 'طريقة الشحن',
-    courier: 'توصيل للباب',
-    pickup: 'نقطة استلام',
-    cdek: 'CDEK',
     post: 'البريد الروسي',
     pricePending: 'لم تُدرج أسعار الواجهة بعد، لذا لا يظهر الإجمالي هنا. يحسب المتجر السعر والشحن عند إتمام الطلب.',
   },
@@ -1754,8 +1756,10 @@ const ar: Dict = {
     city: 'المدينة',
     cityHint: 'ابدأ بكتابة الاسم واختر من القائمة.',
     cityEmpty: 'لا توجد هذه المدينة في CDEK',
+    cityFailed: 'لم تُحمَّل قائمة المدن',
     address: 'الشارع والمبنى والشقة',
     pvzTitle: 'نقطة الاستلام',
+    pvzNoCity: 'اختر المدينة من القائمة أولاً',
     pvzChoose: 'اختر نقطة استلام',
     pvzEmpty: 'لا توجد نقاط استلام في هذه المدينة — اختر التوصيل للباب',
     pvzLoading: 'جارٍ تحميل نقاط الاستلام…',
@@ -1779,7 +1783,7 @@ const ar: Dict = {
     summary: 'طلبك',
     gift: 'هدية',
     recalc: 'جارٍ الحساب…',
-    deliveryWait: 'يُحسب بعد اختيار المدينة',
+    deliveryWait: 'يُحسب بعد اختيار المدينة من القائمة',
     deliveryUnknown: 'لم يتعذّر حساب الشحن إلى هذا العنوان. اختر طريقة أخرى أو راسلنا.',
     currencyNote: 'يستوفي المتجر الدفع بالروبل. المبلغ بـ {cur} إرشادي وفق سعر الواجهة.',
     submit: 'تأكيد الطلب',
@@ -1788,7 +1792,7 @@ const ar: Dict = {
     badName: 'اكتب الاسم — حرفان على الأقل',
     badEmail: 'تحقّق من العنوان: يحتاج إلى @ ونقطة',
     badPhone: 'الرقم أقل من عشر خانات — تحقّق من مفتاح الدولة',
-    badCity: 'اختر المدينة',
+    badCity: 'اختر المدينة من القائمة',
     badAddress: 'اذكر الشارع والمبنى',
     badPvz: 'اختر نقطة الاستلام',
     errStock: 'نُفدت بعض المنتجات أثناء إتمامك للطلب. ارجع إلى السلة وقلّل الكمية.',

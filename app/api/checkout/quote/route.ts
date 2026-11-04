@@ -98,6 +98,8 @@ export async function POST(request: Request): Promise<Response> {
       ...(promoCode ? { promoCode } : {}),
       ...(delivery ? { delivery } : {}),
     },
+    // Выбор сменился, пока считали, — браузер уже ждёт новый расчёт.
+    signal: request.signal,
   })
   if (!res.ok) return failJson(res)
 
