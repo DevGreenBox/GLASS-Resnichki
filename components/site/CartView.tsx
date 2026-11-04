@@ -20,7 +20,7 @@ import { RecentOrders, useRecentOrders } from '@/components/site/RecentOrders'
 import { Select } from '@/components/site/Select'
 import { servedOnline } from '@/lib/checkout-delivery'
 import type { CheckoutItem, Quote } from '@/lib/checkout'
-import { promoView, samePromo, type PromoQuote } from '@/lib/checkout-pay'
+import { PROMO_MAX, promoToCarry, promoView, samePromo, type PromoQuote } from '@/lib/checkout-pay'
 
 /**
  * Корзина.
@@ -48,6 +48,9 @@ import { promoView, samePromo, type PromoQuote } from '@/lib/checkout-pay'
  * по курсу витрины. Сводка справа — в рублях, как спишет банк, а под итогом —
  * справочная сумма в валюте витрины и что пересчитает рубли банк покупателя
  * (аудит A-16, B-03).
+ *
+ * Код, набранный в поле без «Применить», применяется при переходе к
+ * оформлению (`promoToCarry`): раньше он пропадал молча.
  */
 
 export function CartView({ lang }: { lang: Locale }) {
@@ -62,8 +65,6 @@ export function CartView({ lang }: { lang: Locale }) {
   const [undo, setUndo] = useState<{ id: string; variant: string; qty: number } | null>(null)
   const [code, setCode] = useState('')
   const blank = PRICE_BLANK[lang]
-  // «Применить» на пустом поле: сказать словами, что применять нечего.
-  const [promoError, setPromoError] = useState(false)
   /*
     Ответ расчёта админки на промокод — с телом запроса (`key`) и кодом, на
     которые он ответ. Скидка верна только для той корзины, о которой
@@ -331,14 +332,14 @@ export function CartView({ lang }: { lang: Locale }) {
 
             {/* Промокод: любой код уходит в расчёт админки, она и отвечает,
                 действует ли он (см. `promoView`). Поле после «Применить»
-                пустеет, а код с ответом встаёт строкой под ним. */}
+                пустеет, а код с ответом встаёт строкой под ним. «Применить»
+                на пустом поле снимает применённый код — как на оформлении;
+                раньше здесь писалось «Такого промокода нет», и строкой ниже
+                стояло «QA150 · Промокод применён». */}
             <form
               className="mt-6"
               onSubmit={(e) => {
                 e.preventDefault()
-                const empty = !code.trim()
-                setPromoError(empty)
-                if (empty) return
                 applyPromo(code)
                 setCode('')
               }}
@@ -347,30 +348,22 @@ export function CartView({ lang }: { lang: Locale }) {
                 {t.cart.promo}
               </label>
               <div className="mt-2 flex gap-px">
+                {/* Длиннее кода в админке не бывает (`PROMO_MAX`): больше не
+                    наберёшь, а не обрежется молча при отправке. */}
                 <input
                   id="promo"
                   value={code}
-                  onChange={(e) => {
-                    setCode(e.target.value)
-                    setPromoError(false)
-                  }}
+                  maxLength={PROMO_MAX}
+                  onChange={(e) => setCode(e.target.value)}
                   className="t-nav min-w-0 flex-1 border border-[var(--color-rule)] bg-transparent px-3 py-3 uppercase"
-                  aria-invalid={promoError}
-                  aria-describedby={promoError ? 'promo-error' : undefined}
                 />
                 {/* Кнопка не гаснет на пустом поле — как и у подписки:
                     погашенная кнопка встречает человека серым прямоугольником
-                    и читается сломанной, а пустой промокод и так не подойдёт и
-                    скажет об этом словами. */}
+                    и читается сломанной. */}
                 <button type="submit" className="btn px-5">
                   {t.cart.promoApply}
                 </button>
               </div>
-              {promoError ? (
-                <p id="promo-error" className="t-label pt-2" style={{ color: 'var(--color-sale)' }}>
-                  {t.cart.promoBad}
-                </p>
-              ) : null}
               {view.kind !== 'none' ? (
                 <p className="t-label pt-2 flex flex-wrap items-center gap-x-2 gap-y-1" aria-live="polite">
                   {/* Цветная плашка — только у применённого кода: у отвергнутого
@@ -393,10 +386,13 @@ export function CartView({ lang }: { lang: Locale }) {
                             ? co.errQuote
                             : co.recalc}
                   </span>
+                  {/* Кнопки строки — тем же набором, что текст рядом: без
+                      `t-label` кнопка не наследует прописные, и «Убрать»
+                      стояло строчными посреди капители. */}
                   {view.kind === 'failed' ? (
                     <button
                       type="button"
-                      className="lnk"
+                      className="lnk t-label"
                       onClick={() => {
                         // Пока считаем заново — «Считаем…», а не тот же сбой.
                         setPromoCheck((prev) => prev && { ...prev, key: '', failed: false })
@@ -406,7 +402,7 @@ export function CartView({ lang }: { lang: Locale }) {
                       {co.status.retry}
                     </button>
                   ) : null}
-                  <button type="button" className="lnk t-muted" onClick={clearPromo}>
+                  <button type="button" className="lnk t-label t-muted" onClick={clearPromo}>
                     {t.cart.remove}
                   </button>
                 </p>
@@ -451,7 +447,19 @@ export function CartView({ lang }: { lang: Locale }) {
                 не зависит от того, проставлен ли тестовый прайс витрины;
                 не считается только итог в этой колонке — о чём и сказано
                 строкой ниже. */}
-            <Link href={`/${lang}/checkout`} className="btn mt-6 block w-full text-center">
+            <Link
+              href={`/${lang}/checkout`}
+              className="btn mt-6 block w-full text-center"
+              onClick={() => {
+                // Код набран, а «Применить» не нажато — применяем при переходе:
+                // на оформлении он будет в поле и в расчёте, с ответом админки.
+                const carry = promoToCarry(code, promo)
+                if (carry) {
+                  applyPromo(carry)
+                  setCode('')
+                }
+              }}
+            >
               {t.cart.checkout}
             </Link>
             {priceless ? (

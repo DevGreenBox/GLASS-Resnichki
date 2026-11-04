@@ -385,9 +385,18 @@ export function OrderStatusView({
                   label={t.cart.subtotal}
                   value={money(state.order.itemsTotal, state.order.currency)}
                 />
+                {/* Код — если админка его отдала: «Промокод QA150 − 129 ₽». */}
                 {state.order.discountTotal > 0 ? (
                   <Line
-                    label={t.cart.promo}
+                    label={
+                      state.order.promoCode ? (
+                        <>
+                          {t.cart.promo} <bdi dir="ltr">{state.order.promoCode}</bdi>
+                        </>
+                      ) : (
+                        t.cart.promo
+                      )
+                    }
                     value={`− ${money(state.order.discountTotal, state.order.currency)}`}
                   />
                 ) : null}
@@ -441,7 +450,7 @@ function Cell({ label, value, strong = false }: { label: string; value: React.Re
   )
 }
 
-function Line({ label, value }: { label: string; value: string }) {
+function Line({ label, value }: { label: React.ReactNode; value: string }) {
   return (
     <div className="flex items-baseline justify-between gap-4">
       <dt className="t-label t-muted">{label}</dt>

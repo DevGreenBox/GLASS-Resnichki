@@ -132,6 +132,35 @@ export function promoPending(input: string, applied: string): boolean {
   return !samePromo(input, applied)
 }
 
+/**
+ * Код, набранный в корзине, когда покупатель уходит на оформление, не нажав
+ * «Применить», — его и применить при переходе; `null` — менять нечего.
+ *
+ * Раньше такой код пропадал молча: на оформлении стоял прежний (П4, З-4).
+ * Теперь он применяется, и что о нём ответила админка, видно уже на
+ * оформлении — с причиной отказа и «Убрать». Пустое поле применённый код не
+ * снимает: в корзине поле пустеет после каждого «Применить», и пустота там —
+ * обычное состояние, а не просьба убрать код.
+ */
+export function promoToCarry(input: string, applied: string | null): string | null {
+  const code = promoInputCode(input)
+  return code && !samePromo(code, applied ?? '') ? code : null
+}
+
+/**
+ * Код, который уходит в расчёт оформления.
+ *
+ * Отверг админка код при создании заказа (`refusal` — причина или `null`,
+ * если не названа; `undefined` — отказа не было) — в расчёт он больше не
+ * идёт. Расчёт считает без почты покупателя и код «один на покупателя»
+ * пропускает: рядом с «вы уже воспользовались этим промокодом» стояли скидка
+ * и итог с ней (П4, З-1). Без кода итог — тот, с которым заказ уйдёт после
+ * «Убрать», и посчитан он админкой, а не вычтен витриной.
+ */
+export function quotePromo(applied: string, refusal: PromoReason | null | undefined): string {
+  return refusal === undefined ? applied : ''
+}
+
 /** Причина отказа промокода из ответа админки; незнакомая — `null` (общий текст). */
 export function promoReasonOf(raw: unknown): PromoReason | null {
   return PROMO_REASONS.find((r) => r === raw) ?? null

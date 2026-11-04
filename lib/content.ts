@@ -315,7 +315,6 @@ type Dict = {
     promo: string
     promoApply: string
     promoOk: string
-    promoBad: string
     /**
      * Код действует, а скидки в расчёте пока нет: «бесплатная доставка» админка
      * применяет, только когда доставка выбрана и платная.
@@ -970,7 +969,6 @@ const ru: Dict = {
     promo: 'Промокод',
     promoApply: 'Применить',
     promoOk: 'Промокод применён',
-    promoBad: 'Такого промокода нет',
     promoLater: 'Промокод принят — скидка появится, когда выберете доставку.',
     subtotal: 'Товары',
     shipping: 'Доставка',
@@ -1542,7 +1540,6 @@ const en: Dict = {
     promo: 'Promo code',
     promoApply: 'Apply',
     promoOk: 'Promo code applied',
-    promoBad: 'No such promo code',
     promoLater: 'Promo code accepted — the discount will appear once you choose delivery.',
     subtotal: 'Items',
     shipping: 'Shipping',
@@ -2114,7 +2111,6 @@ const ar: Dict = {
     promo: 'رمز الخصم',
     promoApply: 'تطبيق',
     promoOk: 'تم تطبيق الرمز',
-    promoBad: 'هذا الرمز غير موجود',
     promoLater: 'تم قبول رمز الخصم — سيظهر الخصم بعد اختيار طريقة التوصيل.',
     subtotal: 'المنتجات',
     shipping: 'الشحن',

@@ -45,12 +45,14 @@ import {
   type Quote,
 } from '@/lib/checkout'
 import {
+  PROMO_MAX,
   newIdempotencyKey,
   paymentUrl,
   pickProvider,
   promoPending,
   promoView,
   providersFor,
+  quotePromo,
   renewIdempotencyKey,
   samePromo,
   type PromoReason,
@@ -324,8 +326,15 @@ export function CheckoutView({
   const form: DeliveryForm = { type: delivery, cityCode: city.code, pvzCode }
   const choice: DeliveryChoice | null = deliveryChoice(form, city.name)
   // Строка, а не объект: эффект расчёта ниже зависит от её значения, и пока
-  // покупатель печатает город, она не меняется — запрос не уходит.
-  const quoteRequest = quoteBody({ items, promoCode: appliedPromo, form, cityName: city.name })
+  // покупатель печатает город, она не меняется — запрос не уходит. Код,
+  // который заказ отверг, в расчёт не идёт (`quotePromo`): иначе рядом с
+  // «вы уже воспользовались этим промокодом» стояли бы скидка и итог с ней.
+  const quoteRequest = quoteBody({
+    items,
+    promoCode: quotePromo(appliedPromo, sendError === 'promo' ? sendPromo : undefined),
+    form,
+    cityName: city.name,
+  })
 
   /**
    * Ключ идемпотентности живёт, пока заказ не создан или не отклонён.
@@ -486,6 +495,9 @@ export function CheckoutView({
   const money = (value: number) => formatAmount(value, quote?.currency ?? SHOP_CURRENCY, lang)
   // Итог на текущий выбор — сумма списания и справочная в валюте витрины.
   const totalLine = fresh ? chargeAmounts(fresh.grandTotal, fresh.currency, currency, lang) : null
+  // Заказ отверг код — скидку прежнего расчёта (с кодом) не показываем, пока
+  // не пришёл расчёт без него (`quotePromo`).
+  const discountQuote = sendError === 'promo' ? fresh : quote
 
   /*
     «Доставку рассчитать не удалось» — только когда её и просили рассчитать.
@@ -1248,6 +1260,8 @@ export function CheckoutView({
                 <input
                   id="co-promo"
                   value={promoInput}
+                  // Длиннее кода в админке не бывает (`PROMO_MAX`).
+                  maxLength={PROMO_MAX}
                   onChange={(e) => setPromoInput(e.target.value)}
                   // Enter применяет код, а не отправляет заказ: неявная отправка
                   // формы оформила бы заказ без только что введённого кода (A-07).
@@ -1294,7 +1308,8 @@ export function CheckoutView({
                             : c.errPromo
                           : c.recalc}
                   </span>
-                  <button id="co-promo-drop" type="button" className="lnk t-muted" onClick={dropPromo}>
+                  {/* `t-label` — прописными, как текст строки: кнопка их не наследует. */}
+                  <button id="co-promo-drop" type="button" className="lnk t-label t-muted" onClick={dropPromo}>
                     {t.cart.remove}
                   </button>
                 </p>
@@ -1303,8 +1318,8 @@ export function CheckoutView({
 
             <dl className="mt-8 flex flex-col gap-2" aria-busy={busy}>
               <Row label={t.cart.subtotal} value={quote ? money(quote.itemsTotal) : '—'} />
-              {quote && quote.discountTotal > 0 ? (
-                <Row label={t.cart.promo} value={`− ${money(quote.discountTotal)}`} accent />
+              {discountQuote && discountQuote.discountTotal > 0 ? (
+                <Row label={t.cart.promo} value={`− ${money(discountQuote.discountTotal)}`} accent />
               ) : null}
               <Row label={t.cart.shipping} value={deliveryText} />
             </dl>

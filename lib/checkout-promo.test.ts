@@ -12,10 +12,13 @@ import {
   promoInputCode,
   promoPending,
   promoReasonOf,
+  promoToCarry,
   promoView,
+  quotePromo,
   samePromo,
   storedPromo,
 } from './checkout-pay.ts'
+import { quoteBody } from './checkout-delivery.ts'
 import { CONTENT } from './content.ts'
 
 /** Ответ расчёта админки — только то, что читает промокод. */
@@ -175,5 +178,46 @@ describe('тексты промокода на трёх языках', () => {
     for (const lang of ['ru', 'en', 'ar'] as const) {
       assert.equal('promoBody' in CONTENT[lang].home, false, lang)
     }
+  })
+})
+
+/**
+ * Код отвергнут при создании заказа (`per_customer_limit_reached`): расчёт идёт
+ * без почты и код пропускал, и рядом с «вы уже воспользовались этим промокодом»
+ * стояли скидка и итог с ней (живая проверка П4, З-1).
+ */
+describe('quotePromo: итог, когда заказ отверг код', () => {
+  it('отказа не было — в расчёт идёт применённый код', () => {
+    assert.equal(quotePromo('QA150', undefined), 'QA150')
+  })
+  it('заказ отверг код с причиной или без неё — расчёт без кода: итог без скидки', () => {
+    assert.equal(quotePromo('QA150', 'per_customer_limit_reached'), '')
+    assert.equal(quotePromo('QA150', null), '')
+  })
+  it('тело расчёта после отказа — без промокода, то же, что после «Убрать»', () => {
+    const form = { type: 'courier' as const, cityCode: 44, pvzCode: '' }
+    const items = [{ slug: 'test-lash-mix', sku: 'TLM-11C', qty: 1 }]
+    const refused = quoteBody({ items, promoCode: quotePromo('QA150', 'per_customer_limit_reached'), form, cityName: 'Москва' })
+    assert.equal('promoCode' in JSON.parse(refused), false)
+    assert.equal(refused, quoteBody({ items, promoCode: '', form, cityName: 'Москва' }))
+  })
+})
+
+/**
+ * Код набран в корзине, а «Применить» не нажато — и покупатель ушёл на
+ * оформление (П4, З-4): раньше код пропадал молча. Теперь он применяется при
+ * переходе, и что ответила админка, видно уже на оформлении.
+ */
+describe('promoToCarry: набранный в корзине код при переходе к оформлению', () => {
+  it('набран новый код — применить его', () => {
+    assert.equal(promoToCarry(' owm20 ', 'QA150'), 'owm20')
+    assert.equal(promoToCarry('QA150', null), 'QA150')
+  })
+  it('поле пусто — ничего не менять: применённый код не снимается', () => {
+    assert.equal(promoToCarry('', 'QA150'), null)
+    assert.equal(promoToCarry('   ', null), null)
+  })
+  it('в поле тот же код (другой регистр) — уже применён, менять нечего', () => {
+    assert.equal(promoToCarry('qa150', 'QA150'), null)
   })
 })
