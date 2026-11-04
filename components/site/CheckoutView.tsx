@@ -83,6 +83,17 @@ import {
 
 type Delivery = DeliveryType
 
+/** Расчёт вместе с телом запроса, на который он ответ. */
+type QuoteState = { key: string; data: Quote } | null
+
+/**
+ * Прежний расчёт без права быть свежим: ключ пуст и ни с одним запросом не
+ * совпадёт. По нему видны «Товары», но не доставка и не «Итого».
+ */
+function staleQuote(prev: QuoteState): QuoteState {
+  return prev ? { ...prev, key: '' } : null
+}
+
 export function CheckoutView({
   lang,
   online = false,
@@ -135,6 +146,11 @@ export function CheckoutView({
   const [comment, setComment] = useState('')
   const [touched, setTouched] = useState<Record<string, boolean>>({})
   const [submitted, setSubmitted] = useState(false)
+  // Поля, которые после неудачной отправки покупатель ещё не видел: адрес,
+  // открытый «Доставить курьером», город после повтора подсказок. Красным они
+  // становятся, как и до отправки, — после ухода из поля или новой отправки.
+  // Иначе пустое поле горело ошибкой раньше, чем в него успевали что-то ввести.
+  const [quiet, setQuiet] = useState<Record<string, boolean>>({})
 
   // Оформляется ли заказ в страну покупателя на сайте. Нет — вместо формы
   // блок «через менеджера»; правило и список стран — в lib/checkout-delivery.
@@ -142,6 +158,12 @@ export function CheckoutView({
   const here = COUNTRIES.find((x) => x.code === country)
   const [method, setMethod] = useState<Delivery>('courier')
   const delivery: Delivery = method
+  // Смена способа открывает поле, которого покупатель ещё не видел: адрес или
+  // список пунктов. Ошибку «не заполнено» ему показываем не сразу (`quiet`).
+  const switchMethod = (next: Delivery) => {
+    setMethod(next)
+    setQuiet((prev) => ({ ...prev, [next === 'courier' ? 'address' : 'pvz']: true }))
+  }
 
   /*
     Город, текст поля и пункт выдачи действительны только в стране, где
@@ -205,7 +227,7 @@ export function CheckoutView({
   /* ─── Серверный расчёт ────────────────────────────────────────────────── */
 
   // Расчёт хранится с телом запроса, на который он ответ (`key`): см. `fresh`.
-  const [quoteState, setQuoteState] = useState<{ key: string; data: Quote } | null>(null)
+  const [quoteState, setQuoteState] = useState<QuoteState>(null)
   const [quoteError, setQuoteError] = useState<ApiErrorCode | null>(null)
   const [badSlugs, setBadSlugs] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
@@ -265,15 +287,20 @@ export function CheckoutView({
             setQuoteError(null)
             setBadSlugs([])
           } else {
-            setQuoteState(null)
-            setQuoteError(isApiError(payload) ? payload.error : 'upstream')
+            const code = isApiError(payload) ? payload.error : 'upstream'
+            // Магазин не ответил — состав корзины от этого не изменился, и
+            // «Товары» прежнего расчёта остаются на экране (см. `staleQuote`).
+            // Отказ по существу (позиция снята, оформление не подключено)
+            // прежние суммы обнуляет: они больше не про этот заказ.
+            setQuoteState(code === 'upstream' ? staleQuote : null)
+            setQuoteError(code)
             setBadSlugs(isApiError(payload) ? (payload.slugs ?? []) : [])
           }
         })
         .catch(() => {
           // Отмена предыдущего запроса — не ошибка: его результат уже не нужен.
           if (ctrl.signal.aborted) return
-          setQuoteState(null)
+          setQuoteState(staleQuote)
           setQuoteError('upstream')
         })
         .finally(() => {
@@ -376,9 +403,10 @@ export function CheckoutView({
   // по существу (нет остатка, позиция снята, оформление не подключено).
   const canRetry = !sendError && (quoteError === 'upstream' || (quoteError === null && deliveryUnknown))
   const retryQuote = () => {
-    // Прежний ответ снимаем сразу: пока считаем заново, на экране «Считаем…»,
-    // а не та же ошибка.
-    setQuoteState(null)
+    // Прежний ответ перестаёт быть ответом на этот выбор: пока считаем
+    // заново, в доставке и «Итого» — «Считаем…», а не та же ошибка. Но сам
+    // расчёт не выбрасываем: «Товары» показывают сумму, а не «—».
+    setQuoteState(staleQuote)
     setQuoteError(null)
     setQuoteTry((n) => n + 1)
   }
@@ -401,7 +429,8 @@ export function CheckoutView({
     // написана в блоке, и фокус уходит на кнопку рядом — курьер или повтор.
     pvz: delivery === 'pvz' && pvzNow !== 'city' && pvzNow !== 'chosen' ? c.badPvz : '',
   }
-  const shows = (field: string) => (submitted || touched[field] ? fieldErrors[field] : '')
+  const shows = (field: string) =>
+    (submitted && !quiet[field]) || touched[field] ? fieldErrors[field] : ''
   const blur = (field: string) => () => setTouched((prev) => ({ ...prev, [field]: true }))
 
   const errorText = (code: ApiErrorCode | null): string => {
@@ -449,6 +478,7 @@ export function CheckoutView({
     // но неявную отправку формы гасим и здесь.
     if (!served) return
     setSubmitted(true)
+    setQuiet({})
     setSendError(null)
     // Список подсказок закрывается: фокус уходит к первой ошибке, и висящий
     // список закрывал бы поля под «Городом».
@@ -706,13 +736,13 @@ export function CheckoutView({
                   <Choice
                     name="co-method"
                     checked={delivery === 'courier'}
-                    onChange={() => setMethod('courier')}
+                    onChange={() => switchMethod('courier')}
                     title={c.courier}
                   />
                   <Choice
                     name="co-method"
                     checked={delivery === 'pvz'}
-                    onChange={() => setMethod('pvz')}
+                    onChange={() => switchMethod('pvz')}
                     title={c.pvz}
                   />
                 </div>
@@ -769,6 +799,17 @@ export function CheckoutView({
                         // не должна висеть та же ошибка.
                         setCityHints((prev) => ({ ...prev, q: '' }))
                         setHintsTry((n) => n + 1)
+                        // Нажатие увело фокус из поля, и оно стало «тронутым»:
+                        // вместе с пришедшими подсказками сразу краснело бы
+                        // «Выберите город из списка» — ровно когда покупатель
+                        // выбирает. Фокус — обратно в поле (кнопка сейчас
+                        // исчезнет), ошибка — после ухода из него.
+                        setTouched((prev) => ({ ...prev, city: false }))
+                        setQuiet((prev) => ({ ...prev, city: true }))
+                        // Подсказки и просили: на телефоне нажатие на кнопку
+                        // фокуса ей не даёт, и уход из поля закрыл бы список.
+                        setListOpen(true)
+                        document.getElementById('co-city')?.focus()
                       }}
                     >
                       {c.status.retry}
@@ -856,8 +897,9 @@ export function CheckoutView({
                           onClick={() => {
                             // Кнопка с фокусом сейчас исчезнет — фокус уходит в
                             // адрес, который теперь и нужно заполнить. flushSync:
-                            // поле должно появиться до вызова focus().
-                            flushSync(() => setMethod('courier'))
+                            // поле должно появиться до вызова focus(). Пустое оно
+                            // не краснеет сразу — см. `switchMethod`.
+                            flushSync(() => switchMethod('courier'))
                             document.getElementById('co-address')?.focus()
                           }}
                         >
@@ -930,7 +972,9 @@ export function CheckoutView({
                       <div>
                         <dt className="t-label t-muted">{c.email}</dt>
                         <dd className="t-nav mt-2">
-                          <a className="lnk" href={`mailto:${contacts.email}`} dir="ltr">
+                          {/* Адрес почты — как в настройках: прописными он читается
+                              хуже и выглядит не тем адресом. */}
+                          <a className="lnk normal-case" href={`mailto:${contacts.email}`} dir="ltr">
                             {contacts.email}
                           </a>
                         </dd>
