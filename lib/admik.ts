@@ -33,6 +33,7 @@ import type { Product } from './catalog'
 import { isProviderCode, type ApiErrorCode, type CheckoutItem, type DeliveryChoice } from './checkout'
 import { paymentInitRequest, readRefusal, refusalRetryAfter, type PromoReason, type RefusalDetail } from './checkout-pay'
 import { BUDGETS, clientIp, limiter, type LimitRoute } from './rate-limit'
+import { loggedPath } from './log-path'
 
 // Ключ не должен попасть в браузерный бандл. Пакета `server-only` в
 // зависимостях нет, поэтому страховка своя: модуль падает громко, если его
@@ -184,13 +185,13 @@ function mapError(status: number, code: string | undefined, path: string): ApiEr
       return 'bad-request'
     case 401:
     case 403:
-      console.error(`[admik] ${path}: отказ авторизации (${status} ${code ?? '—'}) — проверьте ADMIK_API_KEY и ADMIK_ORIGIN`)
+      console.error(`[admik] ${loggedPath(path)}: отказ авторизации (${status} ${code ?? '—'}) — проверьте ADMIK_API_KEY и ADMIK_ORIGIN`)
       return 'not-configured'
     case 404:
       // `module_disabled` приходит тем же 404: модуль заказов или СДЭК выключен
       // в админке. Для витрины это неработающее оформление, а не «нет заказа».
       if (code === 'module_disabled') {
-        console.error(`[admik] ${path}: модуль выключен в админке`)
+        console.error(`[admik] ${loggedPath(path)}: модуль выключен в админке`)
         return 'not-configured'
       }
       return 'not-found'
@@ -202,10 +203,10 @@ function mapError(status: number, code: string | undefined, path: string): ApiEr
       // Кончился общий лимит ключа витрины: отказывает всё оформление сразу.
       // В журнал — каждый раз: это не бот у входа (того отсекает `overLimit`),
       // а потолок ключа, и по этой строке его и ловят (аудит D-02).
-      console.error(`[admik] ${path}: ответ 429 — лимит ключа витрины в админке исчерпан`)
+      console.error(`[admik] ${loggedPath(path)}: ответ 429 — лимит ключа витрины в админке исчерпан`)
       return 'rate'
     default:
-      console.error(`[admik] ${path}: ответ ${status} (${code ?? '—'})`)
+      console.error(`[admik] ${loggedPath(path)}: ответ ${status} (${code ?? '—'})`)
       return 'upstream'
   }
 }
@@ -285,7 +286,7 @@ export async function admik<T>(
     if (init?.signal?.aborted) return { ok: false, status: 499, code: 'upstream' }
     // Сеть, таймаут, упавший контейнер админки. Подробность — в журнал,
     // покупателю — «не дозвонились».
-    console.error(`[admik] ${path}: нет ответа`, e instanceof Error ? e.message : e)
+    console.error(`[admik] ${loggedPath(path)}: нет ответа`, e instanceof Error ? e.message : e)
     return { ok: false, status: 502, code: 'upstream' }
   }
 
