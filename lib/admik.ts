@@ -36,6 +36,7 @@ import type { Product } from './catalog'
 import { isProviderCode, type ApiErrorCode, type CheckoutItem, type DeliveryChoice } from './checkout'
 import { paymentInitRequest, readRefusal, refusalRetryAfter, type PromoReason, type RefusalDetail } from './checkout-pay'
 import { BUDGETS, SHARED_KEY, clientIp, limiter, sharedLimiter, type LimitRoute, type SharedRoute } from './rate-limit'
+import { ReadLog, readLive } from './catalog-snapshot'
 import { loggedPath } from './log-path'
 import { LogGate, skippedNote } from './log-gate'
 import { processState } from './process-state'
@@ -423,13 +424,23 @@ export function money(v: unknown): number {
    Соответствие slug → uuid не меняется, пока товар не пересоздали, поэтому
    держим его в памяти процесса: без кэша каждый пересчёт корзины — это ещё
    по одному запросу на позицию. Остатки и цены здесь НЕ кэшируются: их
-   считает `/cart/quote` при каждом обращении. */
+   считает `/cart/quote` при каждом обращении.
+
+   Память — как у каталога на запросе покупательницы (lib/catalog-snapshot,
+   `readLive`, пачка 9а8): соответствие моложе `REF_TTL_MS` берётся без
+   запроса, старше — тоже сразу, а обновляется одним запросом в фоне; копии
+   нет — обычное чтение; склейка, отрицательный кэш и память 404 — общие с
+   каталогом правила. Раньше по истечении 10 минут каждый расчёт и заказ с
+   этой позицией ждал админку сам: зависшая карточка в корзине давала 12 с и
+   502 на каждый пересчёт, и ни склейки, ни прежнего соответствия при сбое. */
 
 type ProductRef = { productId: string; variants: { id: string; sku: string }[] }
 const REF_TTL_MS = 10 * 60 * 1000
+/** Повтор после быстрого сбоя — с коротким ожиданием, как у каталога. */
+const REF_RETRY_TIMEOUT_MS = 4_000
 // Одна на процесс, а не на копию модуля: ручки расчёта и заказа собраны в
 // разные чанки (lib/process-state, пачка 9а7).
-const refs = processState('admik.refs', () => new Map<string, { at: number; ref: ProductRef }>())
+const refs = processState('admik.ref-reads', () => new ReadLog())
 
 type AdmikProductDetail = {
   id?: unknown
@@ -438,29 +449,42 @@ type AdmikProductDetail = {
 
 type RefResult = { ok: true; ref: ProductRef } | { ok: false; code: ApiErrorCode; retryAfter?: number }
 
+/** Карточка админки → соответствие; без id — товара для заказа нет. */
+function toRef(data: AdmikProductDetail | null | undefined): RefResult {
+  if (!data || typeof data.id !== 'string') return { ok: false, code: 'unavailable' }
+  return {
+    ok: true,
+    ref: {
+      productId: data.id,
+      variants: (data.variants ?? [])
+        .filter((v): v is { id: string; sku: string } => typeof v?.id === 'string')
+        .map((v) => ({ id: v.id, sku: typeof v.sku === 'string' ? v.sku : '' })),
+    },
+  }
+}
+
 /**
  * Отказ различаем: «такого товара в админке нет» (404) и «админка не
  * ответила» — разные беды. Из первой следует «позиция больше не продаётся»,
  * из второй — «попробуйте ещё раз», и путать их нельзя.
  */
 async function productRef(slug: string): Promise<RefResult> {
-  const hit = refs.get(slug)
-  if (hit && Date.now() - hit.at < REF_TTL_MS) return { ok: true, ref: hit.ref }
-
-  const res = await admik<AdmikProductDetail>(`/products/${encodeURIComponent(slug)}`)
-  if (!res.ok) {
-    return { ok: false, code: res.code === 'not-found' ? 'unavailable' : res.code, retryAfter: res.retryAfter }
-  }
-  if (!res.data || typeof res.data.id !== 'string') return { ok: false, code: 'unavailable' }
-
-  const ref: ProductRef = {
-    productId: res.data.id,
-    variants: (res.data.variants ?? [])
-      .filter((v): v is { id: string; sku: string } => typeof v?.id === 'string')
-      .map((v) => ({ id: v.id, sku: typeof v.sku === 'string' ? v.sku : '' })),
-  }
-  refs.set(slug, { at: Date.now(), ref })
-  return { ok: true, ref }
+  const path = `/products/${encodeURIComponent(slug)}`
+  const got = await readLive(
+    refs,
+    path,
+    (retry) => admik<AdmikProductDetail>(path, retry === null ? {} : { timeoutMs: REF_RETRY_TIMEOUT_MS }),
+    { youngMs: REF_TTL_MS },
+  )
+  if (got.kind === 'young' || got.kind === 'good') return toRef(got.data as AdmikProductDetail)
+  const res = got.res
+  if (res?.ok) return toRef(res.data)
+  if (res) return { ok: false, code: res.code === 'not-found' ? 'unavailable' : res.code, retryAfter: res.retryAfter }
+  // Сбой из отрицательного кэша — запроса в этот раз не было (`readThrough`).
+  if (got.kind !== 'miss') return { ok: false, code: 'upstream' }
+  const miss = got.miss
+  if (miss.kind === 'rate') return { ok: false, code: 'rate', retryAfter: miss.retryAfter }
+  return { ok: false, code: miss.kind === 'refused' ? 'not-configured' : 'upstream' }
 }
 
 /** Позиция в том виде, в каком её принимает админка (цены нет — anti-tamper). */
