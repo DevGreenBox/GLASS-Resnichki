@@ -11,34 +11,62 @@ import { refusalField } from './checkout-pay.ts'
 import { CONTENT } from './content.ts'
 import { LOCALES } from './i18n.ts'
 
-/** `regexes.email` из zod/v4/core/regexes.js 4.4.3 — им проверяет админка. */
-const ZOD_EMAIL = /^(?!\.)(?!.*\.\.)([A-Za-z0-9_'+\-\.]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$/
-
-const SAMPLES = [
-  'anna@example.com',
-  ' anna.k+promo@mail.example.ru ',
-  "o'neil@example.co",
-  'имя@почта.рф',
-  'anna@почта.рф',
-  'анна@example.com',
-  'anna@mail.ру',
-  'anna..k@example.com',
-  '.anna@example.com',
-  'anna.@example.com',
-  'anna@example',
-  'anna@example.c',
-  'anna@-example.com',
-  'anna@exa_mple.com',
-  'anna example@mail.ru',
-  'anna@@mail.ru',
-  '',
+/**
+ * Ответы схемы почты админки на образцы — фикстура (пачка 9а+). Получена
+ * 05.11.2026 прогоном `z.string().trim().email()` — то же, что
+ * `customerContactSchema.email` в glass-admin-prod/lib/orders/schemas.ts, —
+ * на zod 4.4.3 из glass-admin-prod/node_modules: `safeParse(образец).success`.
+ * Своего zod у витрины нет (в node_modules/.pnpm он лишь транзитивный), а
+ * сравнивать копию регулярного выражения с ней же ничего не проверяло.
+ * Обновится zod в админке — прогнать образцы заново и сверить таблицу.
+ */
+const ADMIN_EMAIL: [string, boolean][] = [
+  ["anna@example.com", true],
+  [" anna.k+promo@mail.example.ru ", true],
+  ["o'neil@example.co", true],
+  ["a_b-c@sub.domain.org", true],
+  ["x@y.io", true],
+  ["ANNA@EXAMPLE.COM", true],
+  ["1234@567.com", true],
+  ["anna@xn--80a1acny.xn--p1ai", false],
+  ["имя@почта.рф", false],
+  ["anna@почта.рф", false],
+  ["анна@example.com", false],
+  ["anna@mail.ру", false],
+  ["anna@exämple.com", false],
+  ["anna..k@example.com", false],
+  [".anna@example.com", false],
+  ["anna.@example.com", false],
+  ["anna@example", false],
+  ["anna@example.c", false],
+  ["anna@-example.com", false],
+  ["anna@exa_mple.com", false],
+  ["anna example@mail.ru", false],
+  ["anna@@mail.ru", false],
+  ["anna@mail..ru", false],
+  ["anna@.mail.ru", false],
+  ["anna@mail.r2", false],
+  ["\"anna\"@example.com", false],
+  ["anna@[127.0.0.1]", false],
+  ["", false],
+  [" ", false],
+  ["anna", false],
+  ["anna@example.com.", false],
+  ["an*na@example.com", false],
+  ["anna@example.co.uk", true],
+  ["a@b.cd", true],
 ]
 
 describe('validEmail: как у админки', () => {
-  it('совпадает со схемой админки на всех образцах (после обрезки пробелов)', () => {
-    for (const v of SAMPLES) {
-      assert.equal(validEmail(v), ZOD_EMAIL.test(v.trim()), JSON.stringify(v))
+  it('отвечает так же, как схема админки на zod 4.4.3, на всех образцах фикстуры', () => {
+    for (const [v, accepted] of ADMIN_EMAIL) {
+      assert.equal(validEmail(v), accepted, JSON.stringify(v))
     }
+  })
+  it('в фикстуре есть и принятые, и отвергнутые — включая кириллицу и punycode', () => {
+    assert.ok(ADMIN_EMAIL.some(([, ok]) => ok) && ADMIN_EMAIL.some(([, ok]) => !ok))
+    assert.ok(ADMIN_EMAIL.some(([v, ok]) => v === 'имя@почта.рф' && !ok))
+    assert.ok(ADMIN_EMAIL.some(([v, ok]) => v.includes('xn--') && !ok))
   })
   it('кириллицу больше не пропускает (раньше «имя@почта.рф» проходил, а админка отвечала 400)', () => {
     assert.equal(validEmail('имя@почта.рф'), false)
