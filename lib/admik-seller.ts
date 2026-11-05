@@ -9,6 +9,12 @@
  * КЭШ — как у каталога: `revalidate` на `ADMIK_CATALOG_TTL` секунд (по
  * умолчанию 5 минут), метка `settings`. Правка в админке доезжает до витрины
  * за это время сама, а посетитель не стоит админке ни одного запроса.
+ * На запросе покупательницы (динамические корзина, оформление, «заказ
+ * принят», «Мои заказы» — подвал есть везде) — тоже как у каталога (пачка
+ * 9а8): память процесса, протухшее обновляется в фоне своим запросом с
+ * таймаутом (lib/catalog-snapshot, `readLive`). Через кэш данных Next
+ * зависшая ручка настроек держала бы каждый такой ответ до пяти минут: Next
+ * обновляет протухшую запись без нашего таймаута и ждёт её перед концом ответа.
  *
  * ПУСТОЕ ПОЛЕ — ПУСТОЕ. Админка ответила, а почты в ней нет — витрина строку
  * прячет, а не достаёт старую из `SELLER`: иначе стёртое в админке жило бы на
@@ -25,8 +31,11 @@
  */
 
 import { cache } from 'react'
-import { admik } from './admik'
+import { admik, type AdmikResult } from './admik'
+import { ReadLog, readLive } from './catalog-snapshot'
 import { SELLER, type Seller } from './content'
+import { processState } from './process-state'
+import { liveRender } from './render-mode'
 
 if (typeof window !== 'undefined') {
   throw new Error('lib/admik-seller: серверный модуль не должен попадать в браузер')
@@ -52,8 +61,33 @@ type AdmikSettings = {
   delivery?: { freeDeliveryThreshold?: unknown }
 }
 
-/** Один запрос настроек на отрисовку: продавец и порог доставки берут его оба. */
-const getSettings = cache(() => admik<AdmikSettings>('/settings', { revalidate: TTL, tags: ['settings'] }))
+/**
+ * Настройки в памяти процесса — для запросов покупательниц (пачка 9а8). Одна
+ * на процесс, а не на копию модуля (lib/process-state).
+ */
+const reads = processState('settings.reads', () => new ReadLog())
+
+/** Повтор после быстрого сбоя — с коротким ожиданием, как у каталога. */
+const RETRY_TIMEOUT_MS = 4_000
+
+/**
+ * Один запрос настроек на отрисовку: продавец и порог доставки берут его оба.
+ * Перерисовка ISR — через кэш данных; запрос покупательницы — из памяти
+ * процесса (см. шапку). Копия любого возраста (не старше шести часов) годится:
+ * судить по реквизитам не о чем, а без них подвал взял бы запасные `SELLER`.
+ */
+const getSettings = cache(async (): Promise<AdmikResult<AdmikSettings>> => {
+  if (liveRender() !== true) return admik<AdmikSettings>('/settings', { revalidate: TTL, tags: ['settings'] })
+  const got = await readLive(
+    reads,
+    '/settings',
+    (retry) => admik<AdmikSettings>('/settings', retry === null ? {} : { timeoutMs: RETRY_TIMEOUT_MS }),
+    { youngMs: TTL * 1000 },
+  )
+  if (got.kind === 'fresh') return got.res
+  if (got.kind === 'miss') return got.res ?? { ok: false, status: 502, code: 'upstream' }
+  return { ok: true, status: 200, data: got.data as AdmikSettings }
+})
 
 const text = (v: unknown): string | null =>
   typeof v === 'string' && v.trim() ? v.trim() : null
