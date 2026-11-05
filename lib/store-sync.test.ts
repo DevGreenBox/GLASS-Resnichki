@@ -199,3 +199,31 @@ describe('тексты недогруженной корзины (пачка 9а
     })
   }
 })
+
+describe('строки несчитанных товаров (пачка 9а++)', () => {
+  const opts = { currencies: CURRENCIES, countries: ['RU'], promo: storedPromo }
+  const LASH = { id: 'arrow-look', variants: [{ sku: 'AL-MIX' }] }
+  const raw = JSON.stringify({
+    cart: [
+      { id: 'arrow-look', variant: 'AL-MIX', qty: 1, name: '  ARROW LOOK  ' },
+      // Прежний формат: ключ — артикул из файла витрины, он же вариант.
+      { id: '19000091588', variant: '19000091588', qty: 2 },
+      { id: 'glass-old', variant: 'LG-1', qty: 1 },
+      { id: 'gone-lash', variant: 'GL-1', qty: 1 },
+    ],
+    favorites: ['arrow-look', '19000091588', 'gone-lash'],
+  })
+  it('название строки хранится (обрезанным) — им зовут строку, чья карточка не загрузилась', () => {
+    const s = parseStore(raw, { ...opts, known: null })
+    assert.equal(s?.cart[0].name, 'ARROW LOOK')
+    assert.equal(s?.cart[1].name, undefined)
+  })
+  for (const lang of LOCALES) {
+    it(`${lang}: заглушка, «оформить без них» и сумма без незагрузившихся`, () => {
+      const t = CONTENT[lang]
+      for (const text of [t.cart.unread, t.cart.partialTotal, t.checkout.partialSend, t.checkout.sendWithout, t.checkout.unreadRow]) {
+        assert.ok(text.trim())
+      }
+    })
+  }
+})

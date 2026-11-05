@@ -1,10 +1,19 @@
 import { notFound } from 'next/navigation'
-import { getCatalog, shortenForGaps } from '@/lib/admik-catalog'
 import { CONTENT } from '@/lib/content'
 import { isLocale } from '@/lib/i18n'
 import { Header } from '@/components/site/Header'
 import { Footer } from '@/components/site/Footer'
 import { CartView } from '@/components/site/CartView'
+
+/*
+  Динамическая, как оформление (пачка 9а++). Корзина целиком живёт в браузере,
+  а с сервера ей нужен только каталог из макета — и он должен быть свежим,
+  когда часть корзины не загрузилась: «Обновить страницу» перезагружает её, и
+  ISR-копия отдавала бы тот же неполный каталог ещё 15–60 с — кнопка
+  выглядела бы мёртвой. Каталог при этом берётся из кэша данных Next
+  (lib/admik-catalog), и прочитанное админку не спрашивает.
+*/
+export const dynamic = 'force-dynamic'
 
 export async function generateMetadata({ params }: { params: Promise<{ lang: string }> }) {
   const { lang } = await params
@@ -21,9 +30,6 @@ export async function generateMetadata({ params }: { params: Promise<{ lang: str
 export default async function CartPage({ params }: { params: Promise<{ lang: string }> }) {
   const { lang } = await params
   if (!isLocale(lang)) notFound()
-  // Каталог — из макета (React `cache`: второго запроса нет). Дыра в нём
-  // видна здесь же — строки без товара: срок страницы короче (пачка 9а+).
-  await shortenForGaps(await getCatalog(lang))
   return (
     <>
       <Header lang={lang} />

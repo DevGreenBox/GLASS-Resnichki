@@ -353,12 +353,16 @@ type Dict = {
     /**
      * Каталог прочитан не целиком (аудит E-05), и части строк корзины нечего
      * показать: они не сняты и не пропали, а не загрузились — в корзине и на
-     * оформлении. Оформление при этом заказ не отправляет: ушёл бы без них
-     * (пачка 9а+). Рядом — кнопка `refresh`.
+     * оформлении. Такие строки видны заглушкой (`unread`) с «Убрать», а заказ
+     * можно оформить и без них (пачка 9а++). Рядом — кнопка `refresh`.
      */
     partial: string
     /** «Обновить страницу» — перечитать каталог, когда часть корзины не загрузилась. */
     refresh: string
+    /** Пометка у строки, чья карточка не загрузилась. */
+    unread: string
+    /** Под суммой, когда в корзине есть незагрузившиеся строки: сумма — без них. */
+    partialTotal: string
   }
   /**
    * Оформление заказа. Суммы в этом разделе приходят от сервера — витрина их
@@ -518,6 +522,16 @@ type Dict = {
      * количества не поможет, только убрать. `{items}` — названия через запятую.
      */
     errGoneItems: string
+    /**
+     * Часть строк корзины не загрузилась (пачка 9а++): в заказ они не войдут и
+     * останутся в корзине, итог — без них. Над формой и у кнопки, рядом —
+     * `sendWithout` и «Обновить страницу».
+     */
+    partialSend: string
+    /** «Оформить без них» — согласие оформить заказ без незагрузившихся строк. */
+    sendWithout: string
+    /** Пометка у такой строки в составе заказа. */
+    unreadRow: string
     /**
      * Почему не принят промокод (`promoReason`, docs/21 §2 админки) — вместо
      * общего `errPromo`, а следом `promoDrop`: оформить можно и без него.
@@ -994,8 +1008,10 @@ const ru: Dict = {
     shippingManual: 'Через менеджера',
     pricePending: 'Прайс витрины ещё не проставлен — итог здесь не считается. Цену и доставку посчитает магазин при оформлении.',
     partial:
-      'Часть товаров корзины сейчас не загрузилась — они сохранены. Оформить заказ можно, когда загрузятся все: обновите страницу через минуту.',
+      'Часть товаров корзины сейчас не загрузилась — они сохранены. Обновите страницу через минуту, уберите их или оформите заказ без них.',
     refresh: 'Обновить страницу',
+    unread: 'Не загрузилось',
+    partialTotal: 'Сумма — без незагрузившихся товаров.',
   },
   checkout: {
     title: 'Оформление заказа',
@@ -1085,6 +1101,9 @@ const ru: Dict = {
     errOff: 'Оформление заказа пока не подключено. Напишите нам — соберём заказ вручную.',
     errStockItems: 'Нет в наличии: {items}. Уберите позицию или уменьшите количество в корзине.',
     errGoneItems: 'Сняты с продажи: {items}. Уберите их в корзине — остальное можно оформить.',
+    partialSend: 'Часть товаров не загрузилась — в заказ они не войдут и останутся в корзине. Итог — без них.',
+    sendWithout: 'Оформить без них',
+    unreadRow: 'Не загрузилось — в заказ не войдёт',
     promoReasons: {
       not_found: 'Такого промокода нет.',
       inactive: 'Такого промокода нет или он сейчас не действует.',
@@ -1520,8 +1539,10 @@ const en: Dict = {
     shippingManual: 'Via our manager',
     pricePending: 'Storefront prices are not in yet, so the total is not shown here. The shop calculates price and shipping at checkout.',
     partial:
-      'Some items in your cart did not load just now — they are saved. You can place the order once they all load: refresh the page in a minute.',
+      'Some items in your cart did not load just now — they are saved. Refresh the page in a minute, remove them, or place the order without them.',
     refresh: 'Refresh the page',
+    unread: 'Did not load',
+    partialTotal: 'The total does not include the items that did not load.',
   },
   checkout: {
     title: 'Checkout',
@@ -1611,6 +1632,9 @@ const en: Dict = {
     errOff: 'Checkout is not connected yet. Write to us and we will put the order together by hand.',
     errStockItems: 'Out of stock: {items}. Remove the item or lower the quantity in the cart.',
     errGoneItems: 'No longer on sale: {items}. Remove them in the cart — the rest can still be ordered.',
+    partialSend: 'Some items did not load — they will not be in the order and will stay in your cart. The total does not include them.',
+    sendWithout: 'Place the order without them',
+    unreadRow: 'Did not load — will not be in the order',
     promoReasons: {
       not_found: 'There is no such promo code.',
       inactive: 'There is no such promo code, or it is not active right now.',
@@ -2052,8 +2076,10 @@ const ar: Dict = {
     country: 'الدولة',
     shippingManual: 'عبر مدير المتجر',
     pricePending: 'لم تُدرج أسعار الواجهة بعد، لذا لا يظهر الإجمالي هنا. يحسب المتجر السعر والشحن عند إتمام الطلب.',
-    partial: 'لم يُحمَّل بعض منتجات سلتكِ الآن — وهي محفوظة. يمكنكِ إتمام الطلب عندما تُحمَّل كلها: حدِّثي الصفحة بعد دقيقة.',
+    partial: 'لم يُحمَّل بعض منتجات سلتكِ الآن — وهي محفوظة. حدِّثي الصفحة بعد دقيقة، أو احذفيها، أو أتمّي الطلب من دونها.',
     refresh: 'حدِّثي الصفحة',
+    unread: 'لم يُحمَّل',
+    partialTotal: 'المجموع لا يشمل المنتجات التي لم تُحمَّل.',
   },
   checkout: {
     title: 'إتمام الطلب',
@@ -2142,6 +2168,9 @@ const ar: Dict = {
     errOff: 'إتمام الطلب غير موصول بعد. راسلينا وسنجمع الطلب يدوياً.',
     errStockItems: 'غير متوفر: {items}. احذفي المنتج أو قلّلي الكمية في السلة.',
     errGoneItems: 'لم تعد معروضة للبيع: {items}. احذفيها من السلة — ويمكنكِ طلب الباقي.',
+    partialSend: 'لم يُحمَّل بعض المنتجات — لن تدخل في الطلب وستبقى في سلتكِ. المجموع لا يشملها.',
+    sendWithout: 'أتمّي الطلب من دونها',
+    unreadRow: 'لم يُحمَّل — لن يدخل في الطلب',
     promoReasons: {
       not_found: 'لا يوجد رمز خصم كهذا.',
       inactive: 'لا يوجد رمز خصم كهذا، أو أنه غير فعّال الآن.',

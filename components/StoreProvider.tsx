@@ -28,7 +28,12 @@ const COUNTRY_CODES = COUNTRIES.map((c) => c.code)
  * поменяла другая вкладка (lib/store-sync).
  */
 
-export type CartLine = { id: string; variant: string; qty: number }
+/**
+ * Строка корзины. `name` — название товара на языке страницы, где его
+ * положили (пачка 9а++): им корзина и оформление называют строку, чью
+ * карточку админка сейчас не отдала (lib/store-sync, `StoredLine`).
+ */
+export type CartLine = { id: string; variant: string; qty: number; name?: string }
 
 type Store = {
   cart: CartLine[]
@@ -90,6 +95,33 @@ export function StoreProvider({ locale, children }: { locale: Locale; children: 
   const [promo, setPromo] = useState<string | null>(null)
   const [ready, setReady] = useState(false)
   const [addedAt, setAddedAt] = useState(0)
+
+  /* Каталог сменился, пока страница открыта: «Обновить страницу» на
+     оформлении (`router.refresh()`) перерисовал макет со свежим снимком.
+     Корзина и избранное в памяти сверяются с ним заново (пачка 9а++), тем же
+     правилом, что при чтении хранилища (`parseStore`): иначе строка
+     несчитанного товара, который за это время сняли, так и оставалась бы в
+     корзине и в счётчике шапки, а строка прежнего формата — непереведённой.
+     Подстройка в отрисовке, как у страны на оформлении: без эффекта и без
+     лишнего кадра. До чтения хранилища сверять нечего — его сверит `load`. */
+  const [purgedFor, setPurgedFor] = useState(catalog)
+  if (purgedFor !== catalog) {
+    setPurgedFor(catalog)
+    if (ready) {
+      const purge = purgeAgainst(catalog)
+      const s = parseStore(JSON.stringify({ cart, favorites }), {
+        currencies: CURRENCIES,
+        countries: COUNTRY_CODES,
+        known: purge?.products ?? null,
+        keep: purge?.keep,
+        promo: storedPromo,
+      })
+      if (s) {
+        setCart(s.cart)
+        setFavorites(s.favorites)
+      }
+    }
+  }
 
   /* Строка хранилища → память вкладки: при монтировании и при перечитывании.
      `false` — строка не JSON-объект, читать нечего (lib/store-sync, `parseStore`).
@@ -223,16 +255,22 @@ export function StoreProvider({ locale, children }: { locale: Locale; children: 
     }
   }, [cart, favorites, currency, country, promo, regionAsked, ready])
 
-  const add = useCallback((id: string, variant: string, qty = 1) => {
-    setAddedAt((n) => n + 1)
-    setCart((c) => {
-      const i = c.findIndex((l) => l.id === id && l.variant === variant)
-      if (i === -1) return [...c, { id, variant, qty }]
-      const next = [...c]
-      next[i] = { ...next[i], qty: Math.min(99, next[i].qty + qty) }
-      return next
-    })
-  }, [])
+  const add = useCallback(
+    (id: string, variant: string, qty = 1) => {
+      // Название — с собой в строку: не прочитается однажды карточка, а
+      // строку всё равно есть чем назвать (пачка 9а++).
+      const name = catalog.products.find((p) => p.id === id)?.name[locale]
+      setAddedAt((n) => n + 1)
+      setCart((c) => {
+        const i = c.findIndex((l) => l.id === id && l.variant === variant)
+        if (i === -1) return [...c, { id, variant, qty, ...(name ? { name } : {}) }]
+        const next = [...c]
+        next[i] = { ...next[i], qty: Math.min(99, next[i].qty + qty), ...(name ? { name } : {}) }
+        return next
+      })
+    },
+    [catalog, locale],
+  )
 
   const setQty = useCallback((id: string, variant: string, qty: number) => {
     setCart((c) =>

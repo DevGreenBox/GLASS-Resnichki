@@ -66,6 +66,7 @@ import {
 } from '@/lib/checkout-pay'
 import { usePageRestore } from '@/lib/page-restore'
 import { cartGap } from '@/lib/catalog-snapshot'
+import { UnreadLine } from '@/components/site/UnreadLine'
 import { quoteIssues } from '@/lib/checkout-items'
 import {
   CITY_MIN,
@@ -151,7 +152,7 @@ export function CheckoutView({
   const t = CONTENT[lang]
   const c = t.checkout
   const router = useRouter()
-  const { cart, promo, applyPromo, clearPromo, currency, country, setCountry, ready, clear } = useStore()
+  const { cart, promo, applyPromo, clearPromo, currency, country, setCountry, ready, clear, remove } = useStore()
   // Каталог — языка этой страницы, из провайдера. Раньше оформление читало
   // общий для всего сервера массив, который каждая отрисовка перезаписывала
   // каталогом своего языка: при одновременных /ru/checkout и /en/… названия
@@ -184,13 +185,28 @@ export function CheckoutView({
       return { ...l, product, info }
     })
     .filter((l): l is NonNullable<typeof l> => l !== null)
-  // Каталог неполный, и части строк нечего показать (E-05). Заказ ушёл бы без
-  // них, поэтому он не уходит, пока они не загрузятся (пачка 9а+): над формой
-  // и у кнопки — почему, рядом — «Обновить страницу». Неполный каталог сюда
-  // доезжает и при мягком переходе: макет со своим снимком не перерисовывается,
-  // а `router.refresh()` перерисует его вместе с каталогом.
+  /*
+    Строки, чьих карточек нет в каталоге: не загрузились (E-05). Они видны в
+    составе заказа заглушкой — «не загрузилось — в заказ не войдёт» и «Убрать»
+    (пачка 9а++), — и в заказ не уходят: позиции и расчёт — только по
+    прочитанным (`items`), «Итого» — без них, и это сказано под суммой.
+    Отправить заказ без них можно, но только явно — «Оформить без них»;
+    после заказа они остаются в корзине (`clear` уносит только отправленное).
+    Раньше оформление ждало, «пока загрузятся все», и одна стабильно
+    сломанная карточка запирала его навсегда.
+
+    «Обновить страницу» — `router.refresh()`: неполный каталог сюда доезжает
+    и при мягком переходе (макет со снимком не перерисовывается), а страница
+    оформления динамическая, и обновление перерисует макет со свежим каталогом.
+  */
   const gap = cartGap(cart.length, rows.length, complete)
+  const unreadLines = cart.filter((l) => !products.some((p) => p.id === l.id))
   const reload = () => router.refresh()
+  // Согласие «оформить без них» — на этот набор строк: сменился (одна
+  // загрузилась, другая отвалилась) — спрашиваем снова.
+  const unreadKey = unreadLines.map((l) => `${l.id}|${l.variant}`).join(',')
+  const [withoutUnread, setWithoutUnread] = useState<string | null>(null)
+  const unreadPending = unreadLines.length > 0 && withoutUnread !== unreadKey
 
   /* ─── Поля ────────────────────────────────────────────────────────────── */
 
@@ -786,10 +802,10 @@ export function CheckoutView({
       document.getElementById('co-promo-drop')?.focus()
       return
     }
-    // Часть корзины не загрузилась — заказ ушёл бы без неё (пачка 9а+).
-    // Почему — у кнопки, фокус — на «Обновить страницу».
-    if (gap === 'unread') {
-      document.getElementById('co-reload')?.focus()
+    // Часть корзины не загрузилась — без согласия заказ без неё не уходит
+    // (пачка 9а++): у кнопки — почему, фокус — на «Оформить без них».
+    if (unreadPending) {
+      document.getElementById('co-without')?.focus()
       return
     }
     // Нечего отправлять, пока сервер не подтвердил состав и суммы — именно
@@ -909,8 +925,10 @@ export function CheckoutView({
   // неполный и ни одной из них в нём нет — это не «Корзина пуста»: строки
   // целы и покажутся, когда каталог прочитается. Слова — те же, что в корзине
   // (аудит A-19).
+  // Ни одна строка не загрузилась — оформлять нечего, но строки видны
+  // заглушками с «Убрать», рядом — «Обновить страницу» (пачка 9а++).
   if (!rows.length) {
-    const lost = gap === 'lost'
+    const lost = gap === 'lost' || unreadLines.length > 0
     const hasOrder = !lost && recent.length > 0
     return (
       <section className="wrap sec-tall">
@@ -918,9 +936,30 @@ export function CheckoutView({
         {hasOrder ? <RecentOrders lang={lang} orders={recent} /> : null}
         <p className={`t-lead t-muted ${hasOrder ? 'mt-10' : 'mt-6'}`}>{lost ? t.catalog.offline : t.cart.empty}</p>
         {lost ? <p className="t-label t-muted mt-3 max-w-sm">{t.catalog.offlineHint}</p> : null}
-        <Link href={`/${lang}/catalog`} className={`btn btn-wide mt-8${hasOrder ? ' btn-ghost' : ''}`}>
-          {t.cart.toShop}
-        </Link>
+        {unreadLines.length ? (
+          <>
+            <ul className="mt-8 flex max-w-xl flex-col">
+              {unreadLines.map((l) => (
+                <UnreadLine
+                  key={`${l.id}-${l.variant}`}
+                  compact
+                  line={l}
+                  note={t.cart.unread}
+                  removeLabel={t.cart.remove}
+                  onRemove={() => remove(l.id, l.variant)}
+                />
+              ))}
+            </ul>
+            <button type="button" className="lnk tap t-label mt-4 inline-block" onClick={reload}>
+              {t.cart.refresh}
+            </button>
+          </>
+        ) : null}
+        <div>
+          <Link href={`/${lang}/catalog`} className={`btn btn-wide mt-8${hasOrder ? ' btn-ghost' : ''}`}>
+            {t.cart.toShop}
+          </Link>
+        </div>
       </section>
     )
   }
@@ -978,8 +1017,8 @@ export function CheckoutView({
   // что делать (A-08); до нажатия причина стоит под полем промокода.
   const notice = sendError
     ? errorText(sendError, sendWait)
-    : submitted && gap === 'unread'
-      ? t.cart.partial
+    : submitted && unreadPending
+      ? c.partialSend
       : quoteError
         ? quoteText
         : submitted && promoRefusedText
@@ -1041,9 +1080,9 @@ export function CheckoutView({
       <Link href={`/${lang}/cart`} className="lnk tap t-label t-muted mt-4 inline-block">
         {c.back}
       </Link>
-      {gap === 'unread' ? (
+      {unreadLines.length ? (
         <p className="t-label mt-6 max-w-xl" role="status">
-          {t.cart.partial}
+          {c.partialSend}
         </p>
       ) : null}
 
@@ -1051,6 +1090,7 @@ export function CheckoutView({
           колонка росла по самому широкому содержимому: поле промокода в
           арабском шрифте раздвигало страницу на 390 до 522 px. */}
       <form
+        id="co-form"
         noValidate
         onSubmit={submit}
         className="mt-10 grid grid-cols-1 gap-12 lg:grid-cols-12 lg:gap-[var(--col-gap)]"
@@ -1437,6 +1477,18 @@ export function CheckoutView({
                   </span>
                 </li>
               ))}
+              {/* Не загрузились — заглушкой: в заказ не войдут, но убрать их
+                  можно отсюда же (пачка 9а++). */}
+              {unreadLines.map((l) => (
+                <UnreadLine
+                  key={`unread-${l.id}-${l.variant}`}
+                  compact
+                  line={l}
+                  note={c.unreadRow}
+                  removeLabel={t.cart.remove}
+                  onRemove={() => remove(l.id, l.variant)}
+                />
+              ))}
               {/* Подарок за промокод добавляет сервер — в корзине витрины его
                   нет, и без этой строки он молча исчез бы из состава заказа. */}
               {(quote?.lines ?? [])
@@ -1532,6 +1584,10 @@ export function CheckoutView({
                 {totalLine ? totalLine.charge : quoteError ? '—' : c.recalc}
               </span>
             </div>
+            {/* «Итого» — по тому, что уйдёт в заказ: незагрузившихся в нём нет. */}
+            {unreadLines.length ? (
+              <p className="t-label t-muted pt-2 text-end">{t.cart.partialTotal}</p>
+            ) : null}
             {totalLine?.approx ? (
               <p className="t-label t-muted pt-2 text-end">{c.approx.replace('{sum}', totalLine.approx)}</p>
             ) : null}
@@ -1549,7 +1605,7 @@ export function CheckoutView({
                 type="submit"
                 className="btn mt-6 w-full"
                 disabled={sending}
-                aria-disabled={!sending && (calculating || gap === 'unread') ? true : undefined}
+                aria-disabled={!sending && calculating ? true : undefined}
               >
                 {sending
                   ? c.sending
@@ -1571,10 +1627,26 @@ export function CheckoutView({
             >
               {notice}
             </p>
-            {gap === 'unread' ? (
-              <button id="co-reload" type="button" className="lnk tap t-label mt-2" onClick={reload}>
-                {t.cart.refresh}
-              </button>
+            {unreadPending ? (
+              // Согласие и сразу отправка: форма проверит поля, как обычно.
+              // flushSync — согласие должно быть в отрисовке до отправки.
+              <span className="mt-2 flex flex-wrap gap-x-4 gap-y-2">
+                <button
+                  id="co-without"
+                  type="button"
+                  className="lnk tap t-label"
+                  onClick={() => {
+                    flushSync(() => setWithoutUnread(unreadKey))
+                    const form = document.getElementById('co-form') as HTMLFormElement | null
+                    form?.requestSubmit()
+                  }}
+                >
+                  {c.sendWithout}
+                </button>
+                <button type="button" className="lnk tap t-label t-muted" onClick={reload}>
+                  {t.cart.refresh}
+                </button>
+              </span>
             ) : canRetry ? (
               <button type="button" className="lnk tap t-label mt-2" onClick={retryQuote}>
                 {c.status.retry}

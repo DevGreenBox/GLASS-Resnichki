@@ -2,7 +2,6 @@
 
 import Link from 'next/link'
 import Image from 'next/image'
-import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { CONTENT } from '@/lib/content'
 import {
@@ -18,6 +17,7 @@ import { useCatalog } from '@/components/CatalogProvider'
 import { useStore } from '@/components/StoreProvider'
 import { ItemsText } from '@/components/site/ItemsText'
 import { PhotoBlank } from '@/components/site/PhotoBlank'
+import { UnreadLine } from '@/components/site/UnreadLine'
 import { RecentOrders, useRecentOrders } from '@/components/site/RecentOrders'
 import { Select } from '@/components/site/Select'
 import { servedOnline, totalNote } from '@/lib/checkout-delivery'
@@ -71,7 +71,6 @@ export function CartView({ lang }: { lang: Locale }) {
   // Тексты промокода общие с оформлением: причины отказа, «Считаем…», сбой.
   const co = t.checkout
   const { products, complete } = useCatalog()
-  const router = useRouter()
   const { cart, setQty, remove, add, promo, applyPromo, clearPromo, price, currency, country, setCountry, ready } =
     useStore()
   // Удаление обратимо: диалог подтверждения на каждый товар раздражает,
@@ -130,9 +129,21 @@ export function CartView({ lang }: { lang: Locale }) {
       return { ...l, product, label }
     })
     .filter((l): l is NonNullable<typeof l> => l !== null)
+  // Строки, чьих карточек нет в каталоге: они не загрузились (аудит E-05) —
+  // и видны заглушкой с «Убрать» (пачка 9а++). Раньше их не рисовали вовсе,
+  // и одна стабильно сломанная карточка оставляла строку, которую нельзя ни
+  // увидеть, ни убрать.
+  const unreadLines = cart.filter((l) => !products.some((p) => p.id === l.id))
+  const dropUnread = (l: (typeof cart)[number]) => {
+    setUndo({ id: l.id, variant: l.variant, qty: l.qty })
+    remove(l.id, l.variant)
+  }
+  // «Обновить страницу» — перезагрузка: макет со снимком каталога при мягком
+  // переходе не перерисовывается, а страница корзины — динамическая
+  // (app/[lang]/cart), и перезагрузка читает каталог заново.
+  const reload = () => window.location.reload()
   // Каталог неполный, и части строк нечего показать (аудит E-05): строки целы
   // в хранилище и вернутся с полным каталогом — так и говорим над списком.
-  // Молча спрятать их значило бы оформить заказ без них.
   const gap = cartGap(cart.length, lines.length, complete)
 
   const subtotal = lines.reduce((s, l) => s + l.product.price * l.qty, 0)
@@ -270,8 +281,9 @@ export function CartView({ lang }: { lang: Locale }) {
        неполный, и ни одной из них в нём нет: развернуть артикул в товар нечем.
        Сказать «корзина пуста» значило бы соврать — и хуже того, человек решил
        бы, что заказ потерялся. Сами строки при этом целы и покажутся, как
-       только каталог прочитается. */
-    const lost = gap === 'lost'
+       только каталог прочитается, а пока видны заглушками с «Убрать» и
+       «Обновить страницу» рядом (пачка 9а++). */
+    const lost = gap === 'lost' || unreadLines.length > 0
     // Свежий заказ есть — главная кнопка у него, а каталог — второй.
     const hasOrder = !lost && recent.length > 0
     return (
@@ -281,9 +293,29 @@ export function CartView({ lang }: { lang: Locale }) {
         {hasOrder ? <RecentOrders lang={lang} orders={recent} /> : null}
         <p className={`t-lead t-muted ${hasOrder ? 'mt-10' : 'mt-6'}`}>{lost ? t.catalog.offline : t.cart.empty}</p>
         {lost ? <p className="t-label t-muted mt-3 max-w-sm">{t.catalog.offlineHint}</p> : null}
-        <Link href={`/${lang}/catalog`} className={`btn btn-wide mt-8${hasOrder ? ' btn-ghost' : ''}`}>
-          {t.cart.toShop}
-        </Link>
+        {unreadLines.length ? (
+          <>
+            <ul className="mt-8 max-w-2xl">
+              {unreadLines.map((l) => (
+                <UnreadLine
+                  key={`${l.id}-${l.variant}`}
+                  line={l}
+                  note={t.cart.unread}
+                  removeLabel={t.cart.remove}
+                  onRemove={() => dropUnread(l)}
+                />
+              ))}
+            </ul>
+            <button type="button" className="lnk tap t-label mt-4 inline-block" onClick={reload}>
+              {t.cart.refresh}
+            </button>
+          </>
+        ) : null}
+        <div>
+          <Link href={`/${lang}/catalog`} className={`btn btn-wide mt-8${hasOrder ? ' btn-ghost' : ''}`}>
+            {t.cart.toShop}
+          </Link>
+        </div>
       </section>
     )
   }
@@ -296,9 +328,7 @@ export function CartView({ lang }: { lang: Locale }) {
       {gap === 'unread' ? (
         <div className="mt-6 max-w-xl" role="status">
           <p className="t-label">{t.cart.partial}</p>
-          {/* Перечитать каталог: макет со снимком при мягком переходе не
-              перерисовывается, а `router.refresh()` перерисует (пачка 9а+). */}
-          <button type="button" className="lnk tap t-label mt-2" onClick={() => router.refresh()}>
+          <button type="button" className="lnk tap t-label mt-2" onClick={reload}>
             {t.cart.refresh}
           </button>
         </div>
@@ -384,6 +414,16 @@ export function CartView({ lang }: { lang: Locale }) {
                 </div>
               </div>
             </li>
+          ))}
+          {/* Не загрузились — заглушкой, с «Убрать»: в сумму не входят. */}
+          {unreadLines.map((l) => (
+            <UnreadLine
+              key={`unread-${l.id}-${l.variant}`}
+              line={l}
+              note={t.cart.unread}
+              removeLabel={t.cart.remove}
+              onRemove={() => dropUnread(l)}
+            />
           ))}
         </ul>
 
@@ -516,6 +556,10 @@ export function CartView({ lang }: { lang: Locale }) {
                 </div>
               </>
             )}
+            {/* Незагрузившиеся строки в сумму не входят — так и сказано. */}
+            {unreadLines.length && !priceless ? (
+              <p className="t-label t-muted pt-2 text-end">{t.cart.partialTotal}</p>
+            ) : null}
             {/* Цены на витрине не в рублях: итог выше — рубли, которые спишет
                 банк, здесь — та же сумма справочно, и кто пересчитает рубли. */}
             {approx && !priceless && !counting ? (

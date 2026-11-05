@@ -50,8 +50,15 @@ export function rereadStore(signal: StoreSignal, raw: string | null, seen: strin
 
 /* ─── Разбор строки хранилища ──────────────────────────────────────────── */
 
-/** Строка корзины, как её хранит `StoreProvider`. */
-export type StoredLine = { id: string; variant: string; qty: number }
+/**
+ * Строка корзины, как её хранит `StoreProvider`. `name` — название товара на
+ * языке страницы, где его положили (пачка 9а++): по нему корзина и оформление
+ * называют строку, чью карточку админка сейчас не отдала; нет — slug.
+ */
+export type StoredLine = { id: string; variant: string; qty: number; name?: string }
+
+/** Длиннее названия в строке хранилища не держим: это подпись, а не текст. */
+const NAME_MAX = 200
 
 /**
  * Хранилище после разбора. `currency` и `country` — `null`, когда их нет или
@@ -144,7 +151,9 @@ export function parseStore(
     const n = Number((l as Record<string, unknown>).qty)
     if (typeof id !== 'string' || !id || typeof variant !== 'string' || !variant) continue
     if (!Number.isInteger(n) || n <= 0) continue
-    let line: StoredLine = { id, variant, qty: Math.min(QTY_MAX, n) }
+    const rawName = (l as Record<string, unknown>).name
+    const name = typeof rawName === 'string' ? rawName.trim().slice(0, NAME_MAX) : ''
+    let line: StoredLine = { id, variant, qty: Math.min(QTY_MAX, n), ...(name ? { name } : {}) }
     if (known && !keep.includes(id)) {
       const p = find(id) ?? known.find((x) => x.variants.some((v) => v.sku === variant))
       if (!p || !p.variants.some((v) => v.sku === variant)) continue
