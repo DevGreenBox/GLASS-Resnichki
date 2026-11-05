@@ -71,7 +71,7 @@ import { getCatalog } from '@/lib/admik-catalog'
 import { getPaymentProviders } from '@/lib/admik-payments'
 import { itemsRefusal, parseItems } from '@/lib/checkout-items'
 import { validEmail, validName, validPhone, type OrderCreated } from '@/lib/checkout'
-import { orderPaymentMethod, orderRefusal, paymentUrl, refusalSlugs } from '@/lib/checkout-pay'
+import { orderPaymentMethod, orderRefusal, paymentUrl, refusalField, refusalSlugs } from '@/lib/checkout-pay'
 import { servedOnline } from '@/lib/checkout-delivery'
 import { DEFAULT_LOCALE, LOCALES } from '@/lib/i18n'
 
@@ -121,9 +121,9 @@ export async function POST(request: Request): Promise<Response> {
     email: str(c.email, 254) ?? '',
     phone: str(c.phone, 40) ?? '',
   }
-  if (!validName(customer.name) || !validEmail(customer.email) || !validPhone(customer.phone)) {
-    return errJson('invalid', 422)
-  }
+  if (!validName(customer.name) || !validPhone(customer.phone)) return errJson('invalid', 422)
+  // Почта — тем же правилом, что у админки (A-20); отказ — на поле почты.
+  if (!validEmail(customer.email)) return errJson('invalid', 422, undefined, undefined, undefined, 'email')
 
   // Город и пункт смотрим по сырому телу, а не только через `parseDelivery`:
   // пункт выдачи без кода она возвращает пустым, как неполный выбор, и вместо
@@ -184,6 +184,14 @@ export async function POST(request: Request): Promise<Response> {
         undefined,
         code === 'promo' ? res.detail?.promoReason : undefined,
       )
+    }
+    // Схема админки не приняла почту, которую пропустила наша проверка: отказ
+    // — на поле почты, а не общее «проверьте контакты» (аудит A-20). Заказа
+    // нет — 422, и следующая отправка уйдёт новым ключом.
+    const field = refusalField(res.status, res.detail)
+    if (field) {
+      console.error(`[checkout] админка не приняла почту покупателя: ${res.detail?.message ?? '—'}`)
+      return errJson('invalid', 422, undefined, undefined, undefined, field)
     }
     return failJson(res)
   }

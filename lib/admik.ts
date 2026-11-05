@@ -497,6 +497,8 @@ export function errJson(
   retryAfter?: number,
   /** Для `promo`: почему админка не приняла промокод. */
   promoReason?: PromoReason,
+  /** Для `invalid`: какое поле формы не приняла админка (аудит A-20). */
+  field?: 'email',
 ): Response {
   // «Не настроено» — всегда 501: это незаполненное окружение витрины, а не
   // отказ админки и не ошибка запроса. Иначе один и тот же случай приходил бы
@@ -508,6 +510,7 @@ export function errJson(
       ...(slugs?.length ? { slugs } : {}),
       ...(retryAfter ? { retryAfter } : {}),
       ...(promoReason ? { promoReason } : {}),
+      ...(field ? { field } : {}),
     },
     {
       status: code === 'not-configured' ? 501 : status,

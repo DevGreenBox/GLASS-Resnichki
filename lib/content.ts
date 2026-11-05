@@ -462,6 +462,11 @@ type Dict = {
     agree: string
     badName: string
     badEmail: string
+    /**
+     * Почта по виду верна, но не латиницей («имя@почта.рф»): админка такой не
+     * примет (аудит A-20), и «нужны собака и точка» тут не помогает.
+     */
+    badEmailLatin: string
     badPhone: string
     badCity: string
     badAddress: string
@@ -1030,6 +1035,7 @@ const ru: Dict = {
     agree: 'Подтверждая заказ, вы соглашаетесь с условиями доставки и возврата и на обработку персональных данных.',
     badName: 'Напишите имя — хотя бы два символа',
     badEmail: 'Проверьте адрес: в нём должны быть собака и точка',
+    badEmailLatin: 'Укажите почту латиницей: адрес на кириллице магазин не примет.',
     badPhone: 'Номер короче десяти цифр — проверьте код',
     badCity: 'Выберите город из списка',
     badAddress: 'Укажите улицу и дом',
@@ -1546,6 +1552,7 @@ const en: Dict = {
     agree: 'By placing the order you accept the delivery and returns terms and the processing of your personal data.',
     badName: 'Please write your name — at least two characters',
     badEmail: 'Check the address: it needs an @ and a dot',
+    badEmailLatin: 'Please enter the email in Latin letters: the shop cannot accept an address in Cyrillic.',
     badPhone: 'Fewer than ten digits — check the country code',
     badCity: 'Pick the city from the list',
     badAddress: 'Add the street and building',
@@ -2061,6 +2068,7 @@ const ar: Dict = {
     agree: 'بتأكيد الطلب أنت توافق على شروط التوصيل والإرجاع وعلى معالجة بياناتك الشخصية.',
     badName: 'اكتب الاسم — حرفان على الأقل',
     badEmail: 'تحقّق من العنوان: يحتاج إلى @ ونقطة',
+    badEmailLatin: 'اكتبي البريد الإلكتروني بأحرف لاتينية: لا يقبل المتجر عنوانًا بأحرف غير لاتينية.',
     badPhone: 'الرقم أقل من عشر خانات — تحقّق من مفتاح الدولة',
     badCity: 'اختر المدينة من القائمة',
     badAddress: 'اذكر الشارع والمبنى',

@@ -251,6 +251,11 @@ export type ApiError = {
   retryAfter?: number
   /** Для 'promo': почему промокод не принят, если админка назвала причину. */
   promoReason?: PromoReason
+  /**
+   * Для 'invalid': какое поле формы не приняла админка — оформление подсвечивает
+   * его, а не пишет общее «проверьте поля» (аудит A-20). Пока это только почта.
+   */
+  field?: 'email'
 }
 
 export function isApiError(v: unknown): v is ApiError {
@@ -266,10 +271,32 @@ export function validName(v: string): boolean {
   return v.trim().length >= 2 && v.trim().length <= 200
 }
 
-/** Грубо, как в подписке на письма: точную правильность знает только письмо. */
+/**
+ * Почта — тем же правилом, что у админки (аудит A-20): её схема заказа —
+ * `z.string().trim().email()` zod 4.4.3, а это регулярное выражение
+ * `regexes.email` из `zod/v4/core/regexes.js` один в один. Только латиница,
+ * без точки в начале и двух точек подряд, домен верхнего уровня — от двух
+ * букв. Раньше витрина проверяла грубо и пропускала «имя@почта.рф», а админка
+ * отвечала 400, и покупатель читал общий отказ «проверьте контакты и адрес».
+ * Обновится zod в админке — сверить выражение снова.
+ */
+const EMAIL = /^(?!\.)(?!.*\.\.)([A-Za-z0-9_'+\-\.]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$/
+
 export function validEmail(v: string): boolean {
   const s = v.trim()
-  return s.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(s)
+  return s.length <= 254 && EMAIL.test(s)
+}
+
+/**
+ * Что не так с почтой — для текста под полем. `latin` — по виду адрес
+ * («имя@почта.рф», «anna@mail.ру»), но не латиницей: «проверьте собаку и
+ * точку» тут не помогло бы, а помогает «латиницей». `format` — всё прочее.
+ * `null` — адрес подходит.
+ */
+export function emailProblem(v: string): 'latin' | 'format' | null {
+  if (validEmail(v)) return null
+  const s = v.trim()
+  return /[^ -~]/.test(s) && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(s) ? 'latin' : 'format'
 }
 
 /**

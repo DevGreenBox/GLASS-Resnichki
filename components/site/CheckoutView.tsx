@@ -30,8 +30,8 @@ import {
   NO_COUNTRY_PROVIDERS,
   NO_PROVIDERS,
   canChooseProvider,
+  emailProblem,
   isApiError,
-  validEmail,
   validName,
   validPhone,
   type ApiErrorCode,
@@ -308,6 +308,8 @@ export function CheckoutView({
   const [sendError, setSendError] = useState<ApiErrorCode | null>(null)
   /** Почему админка не приняла промокод при отправке — если назвала причину. */
   const [sendPromo, setSendPromo] = useState<PromoReason | null>(null)
+  /** Какое поле не приняла админка при отправке (`field`, аудит A-20). */
+  const [sendField, setSendField] = useState<'email' | null>(null)
 
   /*
     Промокод применяется кнопкой, а не по каждой букве: иначе сервер считал бы
@@ -618,9 +620,11 @@ export function CheckoutView({
     )
   }
 
+  // Почта — тем же правилом, что у админки; не латиницей — так и сказано (A-20).
+  const emailIssue = emailProblem(email)
   const fieldErrors: Record<string, string> = {
     name: validName(name) ? '' : c.badName,
-    email: validEmail(email) ? '' : c.badEmail,
+    email: emailIssue === 'latin' ? c.badEmailLatin : emailIssue ? c.badEmail : '',
     phone: validPhone(phone) ? '' : c.badPhone,
     city: cityIssue
       ? cityIssue.text === 'cityFailed' && cityHints.wait
@@ -649,6 +653,9 @@ export function CheckoutView({
         // Админка назвала позицию (`issues`, docs/21 §2) — называем и мы.
         return badSlugs.length ? withItems(c.errStockItems, badSlugs) : c.errStock
       case 'invalid':
+        // Админка не приняла почту, которую пропустила наша проверка: отказ —
+        // у поля почты, и здесь про неё же, а не «проверьте контакты» (A-20).
+        return sendField === 'email' ? c.badEmail : c.errInvalid
       case 'bad-request':
         return c.errInvalid
       case 'unavailable':
@@ -692,6 +699,7 @@ export function CheckoutView({
       setSendError(null)
       setSendPromo(null)
     }
+    setSendField(null)
     // Список подсказок закрывается: фокус уходит к первой ошибке, и висящий
     // список закрывал бы поля под «Городом».
     setListOpen(false)
@@ -750,7 +758,10 @@ export function CheckoutView({
         if (isApiError(payload) && payload.error === 'rate') setSendWait(rateWait(payload))
         setBadSlugs(isApiError(payload) ? (payload.slugs ?? []) : [])
         setSendPromo(isApiError(payload) ? (payload.promoReason ?? null) : null)
+        const field = isApiError(payload) ? (payload.field ?? null) : null
+        setSendField(field)
         setSending(false)
+        if (field) document.getElementById(`co-${field}`)?.focus()
         return
       }
 
@@ -989,7 +1000,7 @@ export function CheckoutView({
                     value={email}
                     onChange={setEmail}
                     onBlur={blur('email')}
-                    error={shows('email')}
+                    error={shows('email') || (sendError === 'invalid' && sendField === 'email' ? c.badEmail : '')}
                     type="email"
                     autoComplete="email"
                     placeholder="you@example.com"

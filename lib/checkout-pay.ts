@@ -345,6 +345,19 @@ export function orderRefusal(detail: RefusalDetail | undefined): ApiErrorCode {
 }
 
 /**
+ * Отказ схемы админки (400) по почте покупателя → поле `email` формы.
+ *
+ * Проверка почты на витрине та же, что у админки (`validEmail`), и сюда
+ * доходить не должно. Но разъедутся они снова (обновят zod в админке) —
+ * покупатель увидит отказ под полем почты, а не общее «проверьте контакты и
+ * адрес» (аудит A-20). Причину 400 админка машинным кодом не называет, только
+ * текстом первой ошибки схемы: у zod без перевода это «Invalid email address».
+ */
+export function refusalField(status: number, detail: Pick<RefusalDetail, 'message'> | undefined): 'email' | null {
+  return status === 400 && /\bemail\b|почт/i.test(detail?.message ?? '') ? 'email' : null
+}
+
+/**
  * Позиции отказа (`issues[].index` — номер в `items` запроса) → slug-и
  * товаров корзины, чтобы назвать их покупателю: «Нет в наличии: …». Номер вне
  * корзины пропускается; один товар двумя вариантами назван один раз.
