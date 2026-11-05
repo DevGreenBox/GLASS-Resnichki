@@ -24,6 +24,7 @@ import {
 import { usePageRestore } from '@/lib/page-restore'
 import { OrderCancelled } from '@/components/site/OrderCancelled'
 import { PayButton } from '@/components/site/PayButton'
+import { SellerContacts } from '@/components/site/SellerContacts'
 
 /**
  * Частый опрос: сколько раз и с каким шагом тихо перечитать заказ, когда
@@ -133,6 +134,9 @@ export function OrderStatusView({
   const [buttonSays, setButtonSays] = useState(false)
   // С чем вернул эквайринг: отказ банка или просто ушли со страницы оплаты.
   const flag = restored ? null : paymentFlag(params.get('payment'))
+  // Оформление привело сюда повтором по прежнему ключу, а заказ с тех пор
+  // поправили: создан он с прежними данными (аудит A-21 Б).
+  const changed = params.get('changed') === '1'
 
   // «Назад» из банка: перечитать заказ и снова ждать банк с начала расписания.
   usePageRestore(() => {
@@ -248,6 +252,19 @@ export function OrderStatusView({
       <h1 className="t-h2">
         {s.title} <bdi dir="ltr">{number}</bdi>
       </h1>
+
+      {/* Изменения после потерянного ответа не учтены — над заказом, до
+          состава и сумм: ниже как раз видно, что именно заказано. */}
+      {changed ? (
+        <div className="mt-8 max-w-xl" role="status">
+          <p className="t-lead" style={{ color: 'var(--color-sale)' }}>
+            {s.changed}
+          </p>
+          {/* Контактов страница не получила (оплата при получении) — ссылка
+              на страницу контактов: так рисует SellerContacts пустые. */}
+          <SellerContacts lang={lang} contacts={contacts ?? { phone: null, email: null }} />
+        </div>
+      ) : null}
 
       {state.kind === 'loading' ? (
         <p className="t-lead t-muted mt-8" aria-live="polite">

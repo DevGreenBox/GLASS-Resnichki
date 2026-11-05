@@ -575,6 +575,12 @@ type Dict = {
       noToken: string
       retry: string
       /**
+       * Повтор по прежнему ключу заказа, а заказ с тех пор поправлен (аудит
+       * A-21 Б): админка вернула заказ, созданный первой попыткой, с прежними
+       * данными. Над страницей заказа, на которую ведёт оформление.
+       */
+      changed: string
+      /**
        * Ячейка «Оплата» закрытого заказа вместо подписи админки (lib/checkout-pay,
        * `paymentCell`): деньги пришли, а заказ отменён или возвращён — «Ожидает
        * возврата», а не «Оплачен» рядом с «деньги вернём»; возврат отмечен — «Возвращено».
@@ -1118,6 +1124,8 @@ const ru: Dict = {
       notFound: 'Заказ не найден. Проверьте номер или откройте ссылку из письма — в ней есть ключ доступа.',
       noToken: 'Этот заказ оформлен в другом браузере. Откройте ссылку из письма о заказе.',
       retry: 'Попробовать ещё раз',
+      changed:
+        'Заказ уже был создан с прежними данными — последние изменения не учтены. Если заказ нужно поправить, свяжитесь с магазином.',
       refundDue: 'Ожидает возврата',
       refunded: 'Возвращено',
       codes: {
@@ -1638,6 +1646,8 @@ const en: Dict = {
       notFound: 'Order not found. Check the number or open the link from the email — it carries the access key.',
       noToken: 'This order was placed in another browser. Open the link from the order email.',
       retry: 'Try again',
+      changed:
+        'The order had already been placed with the earlier details — your latest changes were not applied. If the order needs correcting, please contact the shop.',
       refundDue: 'Awaiting refund',
       refunded: 'Refunded',
       codes: {
@@ -2157,6 +2167,8 @@ const ar: Dict = {
       notFound: 'لم يُعثر على الطلب. تحقّق من الرقم أو افتح الرابط من البريد — فيه مفتاح الوصول.',
       noToken: 'هذا الطلب أُنشئ في متصفّح آخر. افتح الرابط من بريد الطلب.',
       retry: 'إعادة المحاولة',
+      changed:
+        'كان الطلب قد أُنشئ بالبيانات السابقة — لم تُطبَّق تعديلاتكِ الأخيرة. إذا احتجتِ إلى تصحيح الطلب، تواصلي مع المتجر.',
       refundDue: 'بانتظار الاسترداد',
       refunded: 'تم الاسترداد',
       codes: {

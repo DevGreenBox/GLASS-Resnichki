@@ -6,7 +6,9 @@
 
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { orderFingerprint } from './checkout-pay.ts'
+import { orderFingerprint, renewIdempotencyKey, repeatChanged } from './checkout-pay.ts'
+import { CONTENT } from './content.ts'
+import { LOCALES } from './i18n.ts'
 
 const base = {
   items: [{ slug: 'dune', sku: 'DUNE-1', qty: 1 }],
@@ -42,4 +44,28 @@ describe('orderFingerprint: что считается другим заказо�
     for (const p of changed) assert.notEqual(p, print())
     assert.equal(new Set(changed).size, changed.length)
   })
+})
+
+describe('repeatChanged: повтор по прежнему ключу с другим заказом (A-21 Б)', () => {
+  const first = print()
+  const moved = print({ delivery: { ...base.delivery, pvzCode: 'P44-2' } })
+  it('ответ потерялся, покупатель сменил пункт, ручка ответила повтором (200) — заказ с прежними данными', () => {
+    // Сбой связи ключ не меняет: при потерянном ответе новый ключ дал бы второй заказ.
+    assert.equal(renewIdempotencyKey(null, null), false)
+    assert.equal(repeatChanged(200, first, moved), true)
+  })
+  it('повтор того же заказа — говорить нечего', () => {
+    assert.equal(repeatChanged(200, first, first), false)
+  })
+  it('новый заказ (201) — создан с тем, что отправлено сейчас: первая попытка до админки не дошла', () => {
+    assert.equal(repeatChanged(201, first, moved), false)
+  })
+  it('первой попытки под ключом не было — сверять не с чем', () => {
+    assert.equal(repeatChanged(200, null, moved), false)
+  })
+  for (const lang of LOCALES) {
+    it(`${lang}: на странице заказа сказано, что изменения не учтены`, () => {
+      assert.ok(CONTENT[lang].checkout.status.changed.trim())
+    })
+  }
 })
