@@ -42,7 +42,11 @@ type Store = {
   country: string
   /** Применённый промокод — как ввёл покупатель, без пробелов по краям; `null` — нет. */
   promo: string | null
-  add: (id: string, variant: string, qty?: number) => void
+  /**
+   * `name` — название, если каталог его не знает: «Вернуть» после удаления
+   * строки, чья карточка не загрузилась, возвращает её с прежним названием.
+   */
+  add: (id: string, variant: string, qty?: number, name?: string) => void
   setQty: (id: string, variant: string, qty: number) => void
   remove: (id: string, variant: string) => void
   /**
@@ -256,10 +260,11 @@ export function StoreProvider({ locale, children }: { locale: Locale; children: 
   }, [cart, favorites, currency, country, promo, regionAsked, ready])
 
   const add = useCallback(
-    (id: string, variant: string, qty = 1) => {
+    (id: string, variant: string, qty = 1, fallbackName?: string) => {
       // Название — с собой в строку: не прочитается однажды карточка, а
-      // строку всё равно есть чем назвать (пачка 9а++).
-      const name = catalog.products.find((p) => p.id === id)?.name[locale]
+      // строку всё равно есть чем назвать (пачка 9а++). Каталог его не знает —
+      // переданное («Вернуть» у такой строки, пачка 9а+++).
+      const name = catalog.products.find((p) => p.id === id)?.name[locale] ?? fallbackName
       setAddedAt((n) => n + 1)
       setCart((c) => {
         const i = c.findIndex((l) => l.id === id && l.variant === variant)

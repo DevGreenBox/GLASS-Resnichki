@@ -62,13 +62,18 @@ const NAME_MAX = 200
 
 /**
  * Ключ строки — прежнего формата: артикул из файла витрины до каталога
- * админки (тогда `id` строки совпадал с артикулом варианта, «19000091588»)
- * или внутренний id `glass-…`. Перевести его на slug можно только по
- * артикулу варианта прочитанного товара (`parseStore`): у несчитанного
- * товара артикулов витрина не знает — в списке админки их нет.
+ * админки (числовой артикул Gold Apple, «19000091588») или внутренний id
+ * `glass-…`. Перевести его на slug можно только по артикулу варианта
+ * прочитанного товара (`parseStore`): у несчитанного товара артикулов витрина
+ * не знает — в списке админки их нет.
+ *
+ * По совпадению ключа с вариантом не судим (пачка 9а+++): у товара без
+ * вариантов артикул по умолчанию — его slug (lib/admik-catalog,
+ * `pickVariants`), и строка снятого товара без вариантов хранилась бы как
+ * «прежнего формата».
  */
-function oldKey(id: string, variant?: string): boolean {
-  return id === variant || /^\d+$/.test(id) || id.startsWith('glass-')
+function oldKey(id: string): boolean {
+  return /^\d+$/.test(id) || id.startsWith('glass-')
 }
 
 /**
@@ -172,7 +177,7 @@ export function parseStore(
     if (known && !keep.includes(id)) {
       const p = find(id) ?? known.find((x) => x.variants.some((v) => v.sku === variant))
       if (p && p.variants.some((v) => v.sku === variant)) line = { ...line, id: p.id }
-      else if (!(keep.length && oldKey(id, variant))) continue
+      else if (!(keep.length && oldKey(id))) continue
     }
     const twin = cart.find((x) => x.id === line.id && x.variant === line.variant)
     if (twin) twin.qty = Math.min(QTY_MAX, twin.qty + line.qty)

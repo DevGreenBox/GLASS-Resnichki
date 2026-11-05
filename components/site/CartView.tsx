@@ -75,7 +75,9 @@ export function CartView({ lang }: { lang: Locale }) {
     useStore()
   // Удаление обратимо: диалог подтверждения на каждый товар раздражает,
   // а необратимое удаление в один клик — потерянный заказ.
-  const [undo, setUndo] = useState<{ id: string; variant: string; qty: number } | null>(null)
+  // `name` — у строки, чья карточка не загрузилась: «Вернуть» возвращает её с
+  // прежним названием, а не со slug-ом (пачка 9а+++).
+  const [undo, setUndo] = useState<{ id: string; variant: string; qty: number; name?: string } | null>(null)
   /*
     Поле промокода — как на оформлении: в нём применённый код, а набирают в
     нём следующий. Сменился применённый (прочитано хранилище, «Применить»,
@@ -135,7 +137,7 @@ export function CartView({ lang }: { lang: Locale }) {
   // увидеть, ни убрать.
   const unreadLines = cart.filter((l) => !products.some((p) => p.id === l.id))
   const dropUnread = (l: (typeof cart)[number]) => {
-    setUndo({ id: l.id, variant: l.variant, qty: l.qty })
+    setUndo({ id: l.id, variant: l.variant, qty: l.qty, name: l.name })
     remove(l.id, l.variant)
   }
   // «Обновить страницу» — перезагрузка: макет со снимком каталога при мягком
@@ -267,7 +269,7 @@ export function CartView({ lang }: { lang: Locale }) {
         type="button"
         className="lnk tap"
         onClick={() => {
-          add(undo.id, undo.variant, undo.qty)
+          add(undo.id, undo.variant, undo.qty, undo.name)
           setUndo(null)
         }}
       >

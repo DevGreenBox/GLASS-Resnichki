@@ -231,6 +231,11 @@ describe('строки несчитанных товаров (пачка 9а++)'
     assert.deepEqual(s?.cart.map((l) => l.id), ['arrow-look'])
     assert.deepEqual(s?.favorites, ['arrow-look'])
   })
+  it('9а+++: снятый товар без вариантов (артикул = slug) — не «прежний формат», уходит', () => {
+    const one = JSON.stringify({ cart: [{ id: 'old-glue', variant: 'old-glue', qty: 1 }], favorites: [] })
+    const s = parseStore(one, { ...opts, known: [LASH], keep: ['tulum'] })
+    assert.deepEqual(s?.cart, [])
+  })
   for (const lang of LOCALES) {
     it(`${lang}: заглушка, «оформить без них» и сумма без незагрузившихся`, () => {
       const t = CONTENT[lang]
