@@ -19,7 +19,7 @@ import {
   sharedBudgets,
   sharedLimiter,
 } from './rate-limit.ts'
-import { RATE_WAIT_DEFAULT, payFailure, rateWait, refusalRetryAfter, waitFor } from './checkout-pay.ts'
+import { RATE_WAIT_DEFAULT, payFailure, rateRefusal, rateWait, refusalRetryAfter, waitFor } from './checkout-pay.ts'
 import { CONTENT } from './content.ts'
 import { COLLAB_UI } from './collab.ts'
 import { LOCALES } from './i18n.ts'
@@ -250,6 +250,15 @@ describe('rate в браузере: срок и слова', () => {
     assert.equal(waitFor(60, u), '1 мин')
     assert.equal(waitFor(61, u), '2 мин')
     assert.equal(waitFor(540, u), '9 мин')
+  })
+
+  it('проверка промокода в корзине на 429 — «повторите через N с», а не «магазин не ответил»', () => {
+    assert.equal(rateRefusal({ error: 'rate', retryAfter: 17 }), 17)
+    assert.equal(rateRefusal({ error: 'rate' }), RATE_WAIT_DEFAULT)
+    // Другой отказ или не ответ ручки — не лимит: остаётся «магазин не ответил».
+    assert.equal(rateRefusal({ error: 'upstream' }), undefined)
+    assert.equal(rateRefusal(null), undefined)
+    assert.equal(rateRefusal('<html>'), undefined)
   })
 
   it('кнопка «Оплатить» на 429 говорит «повторите через», а не «не удалось»', () => {

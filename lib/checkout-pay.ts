@@ -97,6 +97,17 @@ export function rateWait(payload: unknown): number {
 }
 
 /**
+ * Отказ ручки витрины «слишком много запросов» (`rate`, 429) → через сколько
+ * секунд повторить; другой отказ или не отказ — `undefined`. Нужен там, где
+ * отказ иначе читался бы как «магазин не ответил»: проверка промокода в
+ * корзине писала его на 429 (аудит D-02).
+ */
+export function rateRefusal(payload: unknown): number | undefined {
+  const v = (typeof payload === 'object' && payload !== null ? payload : {}) as { error?: unknown }
+  return v.error === 'rate' ? rateWait(payload) : undefined
+}
+
+/**
  * Срок словами: меньше минуты — секундами («40 с»), дальше — минутами вверх
  * («9 мин»). `units` — `checkout.wait` из lib/content на языке витрины.
  */

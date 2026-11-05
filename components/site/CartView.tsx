@@ -21,7 +21,16 @@ import { Select } from '@/components/site/Select'
 import { servedOnline, totalNote } from '@/lib/checkout-delivery'
 import { cartGap } from '@/lib/catalog-snapshot'
 import type { CheckoutItem, Quote } from '@/lib/checkout'
-import { PROMO_MAX, promoApply, promoToCarry, promoView, samePromo, type PromoQuote } from '@/lib/checkout-pay'
+import {
+  PROMO_MAX,
+  promoApply,
+  promoToCarry,
+  promoView,
+  rateRefusal,
+  samePromo,
+  waitFor,
+  type PromoQuote,
+} from '@/lib/checkout-pay'
 
 /**
  * Корзина.
@@ -81,13 +90,15 @@ export function CartView({ lang }: { lang: Locale }) {
     Ответ расчёта админки на промокод — с телом запроса (`key`) и кодом, на
     которые он ответ. Скидка верна только для той корзины, о которой
     спрашивали; что сказать о самом коде, видно и по прежнему расчёту на этот
-    код, пока считается новый (`promoView`).
+    код, пока считается новый (`promoView`). `wait` — расчёт не удался из-за
+    «слишком много запросов» (429): через сколько секунд повторить.
   */
   const [promoCheck, setPromoCheck] = useState<{
     key: string
     promo: string
     quote: PromoQuote | null
     failed: boolean
+    wait?: number
   } | null>(null)
   // Повтор проверки после сбоя: смена числа заново отправляет тот же запрос.
   const [promoTry, setPromoTry] = useState(0)
@@ -137,12 +148,14 @@ export function CartView({ lang }: { lang: Locale }) {
     // После паузы, как на оформлении: «+» три раза подряд — один расчёт.
     const id = setTimeout(() => {
       // Сбой — без прежнего ответа на другой код; на этот же — с ним.
-      const failed = () =>
+      // `wait` — отказ 429: «повторите через N с», а не «магазин не ответил».
+      const failed = (wait?: number) =>
         setPromoCheck((prev) => ({
           key: promoRequest,
           promo: asked,
           quote: prev && samePromo(prev.promo, asked) ? prev.quote : null,
           failed: true,
+          ...(wait ? { wait } : {}),
         }))
       fetch('/api/checkout/quote', {
         method: 'POST',
@@ -155,7 +168,7 @@ export function CartView({ lang }: { lang: Locale }) {
           if (ctrl.signal.aborted) return
           const data = res.ok ? (payload as { data?: Quote } | null)?.data : undefined
           if (data) setPromoCheck({ key: promoRequest, promo: asked, quote: data, failed: false })
-          else failed()
+          else failed(rateRefusal(payload))
         })
         .catch(() => {
           // Отмена прежнего запроса — не сбой: его ответ уже не нужен.
@@ -418,7 +431,11 @@ export function CartView({ lang }: { lang: Locale }) {
                                 ? co.promoReasons[view.reason]
                                 : co.errPromo
                               : view.kind === 'failed'
-                                ? co.errQuote
+                                ? // 429 — «слишком много запросов, повторите
+                                  // через N с» (D-02), а не «магазин не ответил».
+                                  promoFor?.wait
+                                  ? co.errRate.replace('{wait}', waitFor(promoFor.wait, co.wait))
+                                  : co.errQuote
                                 : co.recalc}
                   </span>
                   {/* Кнопки строки — тем же набором, что текст рядом: без
