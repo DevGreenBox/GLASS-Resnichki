@@ -584,6 +584,12 @@ type Dict = {
        */
       changed: string
       /**
+       * То же, но заказ мог создать и последний вариант: попытки под ключом
+       * уходили и с ним, и с прежним (пачка 9а+). Нейтрально: «проверьте
+       * состав и адрес ниже».
+       */
+      repeatCheck: string
+      /**
        * Ячейка «Оплата» закрытого заказа вместо подписи админки (lib/checkout-pay,
        * `paymentCell`): деньги пришли, а заказ отменён или возвращён — «Ожидает
        * возврата», а не «Оплачен» рядом с «деньги вернём»; возврат отмечен — «Возвращено».
@@ -1131,6 +1137,7 @@ const ru: Dict = {
       retry: 'Попробовать ещё раз',
       changed:
         'Заказ уже был создан с прежними данными — последние изменения не учтены. Если заказ нужно поправить, свяжитесь с магазином.',
+      repeatCheck: 'Заказ уже создан — проверьте состав и адрес ниже. Если что-то не так, свяжитесь с магазином.',
       refundDue: 'Ожидает возврата',
       refunded: 'Возвращено',
       codes: {
@@ -1655,6 +1662,8 @@ const en: Dict = {
       retry: 'Try again',
       changed:
         'The order had already been placed with the earlier details — your latest changes were not applied. If the order needs correcting, please contact the shop.',
+      repeatCheck:
+        'The order has already been placed — please check the items and address below. If anything is wrong, contact the shop.',
       refundDue: 'Awaiting refund',
       refunded: 'Refunded',
       codes: {
@@ -2183,6 +2192,7 @@ const ar: Dict = {
       retry: 'إعادة المحاولة',
       changed:
         'كان الطلب قد أُنشئ بالبيانات السابقة — لم تُطبَّق تعديلاتكِ الأخيرة. إذا احتجتِ إلى تصحيح الطلب، تواصلي مع المتجر.',
+      repeatCheck: 'الطلب مُنشأ بالفعل — تحقّقي من المنتجات والعنوان أدناه. إذا كان هناك خطأ، تواصلي مع المتجر.',
       refundDue: 'بانتظار الاسترداد',
       refunded: 'تم الاسترداد',
       codes: {

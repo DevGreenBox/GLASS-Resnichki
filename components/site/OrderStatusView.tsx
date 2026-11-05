@@ -128,8 +128,11 @@ export function OrderStatusView({
   // С чем вернул эквайринг: отказ банка или просто ушли со страницы оплаты.
   const flag = restored ? null : paymentFlag(params.get('payment'))
   // Оформление привело сюда повтором по прежнему ключу, а заказ с тех пор
-  // поправили: создан он с прежними данными (аудит A-21 Б).
-  const changed = params.get('changed') === '1'
+  // поправили (аудит A-21 Б): `changed` — создан точно с прежними данными,
+  // `check` — какой из вариантов ушёл в заказ, неизвестно (lib/checkout-pay,
+  // `repeatNote`).
+  const repeat = params.get('repeat')
+  const repeatText = repeat === 'changed' ? s.changed : repeat === 'check' ? s.repeatCheck : null
 
   // «Назад» из банка: перечитать заказ и снова ждать банк с начала расписания.
   usePageRestore(() => {
@@ -253,10 +256,10 @@ export function OrderStatusView({
 
       {/* Изменения после потерянного ответа не учтены — над заказом, до
           состава и сумм: ниже как раз видно, что именно заказано. */}
-      {changed ? (
+      {repeatText ? (
         <div className="mt-8 max-w-xl" role="status">
           <p className="t-lead" style={{ color: 'var(--color-sale)' }}>
-            {s.changed}
+            {repeatText}
           </p>
           {/* Контактов страница не получила (оплата при получении) — ссылка
               на страницу контактов: так рисует SellerContacts пустые. */}

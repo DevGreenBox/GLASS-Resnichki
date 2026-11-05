@@ -57,7 +57,7 @@ import {
   quotePromo,
   rateWait,
   renewIdempotencyKey,
-  repeatChanged,
+  repeatNote,
   samePromo,
   waitFor,
   type PromoReason,
@@ -420,14 +420,13 @@ export function CheckoutView({
    */
   const [idempotencyKey, setIdempotencyKey] = useState(() => newIdempotencyKey())
   /**
-   * Отпечаток заказа, с которым ушла первая попытка под этим ключом (аудит
-   * A-21 Б). Ключ после сбоя связи прежний — иначе при потерянном ответе
-   * вышел бы второй заказ. Но если покупатель тем временем поправил заказ, а
-   * ручка ответила повтором (200), — админка вернула прежний заказ, с прежними
-   * данными, и сказать это надо словами (`repeatChanged`). Новый ключ — и
-   * отпечаток с ним — заново.
+   * Отпечатки заказа всех попыток под этим ключом (аудит A-21 Б, пачка 9а+).
+   * Ключ после сбоя связи прежний — иначе при потерянном ответе вышел бы
+   * второй заказ. Но если покупатель тем временем поправил заказ, а ручка
+   * ответила повтором (200), — админка вернула заказ одной из прежних попыток,
+   * и сказать это надо словами (`repeatNote`). Новый ключ — и отпечатки — заново.
    */
-  const [keyPrint, setKeyPrint] = useState<string | null>(null)
+  const [keyPrints, setKeyPrints] = useState<string[]>([])
 
   // «Назад» из банка: страница разморожена на «Отправляем…», а корзина уже
   // пуста — заказ создан. Ведём на его страницу: там «Оплатить» тем же
@@ -795,9 +794,9 @@ export function CheckoutView({
     if (!fresh || !choice || blocked) return
 
     setSending(true)
-    // Первая попытка под этим ключом — её отпечаток и сверяется с повтором.
-    const firstPrint = keyPrint ?? orderPrint
-    if (keyPrint === null) setKeyPrint(orderPrint)
+    // С чем уходили прежние попытки под этим ключом — сверяется с повтором.
+    const earlierPrints = keyPrints
+    setKeyPrints((p) => [...p, orderPrint])
     try {
       const res = await fetch('/api/checkout/order', {
         method: 'POST',
@@ -823,7 +822,7 @@ export function CheckoutView({
         // и 5xx — тем же ключом, чтобы повтор не создал второй заказ.
         if (renewIdempotencyKey(res.status, payload)) {
           setIdempotencyKey(newIdempotencyKey())
-          setKeyPrint(null)
+          setKeyPrints([])
         }
         setSendError(isApiError(payload) ? payload.error : 'upstream')
         if (isApiError(payload) && payload.error === 'rate') setSendWait(rateWait(payload))
@@ -849,11 +848,13 @@ export function CheckoutView({
       // в заказе не было, осталась бы потерянной вместе с ним.
       clear(rows.map((l) => ({ id: l.id, variant: l.variant })))
       // Повтор по прежнему ключу, а заказ с тех пор поправлен: админка вернула
-      // заказ с прежними данными (A-21 Б). Не в банк и не на «заказ принят» —
-      // на страницу заказа: там видно, что именно заказано, сказано, что
-      // изменения не учтены, и есть «Оплатить», если платить онлайн.
-      if (repeatChanged(res.status, firstPrint, orderPrint)) {
-        router.push(`/${lang}/orders/${encodeURIComponent(order.number)}?changed=1`)
+      // заказ одной из прежних попыток (A-21 Б). Не в банк и не на «заказ
+      // принят» — на страницу заказа: там видно, что именно заказано, сказано,
+      // что изменения не учтены (или «проверьте состав и адрес», если заказ мог
+      // создать и последний вариант), и есть «Оплатить», если платить онлайн.
+      const repeat = repeatNote(res.status, earlierPrints, orderPrint)
+      if (repeat) {
+        router.push(`/${lang}/orders/${encodeURIComponent(order.number)}?repeat=${repeat}`)
         return
       }
       // Только https (lib/checkout-pay, `paymentUrl`); иная ссылка — как не выданная.
