@@ -76,6 +76,42 @@ describe('getBlogPosts: сбой админки — пустая лента, а 
     assert.match(logged[0], /fetch failed.*HTTP 503/)
   })
 
+  it('9а+: лимит ключа (429) — без повтора: второй 429 в том же окне гарантирован', async () => {
+    steps = [new Response('', { status: 429, headers: { 'Retry-After': '30' } })]
+    assert.deepEqual(await getBlogPosts(), [])
+    assert.deepEqual(asked, [300])
+    assert.match(logged[0], /HTTP 429; без повтора/)
+  })
+
+  it('9а+: отказ ключа или запроса (401, 403, 400, 404) — без повтора', async () => {
+    for (const status of [401, 403, 400, 404]) {
+      steps = [new Response('', { status })]
+      asked = []
+      assert.deepEqual(await getBlogPosts(), [])
+      assert.deepEqual(asked, [300], String(status))
+    }
+  })
+
+  it('9а+: админка не ответила за 2,5 с — без повтора, худший случай 2,5 с, а не 5', async () => {
+    steps = [new Error('hang')]
+    // Этот шаг ждёт, пока витрина сама бросит запрос по своему ожиданию.
+    const hang = globalThis.fetch
+    globalThis.fetch = ((_url: unknown, init?: { next?: { revalidate?: number }; signal?: AbortSignal }) => {
+      asked.push(init?.next?.revalidate ?? -1)
+      steps.shift()
+      return new Promise((_, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))))
+    }) as typeof fetch
+    try {
+      const started = Date.now()
+      assert.deepEqual(await getBlogPosts(), [])
+      assert.ok(Date.now() - started < 4000)
+      assert.deepEqual(asked, [300])
+      assert.match(logged[0], /нет ответа за 2500 мс; без повтора/)
+    } finally {
+      globalThis.fetch = hang
+    }
+  })
+
   it('200 без ленты (не JSON, нет `data`) — сбой: повтор коротким сроком, затем пусто', async () => {
     steps = [new Response('<html>maintenance</html>', { status: 200 }), ok({ error: 'x' })]
     assert.deepEqual(await getBlogPosts(), [])

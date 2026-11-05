@@ -98,22 +98,26 @@ const BLOG_TTL = (() => {
   return Number.isFinite(raw) && raw >= 0 ? Math.trunc(raw) : 300
 })()
 /*
-  Повтор после сбоя — как у каталога (lib/admik-catalog, `MISS_TTL`): сразу и
-  с коротким сроком. Срок здесь не ради неудачного ответа — его Next в кэш не
-  кладёт, — а ради двух других вещей. Next берёт срок страницы по самому
-  короткому `revalidate` среди её запросов: лента, пустая из-за сбоя, на
-  кэшируемой странице живёт секунды, а не пять минут (сама страница блога —
-  `force-dynamic` и не кэшируется вовсе). И ответ 200 без ленты (тело не JSON,
-  нет `data`) Next в кэш кладёт: с коротким сроком повтор считает его
-  протухшим уже через 15 с и перечитывает в фоне, а не держит TTL.
+  Повтор после сбоя — сразу и с коротким сроком, но только на быстрый сбой
+  (пачка 9а+, как у каталога, lib/catalog-snapshot `retryNow`): сброшенное
+  соединение, 5xx, ответ 200 без ленты. Не повторяются лимит ключа (429 —
+  второй в том же окне гарантирован и жжёт ведро чтения, из которого живут
+  расчёт корзины и подсказки), отказ ключа или запроса (401/403/400/404 —
+  повтор их не починит) и таймаут (висящая админка повиснет и второй раз, а
+  страница ждала бы 5 с вместо 2,5).
+
+  Срок повтора — ради ответа 200 без ленты (тело не JSON, нет `data`): его
+  Next в кэш кладёт, и с коротким сроком повтор считает его протухшим уже
+  через 15 с и перечитывает в фоне, а не держит TTL. Срок страницы он не
+  трогает: страница блога — `force-dynamic` и не кэшируется вовсе.
 */
 const MISS_TTL = Math.min(BLOG_TTL, 15)
 /*
   Ожидание ответа — не по скорости админки, а по терпению читателя: страница
   рендерится на сервере, и пока ответа нет, в браузере пусто. Ждать приходится
   только на холодном кэше (после перезапуска витрины): прогретая лента
-  отдаётся сразу, а протухшая — сразу же, с обновлением в фоне. С повтором
-  худший случай — 5 с, и только пока админка висит.
+  отдаётся сразу, а протухшая — сразу же, с обновлением в фоне. Таймаут не
+  повторяется — худший случай 2,5 с.
 */
 const TIMEOUT_MS = 2500
 /*
@@ -163,8 +167,11 @@ function fromAdmik(value: unknown): BlogPost {
   }
 }
 
-/** Ответ админки: лента или почему её нет — для журнала. */
-type Feed = { ok: true; posts: BlogPost[] } | { ok: false; why: string }
+/**
+ * Ответ админки: лента или почему её нет — для журнала, и стоит ли повторить
+ * сразу (`retry`: быстрый сбой, см. `MISS_TTL`).
+ */
+type Feed = { ok: true; posts: BlogPost[] } | { ok: false; why: string; retry: boolean }
 
 async function readFeed(url: string, revalidate: number): Promise<Feed> {
   const abort = new AbortController()
@@ -180,13 +187,18 @@ async function readFeed(url: string, revalidate: number): Promise<Feed> {
       next: { revalidate, tags: ['blog'] },
       signal: abort.signal,
     })
-    if (!res.ok) return { ok: false, why: `HTTP ${res.status}` }
+    // 5xx — быстрый сбой, повторить; 429 и прочие 4xx — нет (см. `MISS_TTL`).
+    if (!res.ok) return { ok: false, why: `HTTP ${res.status}`, retry: res.status >= 500 }
     const body = (await res.json()) as { data?: unknown } | null
     // `data: []` — записей нет, это ответ; 200 без списка — сбой, а не «пусто».
-    if (!Array.isArray(body?.data)) return { ok: false, why: '200 без списка data' }
+    if (!Array.isArray(body?.data)) return { ok: false, why: '200 без списка data', retry: true }
     return { ok: true, posts: body.data.map(fromAdmik) }
   } catch (err) {
-    return { ok: false, why: abort.signal.aborted ? `нет ответа за ${TIMEOUT_MS} мс` : String(err) }
+    // Таймаут — админка висит: не повторяем. Сброшенное соединение, тело не
+    // JSON — повторяем.
+    return abort.signal.aborted
+      ? { ok: false, why: `нет ответа за ${TIMEOUT_MS} мс`, retry: false }
+      : { ok: false, why: String(err), retry: true }
   } finally {
     clearTimeout(timer)
   }
@@ -201,10 +213,10 @@ export async function getBlogPosts(): Promise<BlogPost[]> {
   if (!ADMIK_URL) return []
   const first = await readFeed(ADMIK_URL, BLOG_TTL)
   if (first.ok) return first.posts
-  const again = await readFeed(ADMIK_URL, MISS_TTL)
-  if (again.ok) return again.posts
+  const again = first.retry ? await readFeed(ADMIK_URL, MISS_TTL) : null
+  if (again?.ok) return again.posts
   console.error(
-    `[blog] лента админки не прочитана (${first.why}; повтор: ${again.why}) — на странице «Пока пусто», следующий просмотр спросит снова`,
+    `[blog] лента админки не прочитана (${first.why}; ${again ? `повтор: ${again.why}` : 'без повтора'}) — на странице «Пока пусто», следующий просмотр спросит снова`,
   )
   return []
 }
