@@ -58,6 +58,7 @@ import {
   samePromo,
   waitFor,
   type PromoReason,
+  type PromoView,
 } from '@/lib/checkout-pay'
 import { usePageRestore } from '@/lib/page-restore'
 import { cartGap } from '@/lib/catalog-snapshot'
@@ -563,6 +564,9 @@ export function CheckoutView({
     quote: promoQuote,
     failed: quoteError !== null,
     refusal: sendError === 'promo' ? sendPromo : undefined,
+    // Доставка посчитана в расчёте на этот выбор — у кода «бесплатная
+    // доставка» без эффекта это значит «и так бесплатна» (A-08 Б).
+    delivery: fresh !== null && choice !== null && fresh.delivery.available,
   })
   const promoRefusedText =
     promoNow.kind === 'refused'
@@ -570,6 +574,31 @@ export function CheckoutView({
         ? `${c.promoReasons[promoNow.reason]} ${c.promoDrop}`
         : c.errPromo
       : ''
+  /*
+    Строка под полем: применён; принят, но без эффекта — почему, по виду кода
+    (A-08 Б: бесплатная доставка — «после выбора города» или «и так
+    бесплатна», остальные — «к этим товарам не действует»); отказ — причина.
+  */
+  const promoNote = (view: PromoView): string => {
+    switch (view.kind) {
+      case 'applied':
+        return t.cart.promoOk
+      case 'freeLater':
+        return t.cart.promoFreeLater
+      case 'freeAnyway':
+        return t.cart.promoFreeAnyway
+      case 'noEffect':
+        return t.cart.promoNoEffect
+      case 'later':
+        return t.cart.promoLater
+      case 'noGain':
+        return c.promoNoGain
+      case 'refused':
+        return view.reason ? c.promoReasons[view.reason] : c.errPromo
+      default:
+        return c.recalc
+    }
+  }
   // В поле не тот код, что применён, — заказ ждёт «Применить» (A-07).
   const promoWaiting = promoPending(promoInput, appliedPromo)
   // Расчёт на текущий выбор в пути: ни суммы, ни отказа. Кнопка оформления в
@@ -1406,19 +1435,7 @@ export function CheckoutView({
                     {promoNow.kind === 'applied' ? promoNow.code : appliedPromo}
                   </span>
                   <span style={promoNow.kind === 'refused' ? { color: 'var(--color-sale)' } : undefined}>
-                    {promoNow.kind === 'applied'
-                      ? t.cart.promoOk
-                      : promoNow.kind === 'later'
-                        ? // Доставка в расчёте, а выгоды нет — «и так бесплатна»;
-                          // доставки в расчёте ещё нет — скидка появится с ней.
-                          fresh && choice
-                          ? c.promoNoGain
-                          : t.cart.promoLater
-                        : promoNow.kind === 'refused'
-                          ? promoNow.reason
-                            ? c.promoReasons[promoNow.reason]
-                            : c.errPromo
-                          : c.recalc}
+                    {promoNote(promoNow)}
                   </span>
                   {/* `t-label` — прописными, как текст строки: кнопка их не наследует. */}
                   <button id="co-promo-drop" type="button" className="lnk t-label t-muted" onClick={dropPromo}>

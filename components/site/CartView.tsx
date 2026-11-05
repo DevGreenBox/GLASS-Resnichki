@@ -406,15 +406,20 @@ export function CartView({ lang }: { lang: Locale }) {
                   <span style={view.kind === 'refused' ? { color: 'var(--color-sale)' } : undefined}>
                     {view.kind === 'applied'
                       ? t.cart.promoOk
-                      : view.kind === 'later'
-                        ? t.cart.promoLater
-                        : view.kind === 'refused'
-                          ? view.reason
-                            ? co.promoReasons[view.reason]
-                            : co.errPromo
-                          : view.kind === 'failed'
-                            ? co.errQuote
-                            : co.recalc}
+                      : view.kind === 'freeLater'
+                        ? // Доставку корзина не считает: «после выбора города» (A-08 Б).
+                          t.cart.promoFreeLater
+                        : view.kind === 'noEffect'
+                          ? t.cart.promoNoEffect
+                          : view.kind === 'later'
+                            ? t.cart.promoLater
+                            : view.kind === 'refused'
+                              ? view.reason
+                                ? co.promoReasons[view.reason]
+                                : co.errPromo
+                              : view.kind === 'failed'
+                                ? co.errQuote
+                                : co.recalc}
                   </span>
                   {/* Кнопки строки — тем же набором, что текст рядом: без
                       `t-label` кнопка не наследует прописные, и «Убрать»

@@ -123,6 +123,20 @@ export const PROMO_REASONS = [
 ] as const
 export type PromoReason = (typeof PROMO_REASONS)[number]
 
+/**
+ * Вид принятого промокода (`promo.kind` расчёта, docs/21 §2 админки, с
+ * 04.11.2026): процент, сумма, бесплатная доставка, «N по цене M». Админка
+ * отдаёт его и при `applied: false`, когда код принят, но эффекта в этом
+ * расчёте нет, — по нему витрина и говорит, почему скидки нет (аудит A-08 Б).
+ */
+export const PROMO_KINDS = ['percent', 'fixed', 'free_delivery', 'bogo'] as const
+export type PromoKind = (typeof PROMO_KINDS)[number]
+
+/** Вид промокода из ответа админки; незнакомый, `null`, не строка — `null` (вида нет). */
+export function promoKindOf(raw: unknown): PromoKind | null {
+  return PROMO_KINDS.find((k) => k === raw) ?? null
+}
+
 /* ─── Промокод ─────────────────────────────────────────────────────────── */
 
 /**
@@ -224,10 +238,20 @@ export type PromoQuote = Pick<Quote, 'promo' | 'discountTotal'>
  * Что писать под полем промокода.
  *
  * - `applied` — админка применила код: её написание кода и её скидка.
- * - `later` — код действует, но скидки в этом расчёте не дал. Так админка
- *   отвечает на «бесплатную доставку», пока доставка не выбрана: применённым
- *   она его считает, только когда доставка платная. Корзина города не знает —
- *   «скидка появится, когда выберете доставку».
+ * - Код принят (`reason: null`), но эффекта в этом расчёте нет — почему, по
+ *   виду кода (`promo.kind`, аудит A-08 Б). Раньше на всё это писалось одно
+ *   «скидка появится, когда выберете доставку», а до 04.11 и «Такого
+ *   промокода нет»:
+ *   - `freeLater` — бесплатная доставка, а доставки в расчёте ещё нет:
+ *     админка считает её применённой, только когда доставка платная, —
+ *     «применится после выбора города»;
+ *   - `freeAnyway` — бесплатная доставка, доставка посчитана и бесплатна и
+ *     без кода (порог) — «доставка и так бесплатна»;
+ *   - `noEffect` — процент, сумма или «N по цене M» не дали скидки: код на
+ *     другие товары или категории — «к этим товарам не действует»;
+ *   - `later` и `noGain` — вида админка не назвала (старее 04.11): как
+ *     раньше, «скидка появится с доставкой» и, когда доставка уже в расчёте,
+ *     «действует, но скидки не даёт».
  * - `refused` — отказ; `reason` — почему, `null` — причина не названа или
  *   незнакома. Неизвестный код расчёт админки называет `inactive`, заказ —
  *   `not_found`.
@@ -244,7 +268,11 @@ export type PromoView =
   | { kind: 'checking' }
   | { kind: 'failed' }
   | { kind: 'applied'; code: string; discount: number }
+  | { kind: 'freeLater' }
+  | { kind: 'freeAnyway' }
+  | { kind: 'noEffect' }
   | { kind: 'later' }
+  | { kind: 'noGain' }
   | { kind: 'refused'; reason: PromoReason | null }
 
 export function promoView(args: {
@@ -252,6 +280,11 @@ export function promoView(args: {
   quote: PromoQuote | null
   failed: boolean
   refusal?: PromoReason | null
+  /**
+   * Доставка в этом расчёте посчитана: город выбран, а для пункта выдачи — и
+   * пункт, и расчёт удался. В корзине — никогда: она доставку не считает.
+   */
+  delivery?: boolean
 }): PromoView {
   const { applied, quote } = args
   if (!applied.trim()) return { kind: 'none' }
@@ -260,7 +293,17 @@ export function promoView(args: {
     if (quote.promo.applied) {
       return { kind: 'applied', code: quote.promo.code ?? applied, discount: quote.discountTotal }
     }
-    return quote.promo.reason === null ? { kind: 'later' } : { kind: 'refused', reason: promoReasonOf(quote.promo.reason) }
+    if (quote.promo.reason !== null) return { kind: 'refused', reason: promoReasonOf(quote.promo.reason) }
+    switch (quote.promo.kind) {
+      case 'free_delivery':
+        return args.delivery ? { kind: 'freeAnyway' } : { kind: 'freeLater' }
+      case 'percent':
+      case 'fixed':
+      case 'bogo':
+        return { kind: 'noEffect' }
+      default:
+        return args.delivery ? { kind: 'noGain' } : { kind: 'later' }
+    }
   }
   return args.failed ? { kind: 'failed' } : { kind: 'checking' }
 }

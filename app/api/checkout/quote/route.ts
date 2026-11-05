@@ -23,6 +23,7 @@ import {
 import { getCatalog } from '@/lib/admik-catalog'
 import type { Quote } from '@/lib/checkout'
 import { itemsRefusal, parseItems } from '@/lib/checkout-items'
+import { promoKindOf } from '@/lib/checkout-pay'
 import { lineName } from '@/lib/catalog'
 import { DEFAULT_LOCALE } from '@/lib/i18n'
 
@@ -34,7 +35,7 @@ type AdmikQuote = {
   grandTotal?: unknown
   currency?: unknown
   lines?: { name?: unknown; sku?: unknown; qty?: unknown; unitPrice?: unknown; lineTotal?: unknown; isGift?: unknown }[]
-  promo?: { applied?: unknown; code?: unknown; discount?: unknown; reason?: unknown }
+  promo?: { applied?: unknown; code?: unknown; discount?: unknown; reason?: unknown; kind?: unknown }
   delivery?: { free?: unknown; cost?: unknown; available?: unknown }
   fulfillable?: unknown
   issues?: { index?: unknown; code?: unknown }[]
@@ -61,6 +62,9 @@ function toQuote(raw: AdmikQuote): Quote {
       code: typeof raw.promo?.code === 'string' ? raw.promo.code : null,
       reason: typeof raw.promo?.reason === 'string' ? raw.promo.reason : null,
       discount: money(raw.promo?.discount),
+      // Вид кода — и когда эффекта нет: «бесплатная доставка применится после
+      // выбора города», «к этим товарам не действует» (аудит A-08 Б).
+      kind: promoKindOf(raw.promo?.kind),
     },
     delivery: {
       free: raw.delivery?.free === true,

@@ -12,7 +12,7 @@
  */
 
 import type { Locale } from './i18n'
-import type { PromoReason } from './checkout-pay'
+import type { PromoKind, PromoReason } from './checkout-pay'
 
 /**
  * Способ доставки, который витрина умеет оформить.
@@ -62,7 +62,12 @@ export type Quote = {
   /** Валюта расчёта — та, в которой магазин принимает оплату. */
   currency: string
   lines: QuoteLine[]
-  promo: { applied: boolean; code: string | null; reason: string | null; discount: number }
+  /**
+   * `kind` — вид принятого кода (`promoKindOf`), и когда эффекта нет
+   * (`applied: false`, `reason: null`); `null` — не принят или админка вида не
+   * назвала; поля нет — расчёт собран до 04.11 (аудит A-08 Б).
+   */
+  promo: { applied: boolean; code: string | null; reason: string | null; discount: number; kind?: PromoKind | null }
   /**
    * `available: false` — расчёт доставки был нужен и не удался. Стоимости в
    * `deliveryTotal` верить нельзя, и оформление сервер всё равно не пропустит.

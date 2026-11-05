@@ -7,10 +7,12 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  PROMO_KINDS,
   PROMO_MAX,
   PROMO_REASONS,
   promoApply,
   promoInputCode,
+  promoKindOf,
   promoPending,
   promoReasonOf,
   promoToCarry,
@@ -18,12 +20,16 @@ import {
   quotePromo,
   samePromo,
   storedPromo,
+  type PromoKind,
 } from './checkout-pay.ts'
 import { quoteBody } from './checkout-delivery.ts'
 import { CONTENT } from './content.ts'
 
 /** Ответ расчёта админки — только то, что читает промокод. */
-const quote = (promo: Partial<{ applied: boolean; code: string | null; reason: string | null }>, discountTotal = 0) => ({
+const quote = (
+  promo: Partial<{ applied: boolean; code: string | null; reason: string | null; kind: PromoKind | null }>,
+  discountTotal = 0,
+) => ({
   discountTotal,
   promo: { applied: false, code: null, reason: null, discount: discountTotal, ...promo },
 })
@@ -157,6 +163,71 @@ describe('promoView: что писать под полем промокода', 
       reason: null,
     })
   })
+})
+
+describe('promoKindOf: вид промокода из расчёта', () => {
+  it('виды из контракта — как есть', () => {
+    for (const k of PROMO_KINDS) assert.equal(promoKindOf(k), k)
+  })
+  it('незнакомый, null, не строка — вида нет', () => {
+    assert.equal(promoKindOf('cashback'), null)
+    assert.equal(promoKindOf(null), null)
+    assert.equal(promoKindOf(undefined), null)
+    assert.equal(promoKindOf(1), null)
+  })
+})
+
+describe('promoView: принятый код без эффекта — почему, по виду (A-08 Б)', () => {
+  const noEffect = (kind: PromoKind | null) => quote({ applied: false, reason: null, kind })
+  it('бесплатная доставка до выбора города — «применится после выбора города»', () => {
+    assert.deepEqual(promoView({ applied: 'FREESHIP', quote: noEffect('free_delivery'), failed: false }), {
+      kind: 'freeLater',
+    })
+    // Корзина доставку не считает — там всегда так.
+    assert.deepEqual(
+      promoView({ applied: 'FREESHIP', quote: noEffect('free_delivery'), failed: false, delivery: false }),
+      { kind: 'freeLater' },
+    )
+  })
+  it('бесплатная доставка, а доставка посчитана и бесплатна без кода — «и так бесплатна»', () => {
+    assert.deepEqual(
+      promoView({ applied: 'FREESHIP', quote: noEffect('free_delivery'), failed: false, delivery: true }),
+      { kind: 'freeAnyway' },
+    )
+  })
+  it('процент, сумма, «N по цене M» без скидки — «к этим товарам не действует», с доставкой и без', () => {
+    for (const kind of ['percent', 'fixed', 'bogo'] as const) {
+      for (const delivery of [false, true]) {
+        assert.deepEqual(promoView({ applied: 'CAT10', quote: noEffect(kind), failed: false, delivery }), {
+          kind: 'noEffect',
+        })
+      }
+    }
+  })
+  it('вида нет (админка до 04.11) — как раньше: «скидка с доставкой», с доставкой — «скидки не даёт»', () => {
+    assert.deepEqual(promoView({ applied: 'X', quote: noEffect(null), failed: false }), { kind: 'later' })
+    assert.deepEqual(promoView({ applied: 'X', quote: noEffect(null), failed: false, delivery: true }), {
+      kind: 'noGain',
+    })
+  })
+  it('применён или отвергнут — вид не меняет ответа', () => {
+    assert.equal(
+      promoView({ applied: 'F', quote: quote({ applied: true, code: 'F', kind: 'free_delivery' }), failed: false }).kind,
+      'applied',
+    )
+    assert.deepEqual(
+      promoView({ applied: 'F', quote: quote({ reason: 'expired', kind: 'free_delivery' }), failed: false }),
+      { kind: 'refused', reason: 'expired' },
+    )
+  })
+  for (const lang of ['ru', 'en', 'ar'] as const) {
+    it(`${lang}: у каждого «без эффекта» свой текст`, () => {
+      const t = CONTENT[lang]
+      const texts = [t.cart.promoFreeLater, t.cart.promoFreeAnyway, t.cart.promoNoEffect, t.cart.promoLater]
+      for (const text of texts) assert.ok(text.trim())
+      assert.equal(new Set(texts).size, texts.length)
+    })
+  }
 })
 
 describe('тексты промокода на трёх языках', () => {

@@ -326,6 +326,14 @@ type Dict = {
      * применяет, только когда доставка выбрана и платная.
      */
     promoLater: string
+    /**
+     * Почему принятый код не дал скидки — по его виду (`promo.kind`, аудит
+     * A-08 Б): бесплатная доставка до выбора города; бесплатная доставка, когда
+     * доставка и так бесплатна; процент, сумма или «N по цене M» не на эти товары.
+     */
+    promoFreeLater: string
+    promoFreeAnyway: string
+    promoNoEffect: string
     subtotal: string
     shipping: string
     shippingFree: string
@@ -954,6 +962,9 @@ const ru: Dict = {
     promoApply: 'Применить',
     promoOk: 'Промокод применён',
     promoLater: 'Промокод принят — скидка появится, когда выберете доставку.',
+    promoFreeLater: 'Бесплатная доставка по этому промокоду применится после выбора города.',
+    promoFreeAnyway: 'Доставка к этому заказу и так бесплатна.',
+    promoNoEffect: 'Промокод к этим товарам не действует.',
     subtotal: 'Товары',
     shipping: 'Доставка',
     shippingFree: 'Бесплатно',
@@ -1471,6 +1482,9 @@ const en: Dict = {
     promoApply: 'Apply',
     promoOk: 'Promo code applied',
     promoLater: 'Promo code accepted — the discount will appear once you choose delivery.',
+    promoFreeLater: 'Free delivery with this code will apply once you choose the city.',
+    promoFreeAnyway: 'Delivery on this order is already free.',
+    promoNoEffect: 'This promo code does not apply to these items.',
     subtotal: 'Items',
     shipping: 'Shipping',
     shippingFree: 'Free',
@@ -1988,6 +2002,9 @@ const ar: Dict = {
     promoApply: 'تطبيق',
     promoOk: 'تم تطبيق الرمز',
     promoLater: 'تم قبول رمز الخصم — سيظهر الخصم بعد اختيار طريقة التوصيل.',
+    promoFreeLater: 'سيُطبَّق التوصيل المجاني بهذا الرمز بعد أن تختاري المدينة.',
+    promoFreeAnyway: 'التوصيل لهذا الطلب مجاني أصلًا.',
+    promoNoEffect: 'رمز الخصم هذا لا يسري على هذه المنتجات.',
     subtotal: 'المنتجات',
     shipping: 'الشحن',
     shippingFree: 'مجاني',
