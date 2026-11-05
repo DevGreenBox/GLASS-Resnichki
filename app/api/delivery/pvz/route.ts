@@ -20,6 +20,7 @@
 import { admik, errJson, failJson, okJson, overLimit, overShared, type AdmikResult } from '@/lib/admik'
 import type { CdekPvz } from '@/lib/checkout'
 import { PVZ_MAX, PVZ_TTL_MS, TtlCache, filledOk } from '@/lib/ttl-cache'
+import { processState } from '@/lib/process-state'
 
 export const dynamic = 'force-dynamic'
 
@@ -38,7 +39,8 @@ const text = (v: unknown): string | null => (typeof v === 'string' && v.trim() ?
 /** Тип пункта у админки (`PVZ | POSTAMAT`, docs/21 §3) → наш; незнакомый — не называем. */
 const KINDS: Readonly<Record<string, CdekPvz['kind']>> = { PVZ: 'pvz', POSTAMAT: 'postamat' }
 
-const POINTS = new TtlCache<AdmikResult<CdekPvz[]>>(PVZ_TTL_MS, PVZ_MAX)
+// Один на процесс, а не на копию модуля (lib/process-state, пачка 9а7).
+const POINTS = processState('delivery.pvz', () => new TtlCache<AdmikResult<CdekPvz[]>>(PVZ_TTL_MS, PVZ_MAX))
 
 export async function GET(request: Request): Promise<Response> {
   // Лимит по IP — до кэша: и попадание в кэш стоит процессора.

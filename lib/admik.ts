@@ -37,6 +37,7 @@ import { isProviderCode, type ApiErrorCode, type CheckoutItem, type DeliveryChoi
 import { paymentInitRequest, readRefusal, refusalRetryAfter, type PromoReason, type RefusalDetail } from './checkout-pay'
 import { BUDGETS, SHARED_KEY, clientIp, limiter, sharedLimiter, type LimitRoute, type SharedRoute } from './rate-limit'
 import { loggedPath } from './log-path'
+import { processState } from './process-state'
 
 // Ключ не должен попасть в браузерный бандл. Пакета `server-only` в
 // зависимостях нет, поэтому страховка своя: модуль падает громко, если его
@@ -408,7 +409,9 @@ export function money(v: unknown): number {
 
 type ProductRef = { productId: string; variants: { id: string; sku: string }[] }
 const REF_TTL_MS = 10 * 60 * 1000
-const refs = new Map<string, { at: number; ref: ProductRef }>()
+// Одна на процесс, а не на копию модуля: ручки расчёта и заказа собраны в
+// разные чанки (lib/process-state, пачка 9а7).
+const refs = processState('admik.refs', () => new Map<string, { at: number; ref: ProductRef }>())
 
 type AdmikProductDetail = {
   id?: unknown

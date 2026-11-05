@@ -21,12 +21,14 @@
 import { admik, failJson, okJson, overLimit, overShared, type AdmikResult } from '@/lib/admik'
 import type { CdekCity } from '@/lib/checkout'
 import { CITY_HINTS_MAX, CITY_HINTS_TTL_MS, TtlCache, hintsKeep, hintsKey, hintsQuery } from '@/lib/ttl-cache'
+import { processState } from '@/lib/process-state'
 
 export const dynamic = 'force-dynamic'
 
 type AdmikCity = { code?: unknown; name?: unknown; region?: unknown; district?: unknown }
 
-const HINTS = new TtlCache<AdmikResult<CdekCity[]>>(CITY_HINTS_TTL_MS, CITY_HINTS_MAX)
+// Один на процесс, а не на копию модуля (lib/process-state, пачка 9а7).
+const HINTS = processState('delivery.city-hints', () => new TtlCache<AdmikResult<CdekCity[]>>(CITY_HINTS_TTL_MS, CITY_HINTS_MAX))
 
 export async function GET(request: Request): Promise<Response> {
   // Лимит по IP — до кэша: и попадание в кэш стоит процессора.

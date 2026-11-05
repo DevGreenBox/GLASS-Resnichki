@@ -76,6 +76,7 @@
 import { cache } from 'react'
 import { unstable_cache } from 'next/cache'
 import { admik, type AdmikResult } from './admik'
+import { processState } from './process-state'
 import {
   ReadLog,
   listPageTtl,
@@ -118,10 +119,14 @@ const MISS_TTL = Math.min(TTL, 15)
 const MISS_TIMEOUT_MS = 4_000
 
 /**
- * Удачные ответы, сбои подряд и идущие проверки адресов каталога — в памяти
- * процесса (lib/catalog-snapshot, `ReadLog`, пачка 9а4).
+ * Удачные ответы, сбои подряд, идущие проверки и склейка запросов адресов
+ * каталога — в памяти процесса (lib/catalog-snapshot, `ReadLog`, пачка 9а4).
+ * Одна на процесс, а не на копию модуля (lib/process-state, пачка 9а7):
+ * страницы и ручки расчёта и заказа Turbopack собирает в разные чанки, и с
+ * переменной модуля у каждых была бы своя — страницы не прогревали бы память
+ * ручек, а склейка работала бы только внутри копии.
  */
-const reads = new ReadLog()
+const reads = processState('catalog.reads', () => new ReadLog())
 
 /** Метка кэша: одна на все запросы каталога. */
 const TAG = 'catalog'
