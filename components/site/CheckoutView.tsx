@@ -51,6 +51,7 @@ import {
   orderFingerprint,
   paymentUrl,
   pickProvider,
+  promoDelivery,
   promoPending,
   promoView,
   providersFor,
@@ -612,9 +613,9 @@ export function CheckoutView({
     quote: promoQuote,
     failed: quoteError !== null,
     refusal: sendError === 'promo' ? sendPromo : undefined,
-    // Доставка посчитана в расчёте на этот выбор — у кода «бесплатная
-    // доставка» без эффекта это значит «и так бесплатна» (A-08 Б).
-    delivery: fresh !== null && choice !== null && fresh.delivery.available,
+    // Доставка в расчёте на этот выбор — посчитана, выбрана, но не посчитана,
+    // или не выбрана (`delivery.calculated`, A-08 Б, пачка 9а+).
+    delivery: promoDelivery(fresh, choice !== null),
   })
   const promoRefusedText =
     promoNow.kind === 'refused'
@@ -633,6 +634,8 @@ export function CheckoutView({
         return t.cart.promoOk
       case 'freeLater':
         return t.cart.promoFreeLater
+      case 'freePending':
+        return t.cart.promoFreePending
       case 'freeAnyway':
         return t.cart.promoFreeAnyway
       case 'noEffect':

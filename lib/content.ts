@@ -332,6 +332,8 @@ type Dict = {
      * доставка и так бесплатна; процент, сумма или «N по цене M» не на эти товары.
      */
     promoFreeLater: string
+    /** Бесплатная доставка, город выбран, а стоимость не посчитана (СДЭК не ответил). */
+    promoFreePending: string
     promoFreeAnyway: string
     promoNoEffect: string
     subtotal: string
@@ -978,6 +980,7 @@ const ru: Dict = {
     promoOk: 'Промокод применён',
     promoLater: 'Промокод принят — скидка появится, когда выберете доставку.',
     promoFreeLater: 'Бесплатная доставка по этому промокоду применится после выбора города.',
+    promoFreePending: 'Бесплатная доставка по этому промокоду применится, когда доставка будет посчитана.',
     promoFreeAnyway: 'Доставка к этому заказу и так бесплатна.',
     promoNoEffect: 'Промокод к этим товарам не действует.',
     subtotal: 'Товары',
@@ -1503,6 +1506,7 @@ const en: Dict = {
     promoOk: 'Promo code applied',
     promoLater: 'Promo code accepted — the discount will appear once you choose delivery.',
     promoFreeLater: 'Free delivery with this code will apply once you choose the city.',
+    promoFreePending: 'Free delivery with this code will apply once delivery is calculated.',
     promoFreeAnyway: 'Delivery on this order is already free.',
     promoNoEffect: 'This promo code does not apply to these items.',
     subtotal: 'Items',
@@ -2035,6 +2039,7 @@ const ar: Dict = {
     promoOk: 'تم تطبيق الرمز',
     promoLater: 'تم قبول رمز الخصم — سيظهر الخصم بعد اختيار طريقة التوصيل.',
     promoFreeLater: 'سيُطبَّق التوصيل المجاني بهذا الرمز بعد أن تختاري المدينة.',
+    promoFreePending: 'سيُطبَّق التوصيل المجاني بهذا الرمز عندما يُحسب التوصيل.',
     promoFreeAnyway: 'التوصيل لهذا الطلب مجاني أصلًا.',
     promoNoEffect: 'رمز الخصم هذا لا يسري على هذه المنتجات.',
     subtotal: 'المنتجات',

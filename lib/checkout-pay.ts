@@ -258,6 +258,23 @@ export function promoReasonOf(raw: unknown): PromoReason | null {
   return PROMO_REASONS.find((r) => r === raw) ?? null
 }
 
+/** Доставка в расчёте — для промокода «бесплатная доставка» (`promoView`). */
+export type PromoDelivery = 'none' | 'failed' | 'calculated'
+
+/**
+ * Посчитана ли доставка в расчёте: `chosen` — назначение выбрано (город из
+ * подсказки, для пункта выдачи — и пункт), `quote` — расчёт ровно на этот
+ * выбор. По `delivery.calculated` админки (с 05.11.2026): стоимость посчитана
+ * или нет. Раньше судили по `available`, и «город выбран, СДЭК не ответил»
+ * давало «применится после выбора города», а «СДЭК выключен, стоимость не
+ * считали» — «доставка и так бесплатна» (пачка 9а+). Поля нет — админка
+ * старее, и судим, как раньше, по `available`.
+ */
+export function promoDelivery(quote: Pick<Quote, 'delivery'> | null, chosen: boolean): PromoDelivery {
+  if (!quote || !chosen) return 'none'
+  return (quote.delivery.calculated ?? quote.delivery.available) ? 'calculated' : 'failed'
+}
+
 /** Что из расчёта админки нужно промокоду. */
 export type PromoQuote = Pick<Quote, 'promo' | 'discountTotal'>
 
@@ -272,6 +289,9 @@ export type PromoQuote = Pick<Quote, 'promo' | 'discountTotal'>
  *   - `freeLater` — бесплатная доставка, а доставки в расчёте ещё нет:
  *     админка считает её применённой, только когда доставка платная, —
  *     «применится после выбора города»;
+ *   - `freePending` — бесплатная доставка, город выбран, а стоимость не
+ *     посчитана (СДЭК не ответил или выключен) — «применится, когда доставка
+ *     будет посчитана», а не «после выбора города» (пачка 9а+);
  *   - `freeAnyway` — бесплатная доставка, доставка посчитана и бесплатна и
  *     без кода (порог) — «доставка и так бесплатна»;
  *   - `noEffect` — процент, сумма или «N по цене M» не дали скидки: код на
@@ -296,6 +316,7 @@ export type PromoView =
   | { kind: 'failed' }
   | { kind: 'applied'; code: string; discount: number }
   | { kind: 'freeLater' }
+  | { kind: 'freePending' }
   | { kind: 'freeAnyway' }
   | { kind: 'noEffect' }
   | { kind: 'later' }
@@ -308,10 +329,11 @@ export function promoView(args: {
   failed: boolean
   refusal?: PromoReason | null
   /**
-   * Доставка в этом расчёте посчитана: город выбран, а для пункта выдачи — и
-   * пункт, и расчёт удался. В корзине — никогда: она доставку не считает.
+   * Доставка в этом расчёте (`promoDelivery`): `none` — назначение не выбрано
+   * (в корзине — всегда: она доставку не считает), `failed` — выбрано, а
+   * стоимость не посчитана, `calculated` — посчитана.
    */
-  delivery?: boolean
+  delivery?: PromoDelivery
 }): PromoView {
   const { applied, quote } = args
   if (!applied.trim()) return { kind: 'none' }
@@ -323,13 +345,17 @@ export function promoView(args: {
     if (quote.promo.reason !== null) return { kind: 'refused', reason: promoReasonOf(quote.promo.reason) }
     switch (quote.promo.kind) {
       case 'free_delivery':
-        return args.delivery ? { kind: 'freeAnyway' } : { kind: 'freeLater' }
+        return args.delivery === 'calculated'
+          ? { kind: 'freeAnyway' }
+          : args.delivery === 'failed'
+            ? { kind: 'freePending' }
+            : { kind: 'freeLater' }
       case 'percent':
       case 'fixed':
       case 'bogo':
         return { kind: 'noEffect' }
       default:
-        return args.delivery ? { kind: 'noGain' } : { kind: 'later' }
+        return args.delivery === 'calculated' ? { kind: 'noGain' } : { kind: 'later' }
     }
   }
   return args.failed ? { kind: 'failed' } : { kind: 'checking' }

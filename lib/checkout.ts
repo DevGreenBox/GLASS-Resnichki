@@ -72,7 +72,12 @@ export type Quote = {
    * `available: false` — расчёт доставки был нужен и не удался. Стоимости в
    * `deliveryTotal` верить нельзя, и оформление сервер всё равно не пропустит.
    */
-  delivery: { free: boolean; cost: number; available: boolean }
+  /**
+   * `calculated` — стоимость посчитана по выбранному назначению (docs/21 §2,
+   * с 05.11.2026): `false` — не считали (город не выбран, модуль СДЭК выключен,
+   * расчёт упал), и `cost: 0` тогда не «бесплатно»; поля нет — админка старее.
+   */
+  delivery: { free: boolean; cost: number; available: boolean; calculated?: boolean }
   /** Все позиции в наличии — можно оформлять. */
   fulfillable: boolean
   issues: { index: number; code: string }[]

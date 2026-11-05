@@ -37,7 +37,7 @@ type AdmikQuote = {
   currency?: unknown
   lines?: { name?: unknown; sku?: unknown; qty?: unknown; unitPrice?: unknown; lineTotal?: unknown; isGift?: unknown }[]
   promo?: { applied?: unknown; code?: unknown; discount?: unknown; reason?: unknown; kind?: unknown }
-  delivery?: { free?: unknown; cost?: unknown; available?: unknown }
+  delivery?: { free?: unknown; cost?: unknown; available?: unknown; calculated?: unknown }
   fulfillable?: unknown
   issues?: { index?: unknown; code?: unknown }[]
 }
@@ -72,6 +72,9 @@ function toQuote(raw: AdmikQuote): Quote {
       cost: money(raw.delivery?.cost),
       // Поля нет — считаем, что расчёт удался: так же трактует его админка.
       available: raw.delivery?.available !== false,
+      // Посчитана ли стоимость по назначению (с 05.11.2026); нет поля — нет и
+      // признака: витрина судит, как раньше, по `available` (`promoDelivery`).
+      ...(typeof raw.delivery?.calculated === 'boolean' ? { calculated: raw.delivery.calculated } : {}),
     },
     fulfillable: raw.fulfillable === true,
     issues: (raw.issues ?? []).map((i) => ({
