@@ -7,8 +7,9 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  MissLog,
+  CHECK_MS,
   NEGATIVE_MS,
+  ReadLog,
   PERSIST_MS,
   cartGap,
   listPageTtl,
@@ -16,6 +17,7 @@ import {
   missOf,
   pageTtl,
   purgeAgainst,
+  readThrough,
   retryNow,
   slugFate,
   snapshotState,
@@ -63,36 +65,122 @@ describe('retryNow: повтор сразу — только быстрый сб
   })
 })
 
-describe('MissLog: сбой одного адреса подряд', () => {
-  const up = { kind: 'upstream' } as const
-  it('затягивается через PERSIST_MS и сбрасывается чтением', () => {
-    const log = new MissLog()
+describe('ReadLog и readThrough: сбой, отрицательный кэш и последний удачный ответ (9а+++, 9а4)', () => {
+  /** Админка по сценарию: шаги — ответы на запросы по порядку; `asked` — сколько раз спросили. */
+  const admin = (steps: { ok: boolean; code?: string; data?: unknown; timedOut?: boolean; retryAfter?: number }[]) => {
+    const state = { asked: 0, retries: [] as (null | 'same' | 'short')[] }
+    const ask = async (retry: null | 'same' | 'short') => {
+      state.asked += 1
+      state.retries.push(retry)
+      const step = steps.shift()
+      if (!step) throw new Error('лишний запрос')
+      return step
+    }
+    return { state, ask }
+  }
+  const card = { slug: 'dune', name: 'DUNE' }
+  const down = { ok: false, code: 'upstream' }
+
+  it('9а4: успех → протухание → 502 в перерисовке → заказ и расчёт работают по последней удачной копии', async () => {
+    const log = new ReadLog()
+    let t = 0
+    const now = () => t
+    // Прочитали — удачный ответ в памяти.
+    const a = admin([{ ok: true, data: card }])
+    assert.deepEqual(await readThrough(log, 'p', a.ask, { now }), { kind: 'fresh', res: { ok: true, data: card } })
+    // Запись протухла, перерисовка ISR перечитывает, админка — 502 и на повтор.
+    t = 400_000
+    const b = admin([down, down])
+    assert.deepEqual(await readThrough(log, 'p', b.ask, { now }), { kind: 'good', data: card })
+    // Следующие 15 с — ручки расчёта и заказа: та же копия, без запроса (раньше — «не загрузилось» и 502).
+    t += 5_000
+    const c = admin([])
+    assert.deepEqual(await readThrough(log, 'p', c.ask, { now }), { kind: 'good', data: card })
+    assert.equal(c.state.asked, 0)
+  })
+
+  it('отрицательный кэш — только адресу без удачного ответа: зависшая карточка не держит 12 с каждый заход', async () => {
+    const log = new ReadLog()
+    let t = 1000
+    const now = () => t
+    const a = admin([{ ok: false, code: 'upstream', timedOut: true }])
+    const first = await readThrough(log, 'p', a.ask, { now })
+    assert.equal(first.kind, 'miss')
+    t += NEGATIVE_MS - 1
+    const b = admin([])
+    assert.deepEqual(await readThrough(log, 'p', b.ask, { now }), {
+      kind: 'miss',
+      res: null,
+      miss: { kind: 'timeout', persistent: false, cached: true },
+    })
+    assert.equal(b.state.asked, 0)
+    // Окно прошло — спрашиваем снова.
+    t += 1
+    const c = admin([{ ok: true, data: card }])
+    assert.equal((await readThrough(log, 'p', c.ask, { now })).kind, 'fresh')
+  })
+
+  it('9а4: пока идёт проверка, остальные сразу получают прежний ответ, а не встают в очередь', () => {
+    const log = new ReadLog()
+    log.answer('p', 0, card)
+    log.start('p', 100)
+    assert.deepEqual(log.before('p', 5_000), { good: card })
+    // Удачного не было — тот же сбой.
+    log.fail('q', 0, 10, { kind: 'timeout' })
+    log.start('q', NEGATIVE_MS + 100)
+    assert.deepEqual(log.before('q', NEGATIVE_MS + 5_000), { miss: { kind: 'timeout', persistent: false } })
+    // Пометка не вечная.
+    assert.equal(log.before('q', NEGATIVE_MS + 100 + CHECK_MS), null)
+  })
+
+  it('9а4: сбой, начатый раньше удачного ответа, его не перетирает', () => {
+    const log = new ReadLog()
+    // Запрос A ушёл в 0 (медленный), запрос B — в 10 и ответил в 20.
+    log.answer('p', 10, card)
+    const late = log.fail('p', 0, 12_000, { kind: 'timeout' })
+    assert.deepEqual(late.good, { data: card })
+    // Сбой не записан: отрицательного окна нет, адрес спрашивают как обычно.
+    assert.equal(log.before('p', 12_001), null)
+  })
+
+  it('удачный ответ, начатый раньше сбоя, сбой не стирает', () => {
+    const log = new ReadLog()
+    log.fail('p', 10, 20, { kind: 'upstream' })
+    log.answer('p', 0, card)
+    // Сбой свежее — окно держится, но отдаётся удачная копия.
+    assert.deepEqual(log.before('p', 25), { good: card })
+  })
+
+  it('«товара нет» (404) сносит удачную копию: снятый не воскресает при следующем сбое', async () => {
+    const log = new ReadLog()
+    let t = 0
+    const now = () => t
+    await readThrough(log, 'p', admin([{ ok: true, data: card }]).ask, { now })
+    t = 1000
+    await readThrough(log, 'p', admin([{ ok: false, code: 'not-found' }]).ask, { now })
+    t = 2000
+    assert.equal((await readThrough(log, 'p', admin([down, down]).ask, { now })).kind, 'miss')
+  })
+
+  it('затягивается через PERSIST_MS; лимит ключа — окно не раньше Retry-After', () => {
+    const log = new ReadLog()
     assert.equal(log.persistent('a', 0), false)
-    assert.equal(log.note('a', 0, up), false)
-    assert.equal(log.note('a', PERSIST_MS - 1, up), false)
+    assert.equal(log.fail('a', 0, 0, { kind: 'upstream' }).persistent, false)
     assert.equal(log.persistent('a', PERSIST_MS), true)
-    assert.equal(log.note('a', PERSIST_MS, up), true)
-    log.clear('a')
+    log.answer('a', PERSIST_MS, card)
     assert.equal(log.persistent('a', PERSIST_MS * 2), false)
+    log.fail('r', 0, 0, { kind: 'rate', retryAfter: 90 })
+    assert.ok(log.before('r', 60_000))
+    assert.equal(log.before('r', 90_000), null)
   })
-  it('9а+++: отрицательный кэш — упавший меньше 15 с назад адрес не перечитывается', () => {
-    const log = new MissLog()
-    assert.equal(log.recent('a', 0), null)
-    log.note('a', 1000, { kind: 'timeout' })
-    // Зависшая карточка: следующий заход — «не загрузилось» сразу, а не 12 с ожидания.
-    assert.deepEqual(log.recent('a', 1000 + NEGATIVE_MS - 1), { kind: 'timeout', persistent: false })
-    assert.equal(log.recent('a', 1000 + NEGATIVE_MS), null)
-    // Окно — от последнего сбоя, затянулся ли — от первого.
-    log.note('a', PERSIST_MS + 5000, { kind: 'upstream' })
-    assert.deepEqual(log.recent('a', PERSIST_MS + 6000), { kind: 'upstream', persistent: true })
-    log.clear('a')
-    assert.equal(log.recent('a', PERSIST_MS + 6000), null)
-  })
-  it('9а+++: лимит ключа — не раньше Retry-After', () => {
-    const log = new MissLog()
-    log.note('a', 0, { kind: 'rate', retryAfter: 90 })
-    assert.ok(log.recent('a', 60_000))
-    assert.equal(log.recent('a', 90_000), null)
+
+  it('повтор: быстрый сбой — тем же сроком; ответ 200 не того тела — коротким', async () => {
+    const a = admin([down, { ok: true, data: card }])
+    await readThrough(new ReadLog(), 'p', a.ask)
+    assert.deepEqual(a.state.retries, [null, 'same'])
+    const b = admin([{ ok: true, data: null }, { ok: true, data: card }])
+    await readThrough(new ReadLog(), 'p', b.ask)
+    assert.deepEqual(b.state.retries, [null, 'short'])
   })
 })
 

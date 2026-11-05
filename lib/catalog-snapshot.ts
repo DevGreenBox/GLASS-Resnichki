@@ -72,8 +72,8 @@ export function retryNow(miss: Miss, persistent: boolean, list = false): boolean
 }
 
 /**
- * Сбой одного и того же адреса подряд — с какого момента (в памяти процесса).
- * Затянувшийся (`PERSIST_MS`) сбой — уже не «моргнула админка», а поломка
+ * Сбой одного и того же адреса подряд — с какого момента (в памяти процесса,
+ * `ReadLog`). Затянувшийся (`PERSIST_MS`) сбой — уже не «моргнула админка», а поломка
  * одной карточки: её больше не повторяют сразу и по ней не укорачивают срок
  * страниц (`pageTtl`) — иначе одна сломанная карточка навсегда держала бы
  * страницы на перерисовке раз в 15 с.
@@ -82,44 +82,174 @@ export const PERSIST_MS = 10 * 60_000
 
 /**
  * Отрицательный кэш (пачка 9а+++): адрес, упавший меньше `NEGATIVE_MS` назад,
- * не перечитывается — отдаётся тот же сбой сразу, без запроса. Неудачный ответ
- * Next в кэш данных не кладёт, и без этого одна сломанная карточка при
- * большом трафике (корзина и оформление — динамические, каждый заход читает
- * каталог) стоила бы тысячи запросов в минуту из ведра чтения ключа, а
- * зависшая — по 12 с ожидания на каждый заход. Лимит ключа (429) — не раньше
- * его `Retry-After`.
+ * не перечитывается. Неудачный ответ Next в кэш данных не кладёт, и без этого
+ * одна сломанная карточка при большом трафике (корзина и оформление —
+ * динамические, каждый заход читает каталог) стоила бы тысячи запросов в
+ * минуту из ведра чтения ключа, а зависшая — по 12 с ожидания на каждый заход.
+ * Лимит ключа (429) — не раньше его `Retry-After`.
  */
 export const NEGATIVE_MS = 15_000
 
-type MissEntry = { first: number; last: number; miss: Miss }
+/**
+ * Сколько держится пометка «проверка идёт» (пачка 9а4): дольше, чем ждёт
+ * запрос с повтором (12 + 4 с). Висящий в памяти признак не должен навсегда
+ * отвечать за адрес, если запрос почему-то не вернулся.
+ */
+export const CHECK_MS = 20_000
 
-export class MissLog {
-  private log = new Map<string, MissEntry>()
-  /** Сбой адреса `key` в `now`; затянулся ли он (с первого сбоя подряд). */
-  note(key: string, now: number, miss: Miss): boolean {
-    const first = this.log.get(key)?.first ?? now
-    this.log.set(key, { first, last: now, miss })
-    return now - first >= PERSIST_MS
+/** Столько адресов каталога держит память удачных ответов: каталог — до ~600. */
+export const GOOD_MAX = 2_000
+
+type BadEntry = { first: number; last: number; started: number; miss: Miss }
+
+/**
+ * Чтения адресов каталога в памяти процесса (пачка 9а4): последний УДАЧНЫЙ
+ * ответ по каждому адресу, сбои подряд и идущие проверки.
+ *
+ * Почему удачный ответ — свой, а не только в кэше данных Next. Next отдаёт
+ * протухшую запись сразу и обновляет её в фоне, но в перерисовке ISR он
+ * перечитывает протухшую запись сам и при сбое старую копию не отдаёт. Сбой
+ * записывался в отрицательный кэш, и следующие 15 с динамические корзина,
+ * оформление, расчёт и заказ получали «не загрузилось» без запроса — хотя
+ * раньше спокойно отдавали протухшую копию. Один 502 админки в момент
+ * перерисовки (или её перезапуск при выкатке) — и 15 с у всех заказ «магазин
+ * не ответил», корзина из заглушек.
+ *
+ * Теперь: адрес, у которого был удачный ответ, при сбое, в окне отрицательного
+ * кэша и пока идёт проверка отдаёт его — как Next отдавал протухшую копию.
+ * Отрицательный кэш («не загрузилось» без запроса) — только для адресов, у
+ * которых удачного ответа ещё не было. Ответ по существу «товара нет» (404)
+ * удачную копию сносит: снятый товар не должен воскреснуть при следующем
+ * сбое.
+ *
+ * Гонки разводятся временем начала запроса: удачный ответ, начатый позже
+ * сбоя, сбоем не перетирается, и наоборот — старый удачный ответ не стирает
+ * более свежий сбой.
+ */
+export class ReadLog {
+  private good = new Map<string, { at: number; data: unknown }>()
+  private bad = new Map<string, BadEntry>()
+  private checking = new Map<string, number>()
+
+  /**
+   * Что отдать без запроса — или `null`, спрашивать. Пока идёт проверка
+   * адреса или он в окне отрицательного кэша: удачный ответ, если был, иначе
+   * тот же сбой. Иначе адрес проверяют (`start`).
+   */
+  before(key: string, now: number): { good: unknown } | { miss: Miss & { persistent: boolean } } | null {
+    const check = this.checking.get(key)
+    const inCheck = check !== undefined && now - check < CHECK_MS
+    const b = this.bad.get(key)
+    const inWindow = b !== undefined && now - b.last < negativeWindow(b.miss)
+    if (!inCheck && !inWindow) return null
+    const g = this.good.get(key)
+    if (g) return { good: g.data }
+    if (b) return { miss: { ...b.miss, persistent: now - b.first >= PERSIST_MS } }
+    return null
   }
+
+  /** Проверка адреса началась: остальным пока — прежний ответ (`before`). */
+  start(key: string, now: number): void {
+    this.checking.set(key, now)
+  }
+
+  /**
+   * Админка ответила: `data` — удачный ответ, `undefined` — «товара нет»
+   * (404): прежний удачный сносится. `started` — когда запрос ушёл.
+   */
+  answer(key: string, started: number, data: unknown): void {
+    this.done(key, started)
+    const g = this.good.get(key)
+    if (!g || g.at <= started) {
+      this.good.delete(key)
+      if (data !== undefined) {
+        this.good.set(key, { at: started, data })
+        if (this.good.size > GOOD_MAX) this.good.delete(this.good.keys().next().value as string)
+      }
+    }
+    const b = this.bad.get(key)
+    if (b && b.started <= started) this.bad.delete(key)
+  }
+
+  /**
+   * Сбой адреса: запрос ушёл в `started`, вернулся в `now`. Удачный ответ,
+   * начатый позже, сбоем не перетирается. Возвращает прежний удачный ответ
+   * (`good`, если был) и затянулся ли сбой.
+   */
+  fail(key: string, started: number, now: number, miss: Miss): { good?: { data: unknown }; persistent: boolean } {
+    this.done(key, started)
+    const g = this.good.get(key)
+    const prev = this.bad.get(key)
+    const first = prev?.first ?? started
+    if (!(g && g.at > started) && !(prev && prev.started > started)) {
+      this.bad.set(key, { first, last: now, started, miss })
+    }
+    return { ...(g ? { good: { data: g.data } } : {}), persistent: now - first >= PERSIST_MS }
+  }
+
   /** Сбой затянулся, если он сейчас повторится. */
   persistent(key: string, now: number): boolean {
-    const first = this.log.get(key)?.first
+    const first = this.bad.get(key)?.first
     return first !== undefined && now - first >= PERSIST_MS
   }
-  /**
-   * Свежий сбой этого адреса (`NEGATIVE_MS`, у лимита — `Retry-After`) — тот
-   * же сбой, без запроса; иначе `null` — спрашивать.
-   */
-  recent(key: string, now: number): (Miss & { persistent: boolean }) | null {
-    const e = this.log.get(key)
-    if (!e) return null
-    const window = e.miss.kind === 'rate' ? Math.max(NEGATIVE_MS, (e.miss.retryAfter ?? 0) * 1000) : NEGATIVE_MS
-    return now - e.last < window ? { ...e.miss, persistent: now - e.first >= PERSIST_MS } : null
+
+  /** Проверка, начатая в `started`, закончилась (более новую не трогаем). */
+  private done(key: string, started: number): void {
+    const check = this.checking.get(key)
+    if (check !== undefined && check <= started) this.checking.delete(key)
   }
-  /** Адрес прочитан — счёт сбоев с нуля. */
-  clear(key: string): void {
-    this.log.delete(key)
+}
+
+/** Окно отрицательного кэша сбоя: у лимита — не раньше его `Retry-After`. */
+function negativeWindow(miss: Miss): number {
+  return miss.kind === 'rate' ? Math.max(NEGATIVE_MS, (miss.retryAfter ?? 0) * 1000) : NEGATIVE_MS
+}
+
+/** Ответ админки — то, что о нём нужно чтению (`readThrough`). */
+type Answer = { ok: boolean; code?: string; data?: unknown; timedOut?: boolean; retryAfter?: number }
+
+/**
+ * Чтение адреса каталога через память процесса (`ReadLog`).
+ *
+ * - `fresh` — ответ админки как есть (удачный или «товара нет»);
+ * - `good` — прежний удачный ответ: админка сейчас не ответила, адрес в окне
+ *   отрицательного кэша или его уже проверяют;
+ * - `miss` — не прочитано, а удачного ответа не было; `res` — ответ, если
+ *   запрос был (`cached` — его не было).
+ *
+ * `ask(retry)` — запрос в админку: `null` — первый, `'same'` — повтор с тем
+ * же сроком кэша, `'short'` — с коротким (ответ 200 не того тела,
+ * `retryNow`). Время — `now`, чтобы правило проверялось тестом.
+ */
+export async function readThrough<R extends Answer>(
+  log: ReadLog,
+  key: string,
+  ask: (retry: null | 'same' | 'short') => Promise<R>,
+  opts: { valid?: (data: unknown) => boolean; list?: boolean; now?: () => number } = {},
+): Promise<
+  | { kind: 'fresh'; res: R }
+  | { kind: 'good'; data: unknown }
+  | { kind: 'miss'; res: R | null; miss: Miss & { persistent: boolean; cached?: true } }
+> {
+  const now = opts.now ?? Date.now
+  const started = now()
+  const early = log.before(key, started)
+  if (early && 'good' in early) return { kind: 'good', data: early.good }
+  if (early && 'miss' in early) return { kind: 'miss', res: null, miss: { ...early.miss, cached: true } }
+  log.start(key, started)
+  let res = await ask(null)
+  let miss = missOf(res, opts.valid)
+  if (miss && retryNow(miss, log.persistent(key, now()), opts.list)) {
+    res = await ask(miss.badBody ? 'short' : 'same')
+    miss = missOf(res, opts.valid)
   }
+  if (!miss) {
+    log.answer(key, started, res.ok ? res.data : undefined)
+    return { kind: 'fresh', res }
+  }
+  const failed = log.fail(key, started, now(), miss)
+  if (failed.good) return { kind: 'good', data: failed.good.data }
+  return { kind: 'miss', res, miss: { ...miss, persistent: failed.persistent } }
 }
 
 /**

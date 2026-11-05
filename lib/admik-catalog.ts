@@ -41,13 +41,22 @@
  *
  * ПОВТОР — по причине (`missOf`). Сразу, второй раз и с коротким ожиданием
  * (`MISS_TIMEOUT_MS`) — только быстрый сбой связи или 5xx, и пока он не
- * затянулся (`MissLog`). Лимит ключа (429), отказ авторизации или запроса
+ * затянулся (`ReadLog`). Лимит ключа (429), отказ авторизации или запроса
  * (401/403/400) не повторяются: второй 429 в том же окне гарантирован и жжёт
  * ведро чтения, из которого живут расчёт, подсказки и статус заказа, а ключ
  * от повтора не починится. Таймаут тоже не повторяется: висящая админка
  * повиснет и второй раз; а если карточки одной пачки не ответили за время
  * ожидания, следующие пачки не запрашиваются вовсе (`readCards`) — худшее
  * ожидание страницы — список и одна пачка, а не 16 с на каждую.
+ *
+ * ПОСЛЕДНИЙ УДАЧНЫЙ ОТВЕТ (пачка 9а4). По каждому адресу память процесса
+ * держит последний удачный ответ (`ReadLog`) и отдаёт его, когда админка не
+ * ответила, адрес в окне отрицательного кэша или его уже проверяет другой
+ * запрос — как Next отдаёт протухшую копию. В перерисовке ISR Next протухшую
+ * запись перечитывает сам и при сбое её не отдаёт: без этой памяти один 502
+ * админки в этот момент (или её перезапуск при выкатке) давал 15 с «не
+ * загрузилось» в корзине и 502 в заказе у всех. «Не загрузилось» без запроса
+ * — только адресу, у которого удачного ответа ещё не было.
  *
  * СРОК СТРАНИЦЫ. Неудачный ответ Next в кэш данных не кладёт, а срок ISR
  * страницы берёт по самому короткому `revalidate` среди её запросов. Повтор
@@ -68,12 +77,11 @@ import { cache } from 'react'
 import { unstable_cache } from 'next/cache'
 import { admik, type AdmikResult } from './admik'
 import {
-  MissLog,
+  ReadLog,
   listPageTtl,
   longerTtl,
-  missOf,
   pageTtl,
-  retryNow,
+  readThrough,
   slugFate,
   snapshotState,
   type Miss,
@@ -109,8 +117,11 @@ const TTL = (() => {
 const MISS_TTL = Math.min(TTL, 15)
 const MISS_TIMEOUT_MS = 4_000
 
-/** Сбои адресов каталога подряд — в памяти процесса (lib/catalog-snapshot, `MissLog`). */
-const misses = new MissLog()
+/**
+ * Удачные ответы, сбои подряд и идущие проверки адресов каталога — в памяти
+ * процесса (lib/catalog-snapshot, `ReadLog`, пачка 9а4).
+ */
+const reads = new ReadLog()
 
 /** Метка кэша: одна на все запросы каталога. */
 const TAG = 'catalog'
@@ -352,41 +363,38 @@ function toProduct(detail: AdmikDetail): { product: Product; featured: boolean }
 /* ─── Запросы ──────────────────────────────────────────────────────────── */
 
 /**
- * Сбой чтения и затянулся ли он (`MissLog`). `cached` — свежий сбой из
- * отрицательного кэша: запроса в этот раз не было (`MissLog.recent`).
+ * Сбой чтения и затянулся ли он (`ReadLog`). `cached` — сбой из отрицательного
+ * кэша или идущей проверки: запроса в этот раз не было.
  */
 type ReadMiss = Miss & { persistent: boolean; cached?: true }
 
 /**
- * Запрос каталога под кэшем — и почему не прочитался (`missOf`). Быстрый сбой
- * связи (`retryNow`) — ещё раз сразу, с коротким ожиданием и тем же сроком
- * кэша; лимит, отказ, таймаут и затянувшийся сбой — без повтора (см. шапку).
- * `valid` — годится ли тело ответа 200.
+ * Запрос каталога под кэшем — через память процесса (lib/catalog-snapshot,
+ * `readThrough`, пачка 9а4). Админка не ответила, адрес в окне отрицательного
+ * кэша или его уже проверяет параллельный запрос — отдаётся последний удачный
+ * ответ по этому адресу, как Next отдавал протухшую копию; удачного не было —
+ * сбой (`missOf`). Быстрый сбой связи (`retryNow`) — ещё раз сразу, с коротким
+ * ожиданием и тем же сроком кэша; ответ 200 не того тела — коротким сроком
+ * (`MISS_TTL`); лимит, отказ, таймаут и затянувшийся сбой — без повтора (см.
+ * шапку). `valid` — годится ли тело ответа 200.
  */
 async function read<T>(
   path: string,
   valid?: (data: unknown) => boolean,
   list = false,
 ): Promise<{ res: AdmikResult<T>; miss: ReadMiss | null }> {
-  // Упал меньше 15 с назад — тот же сбой без запроса (отрицательный кэш,
-  // пачка 9а+++): сломанная карточка не стоит запроса на каждый заход, а
-  // зависшая — 12 с ожидания.
-  const recent = misses.recent(path, Date.now())
-  if (recent) return { res: { ok: false, status: 502, code: 'upstream' }, miss: { ...recent, cached: true } }
-  let res = await admik<T>(path, { revalidate: TTL, tags: [TAG] })
-  let miss = missOf(res, valid)
-  if (miss && retryNow(miss, misses.persistent(path, Date.now()), list)) {
-    // 200 не того тела — коротким сроком: тот же мусор из кэша Next протухнет
-    // через 15 с, а не через пять минут (`retryNow`).
-    const revalidate = miss.badBody ? MISS_TTL : TTL
-    res = await admik<T>(path, { revalidate, tags: [TAG], timeoutMs: MISS_TIMEOUT_MS })
-    miss = missOf(res, valid)
-  }
-  if (!miss) {
-    misses.clear(path)
-    return { res, miss: null }
-  }
-  return { res, miss: { ...miss, persistent: misses.note(path, Date.now(), miss) } }
+  const got = await readThrough(
+    reads,
+    path,
+    (retry) =>
+      retry === null
+        ? admik<T>(path, { revalidate: TTL, tags: [TAG] })
+        : admik<T>(path, { revalidate: retry === 'short' ? MISS_TTL : TTL, tags: [TAG], timeoutMs: MISS_TIMEOUT_MS }),
+    { valid, list },
+  )
+  if (got.kind === 'fresh') return { res: got.res, miss: null }
+  if (got.kind === 'good') return { res: { ok: true, status: 200, data: got.data as T }, miss: null }
+  return { res: got.res ?? { ok: false, status: 502, code: 'upstream' }, miss: got.miss }
 }
 
 /**
