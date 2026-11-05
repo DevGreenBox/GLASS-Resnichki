@@ -78,6 +78,7 @@ import { unstable_cache } from 'next/cache'
 import { admik, type AdmikResult } from './admik'
 import { processState } from './process-state'
 import {
+  GONE_MS,
   ReadLog,
   listPageTtl,
   longerTtl,
@@ -117,6 +118,13 @@ const TTL = (() => {
  */
 const MISS_TTL = Math.min(TTL, 15)
 const MISS_TIMEOUT_MS = 4_000
+
+/**
+ * Сколько помнится ответ «товара нет» (lib/catalog-snapshot, `GONE_MS`, пачка
+ * 9а8, С-3): минута, но не дольше срока кэша каталога — товар, вернувшийся в
+ * продажу, витрина видит не позже, чем увидела бы новый.
+ */
+const GONE_TTL_MS = Math.min(TTL * 1000, GONE_MS)
 
 /**
  * Удачные ответы, сбои подряд, идущие проверки и склейка запросов адресов
@@ -406,8 +414,8 @@ async function read<T>(
         ? admik<T>(path, { revalidate: TTL, tags: [TAG] })
         : admik<T>(path, { revalidate: retry === 'short' ? MISS_TTL : TTL, tags: [TAG], timeoutMs: MISS_TIMEOUT_MS }),
     // Старше срока кэша и минуты запаса — протухшая запись кэша данных:
-    // копия, а не свежее чтение (пачка 9а6).
-    { valid, list, staleMs: (TTL + 60) * 1000 },
+    // копия, а не свежее чтение (пачка 9а6). «Товара нет» помнится окно (9а8).
+    { valid, list, staleMs: (TTL + 60) * 1000, goneMs: GONE_TTL_MS },
   )
   if (got.kind === 'fresh') return { res: got.res, miss: null }
   // Копия из памяти: показать можно, а судить по ней о составе каталога — нет

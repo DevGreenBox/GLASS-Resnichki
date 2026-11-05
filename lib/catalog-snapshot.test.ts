@@ -8,6 +8,7 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   CHECK_MS,
+  GONE_MS,
   GOOD_MAX_AGE_MS,
   NEGATIVE_MS,
   ReadLog,
@@ -166,7 +167,14 @@ describe('ReadLog и readThrough: сбой, отрицательный кэш и
     await readThrough(log, 'p', admin([{ ok: true, data: card }]).ask, { now })
     t = 1000
     await readThrough(log, 'p', admin([{ ok: false, code: 'not-found' }]).ask, { now })
+    // В окне памяти 404 (9а8) — тот же ответ «товара нет», без запроса.
     t = 2000
+    assert.deepEqual(await readThrough(log, 'p', admin([]).ask, { now }), {
+      kind: 'fresh',
+      res: { ok: false, code: 'not-found' },
+    })
+    // После окна админка упала — копии нет: «не загрузилось», а не прежний товар.
+    t = 1000 + GONE_MS
     assert.equal((await readThrough(log, 'p', admin([down, down]).ask, { now })).kind, 'miss')
   })
 
@@ -265,6 +273,65 @@ describe('ReadLog и readThrough: сбой, отрицательный кэш и
     const b = admin([{ ok: true, data: null }, { ok: true, data: card }])
     await readThrough(new ReadLog(), 'p', b.ask)
     assert.deepEqual(b.state.retries, [null, 'short'])
+  })
+})
+
+describe('9а8, С-3: «товара нет» (404) помнится окно — снятый товар не перечитывается каждым сбором каталога', () => {
+  const card = { slug: 'dune', name: 'DUNE' }
+  const gone = { ok: false, code: 'not-found' }
+
+  it('список помнит slug, карточка 404: 50 сборов за минуту — один запрос; после окна — снова спрашиваем', async () => {
+    const log = new ReadLog()
+    let t = 0
+    let asked = 0
+    const ask = async () => {
+      asked += 1
+      return gone
+    }
+    for (let i = 0; i < 50; i++) {
+      t = i * 1_000
+      const got = await readThrough(log, 'p', ask, { now: () => t })
+      // Каждый раз — тот же ответ «товара нет»: смысл «снят» не меняется.
+      assert.deepEqual(got, { kind: 'fresh', res: gone })
+    }
+    assert.equal(asked, 1)
+    t = GONE_MS
+    await readThrough(log, 'p', ask, { now: () => t })
+    assert.equal(asked, 2)
+  })
+
+  it('окно задаёт вызывающий (не дольше срока кэша каталога)', async () => {
+    const log = new ReadLog()
+    let asked = 0
+    const ask = async () => {
+      asked += 1
+      return gone
+    }
+    await readThrough(log, 'p', ask, { now: () => 0, goneMs: 20_000 })
+    await readThrough(log, 'p', ask, { now: () => 19_999, goneMs: 20_000 })
+    assert.equal(asked, 1)
+    await readThrough(log, 'p', ask, { now: () => 20_000, goneMs: 20_000 })
+    assert.equal(asked, 2)
+  })
+
+  it('товар вернулся: удачный ответ, начатый после 404, снимает память; начатый раньше — товар не воскрешает', () => {
+    const log = new ReadLog()
+    log.notFound('p', 1_000, gone)
+    // Чтение ушло в 500 (до 404), вернулось после него с удачной старой карточкой.
+    log.answer('p', 500, card, 500)
+    assert.deepEqual(log.before('p', 2_000), { gone })
+    assert.equal(log.copy('p', 2_000), undefined)
+    // Новое чтение (после 404) — товар снова в продаже.
+    log.answer('p', 3_000, card, 3_000)
+    assert.equal(log.before('p', 3_100), null)
+    assert.deepEqual(log.copy('p', 3_100), { at: 3_000, data: card })
+  })
+
+  it('404 сносит копию сразу, как и раньше (9а4)', () => {
+    const log = new ReadLog()
+    log.answer('p', 0, card, 0)
+    log.notFound('p', 1_000, gone)
+    assert.equal(log.copy('p', 1_001), undefined)
   })
 })
 

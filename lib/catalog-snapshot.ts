@@ -101,6 +101,18 @@ export const CHECK_MS = 20_000
 export const GOOD_MAX = 2_000
 
 /**
+ * Память ответа «товара нет» (404, пачка 9а8, С-3): столько адрес не
+ * перечитывается, а получает тот же ответ. Next не-2xx в кэш данных не кладёт,
+ * а список товаров помнит снятый slug весь свой срок кэша, — и каждый сбор
+ * каталога (на динамических корзине и оформлении — каждый заход) спрашивал
+ * карточку снова: ~370 запросов в минуту на один снятый товар при 50
+ * покупательницах. Смысл «снят» не меняется: это тот же ответ админки, не
+ * старше окна. Товар, вернувшийся в продажу, виден не позже чем через окно.
+ * Срок задаёт вызывающий (lib/admik-catalog — не дольше срока кэша каталога).
+ */
+export const GONE_MS = 60_000
+
+/**
  * Старше этого копию не показываем (пачка 9а5): долгий сбой админки не должен
  * выдавать за нынешние цены и наличие многочасовой давности. Старше — как
  * «не загрузилось» (карточка) или «каталог недоступен» (список).
@@ -108,6 +120,9 @@ export const GOOD_MAX = 2_000
 export const GOOD_MAX_AGE_MS = 6 * 3_600_000
 
 type BadEntry = { first: number; last: number; started: number; miss: Miss }
+
+/** Ответ «товара нет»: когда запрос ушёл и сам ответ — его и отдаём в окне. */
+type GoneEntry = { started: number; res: unknown }
 
 /**
  * Чтения адресов каталога в памяти процесса (пачка 9а4): последний УДАЧНЫЙ
@@ -136,10 +151,15 @@ type BadEntry = { first: number; last: number; started: number; miss: Miss }
  * и чтение, начатое позже, могло принести данные старше уже имеющихся.
  *
  * Копия старше `GOOD_MAX_AGE_MS` не отдаётся вовсе.
+ *
+ * Ответ «товара нет» помнится `GONE_MS` (пачка 9а8, С-3): в окне адрес не
+ * перечитывается, а получает тот же ответ (`before`). Удачный ответ, начатый
+ * раньше этого 404 и вернувшийся после него, копию не воскрешает.
  */
 export class ReadLog {
   private good = new Map<string, { at: number; data: unknown }>()
   private bad = new Map<string, BadEntry>()
+  private gone = new Map<string, GoneEntry>()
   private checking = new Map<string, number>()
   /** Идущие запросы по адресу — к ним присоединяются параллельные (`readThrough`). */
   private flights = new Map<string, Promise<unknown>>()
@@ -168,14 +188,31 @@ export class ReadLog {
   }
 
   /**
-   * Что отдать без запроса — или `null`, спрашивать. Пока идёт проверка
-   * адреса или он в окне отрицательного кэша: удачный ответ, если был, иначе
-   * тот же сбой. Иначе адрес проверяют (`start`).
+   * Удачная копия, которую ещё можно показать (`GOOD_MAX_AGE_MS`), с временем
+   * её данных.
+   */
+  copy(key: string, now: number): { at: number; data: unknown } | undefined {
+    const g = this.fresh(key, now)
+    return g ? { at: g.at, data: g.data } : undefined
+  }
+
+  /**
+   * Что отдать без запроса — или `null`, спрашивать. «Товара нет» моложе
+   * `goneMs` — тот же ответ (`gone`, пачка 9а8). Пока идёт проверка адреса или
+   * он в окне отрицательного кэша: удачный ответ, если был, иначе тот же
+   * сбой. Иначе адрес проверяют (`start`).
    */
   before(
     key: string,
     now: number,
-  ): { good: unknown; miss?: Miss & { persistent: boolean } } | { miss: Miss & { persistent: boolean } } | null {
+    goneMs = GONE_MS,
+  ):
+    | { gone: unknown }
+    | { good: unknown; miss?: Miss & { persistent: boolean } }
+    | { miss: Miss & { persistent: boolean } }
+    | null {
+    const gone = this.gone.get(key)
+    if (gone && now - gone.started >= 0 && now - gone.started < goneMs) return { gone: gone.res }
     const check = this.checking.get(key)
     const inCheck = check !== undefined && now - check < CHECK_MS
     const b = this.bad.get(key)
@@ -202,7 +239,12 @@ export class ReadLog {
   answer(key: string, started: number, data: unknown, at = started): void {
     this.done(key, started)
     const g = this.good.get(key)
-    if (!g || g.at <= at) {
+    const gone = this.gone.get(key)
+    // Удачный ответ, начатый раньше более нового «товара нет», снятый товар не
+    // воскрешает (пачка 9а8); начатый позже — снимает память 404.
+    const afterGone = !gone || gone.started <= started
+    if (data !== undefined && gone && afterGone) this.gone.delete(key)
+    if ((!g || g.at <= at) && (data === undefined || afterGone)) {
       this.good.delete(key)
       if (data !== undefined) {
         this.good.set(key, { at, data })
@@ -211,6 +253,20 @@ export class ReadLog {
     }
     const b = this.bad.get(key)
     if (b && b.started <= started) this.bad.delete(key)
+  }
+
+  /**
+   * Админка ответила «товара нет» (404) на запрос, ушедший в `started`: копия
+   * сносится (`answer`), а сам ответ `res` помнится, и в окне (`before`,
+   * `goneMs`) адрес получает его без запроса (пачка 9а8, С-3).
+   */
+  notFound(key: string, started: number, res: unknown): void {
+    this.answer(key, started, undefined)
+    const gone = this.gone.get(key)
+    if (gone && gone.started > started) return
+    this.gone.delete(key)
+    this.gone.set(key, { started, res })
+    if (this.gone.size > GOOD_MAX) this.gone.delete(this.gone.keys().next().value as string)
   }
 
   /**
@@ -257,6 +313,21 @@ function negativeWindow(miss: Miss): number {
 /** Ответ админки — то, что о нём нужно чтению (`readThrough`). */
 type Answer = { ok: boolean; code?: string; data?: unknown; timedOut?: boolean; retryAfter?: number; fetchedAt?: number }
 
+/** Что вернуло чтение адреса каталога (`readThrough`). */
+export type ReadResult<R> =
+  | { kind: 'fresh'; res: R }
+  | { kind: 'good'; data: unknown; miss?: Miss & { persistent: boolean } }
+  | { kind: 'miss'; res: R | null; miss: Miss & { persistent: boolean; cached?: true } }
+
+/** Как читать адрес (`readThrough`). */
+export type ReadOpts = {
+  valid?: (data: unknown) => boolean
+  list?: boolean
+  staleMs?: number
+  goneMs?: number
+  now?: () => number
+}
+
 /**
  * Чтение адреса каталога через память процесса (`ReadLog`).
  *
@@ -278,24 +349,21 @@ type Answer = { ok: boolean; code?: string; data?: unknown; timedOut?: boolean; 
  * отдаёт протухшую запись кэша данных сразу, а при долгом сбое — любого
  * возраста. Такой ответ показывают, но по нему не чистят корзины и не
  * говорят «снято» (`good`), а старше `GOOD_MAX_AGE_MS` — не показывают вовсе.
+ *
+ * `goneMs` — сколько помнится ответ «товара нет» (`GONE_MS`, пачка 9а8): в окне
+ * он отдаётся как `fresh` без запроса.
  */
 export async function readThrough<R extends Answer>(
   log: ReadLog,
   key: string,
   ask: (retry: null | 'same' | 'short') => Promise<R>,
-  opts: { valid?: (data: unknown) => boolean; list?: boolean; staleMs?: number; now?: () => number } = {},
-): Promise<
-  | { kind: 'fresh'; res: R }
-  | { kind: 'good'; data: unknown; miss?: Miss & { persistent: boolean } }
-  | { kind: 'miss'; res: R | null; miss: Miss & { persistent: boolean; cached?: true } }
-> {
-  type Result =
-    | { kind: 'fresh'; res: R }
-    | { kind: 'good'; data: unknown; miss?: Miss & { persistent: boolean } }
-    | { kind: 'miss'; res: R | null; miss: Miss & { persistent: boolean; cached?: true } }
+  opts: ReadOpts = {},
+): Promise<ReadResult<R>> {
+  type Result = ReadResult<R>
   const now = opts.now ?? Date.now
   const started = now()
-  const early = log.before(key, started)
+  const early = log.before(key, started, opts.goneMs)
+  if (early && 'gone' in early) return { kind: 'fresh', res: early.gone as R }
   if (early && 'good' in early) return { kind: 'good', data: early.good, ...(early.miss ? { miss: early.miss } : {}) }
   if (early && 'miss' in early) return { kind: 'miss', res: null, miss: { ...early.miss, cached: true } }
   /*
@@ -340,7 +408,8 @@ export async function readThrough<R extends Answer>(
     }
     if (!miss) {
       const at = res.fetchedAt ?? started
-      log.answer(key, started, res.ok ? res.data : undefined, at)
+      if (res.ok) log.answer(key, started, res.data, at)
+      else log.notFound(key, started, res)
       const age = now() - at
       if (res.ok && opts.staleMs !== undefined && age > opts.staleMs) {
         // Протухшая запись кэша данных: показать — копией, судить по ней нельзя;
