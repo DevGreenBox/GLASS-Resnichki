@@ -15,6 +15,7 @@ import {
 import { variantLabel } from '@/lib/catalog'
 import { useCatalog } from '@/components/CatalogProvider'
 import { useStore } from '@/components/StoreProvider'
+import { ItemsText } from '@/components/site/ItemsText'
 import { PhotoBlank } from '@/components/site/PhotoBlank'
 import { RecentOrders, useRecentOrders } from '@/components/site/RecentOrders'
 import { Select } from '@/components/site/Select'
@@ -23,6 +24,7 @@ import { cartGap } from '@/lib/catalog-snapshot'
 import type { CheckoutItem, Quote } from '@/lib/checkout'
 import {
   PROMO_MAX,
+  goneRefusal,
   promoApply,
   promoToCarry,
   promoView,
@@ -91,7 +93,8 @@ export function CartView({ lang }: { lang: Locale }) {
     которые он ответ. Скидка верна только для той корзины, о которой
     спрашивали; что сказать о самом коде, видно и по прежнему расчёту на этот
     код, пока считается новый (`promoView`). `wait` — расчёт не удался из-за
-    «слишком много запросов» (429): через сколько секунд повторить.
+    «слишком много запросов» (429): через сколько секунд повторить. `gone` —
+    ручка ответила «сняты с продажи» (422 `unavailable`): какие позиции.
   */
   const [promoCheck, setPromoCheck] = useState<{
     key: string
@@ -99,6 +102,7 @@ export function CartView({ lang }: { lang: Locale }) {
     quote: PromoQuote | null
     failed: boolean
     wait?: number
+    gone?: string[]
   } | null>(null)
   // Повтор проверки после сбоя: смена числа заново отправляет тот же запрос.
   const [promoTry, setPromoTry] = useState(0)
@@ -148,14 +152,16 @@ export function CartView({ lang }: { lang: Locale }) {
     // После паузы, как на оформлении: «+» три раза подряд — один расчёт.
     const id = setTimeout(() => {
       // Сбой — без прежнего ответа на другой код; на этот же — с ним.
-      // `wait` — отказ 429: «повторите через N с», а не «магазин не ответил».
-      const failed = (wait?: number) =>
+      // `wait` — отказ 429: «повторите через N с», а не «магазин не ответил»;
+      // `gone` — 422 «сняты с продажи»: «уберите их», а не «повторите».
+      const failed = (refusal: { wait?: number; gone?: string[] } = {}) =>
         setPromoCheck((prev) => ({
           key: promoRequest,
           promo: asked,
           quote: prev && samePromo(prev.promo, asked) ? prev.quote : null,
           failed: true,
-          ...(wait ? { wait } : {}),
+          ...(refusal.wait ? { wait: refusal.wait } : {}),
+          ...(refusal.gone ? { gone: refusal.gone } : {}),
         }))
       fetch('/api/checkout/quote', {
         method: 'POST',
@@ -168,7 +174,7 @@ export function CartView({ lang }: { lang: Locale }) {
           if (ctrl.signal.aborted) return
           const data = res.ok ? (payload as { data?: Quote } | null)?.data : undefined
           if (data) setPromoCheck({ key: promoRequest, promo: asked, quote: data, failed: false })
-          else failed(rateRefusal(payload))
+          else failed({ wait: rateRefusal(payload), gone: goneRefusal(payload) })
         })
         .catch(() => {
           // Отмена прежнего запроса — не сбой: его ответ уже не нужен.
@@ -191,6 +197,23 @@ export function CartView({ lang }: { lang: Locale }) {
     quote: promoFailed ? null : (promoFor?.quote ?? null),
     failed: promoFailed,
   })
+  /*
+    Почему расчёт не удался. 422 — «сняты с продажи: <названия>», тем же
+    текстом, что на оформлении (A-11): повтор не поможет, позицию надо
+    убрать. 429 — «слишком много запросов, повторите через N с» (D-02).
+    Остальное — «магазин не ответил».
+  */
+  const failedText: React.ReactNode = promoFor?.gone ? (
+    promoFor.gone.length ? (
+      <ItemsText template={co.errGoneItems} slugs={promoFor.gone} products={products} lang={lang} />
+    ) : (
+      co.errUnavailable
+    )
+  ) : promoFor?.wait ? (
+    co.errRate.replace('{wait}', waitFor(promoFor.wait, co.wait))
+  ) : (
+    co.errQuote
+  )
   // Скидку называет админка, и только на эту корзину. Пока она считается —
   // «Считаем…» в строке скидки и в итоге, а не прежняя цифра.
   const counting = view.kind === 'checking' || (view.kind === 'applied' && !promoFresh)
@@ -431,17 +454,15 @@ export function CartView({ lang }: { lang: Locale }) {
                                 ? co.promoReasons[view.reason]
                                 : co.errPromo
                               : view.kind === 'failed'
-                                ? // 429 — «слишком много запросов, повторите
-                                  // через N с» (D-02), а не «магазин не ответил».
-                                  promoFor?.wait
-                                  ? co.errRate.replace('{wait}', waitFor(promoFor.wait, co.wait))
-                                  : co.errQuote
+                                ? failedText
                                 : co.recalc}
                   </span>
                   {/* Кнопки строки — тем же набором, что текст рядом: без
                       `t-label` кнопка не наследует прописные, и «Убрать»
-                      стояло строчными посреди капители. */}
-                  {view.kind === 'failed' ? (
+                      стояло строчными посреди капители. Повтора у «сняты
+                      с продажи» нет: позицию убирают, и проверка идёт
+                      заново сама — на новую корзину. */}
+                  {view.kind === 'failed' && !promoFor?.gone ? (
                     <button
                       type="button"
                       className="lnk t-label"

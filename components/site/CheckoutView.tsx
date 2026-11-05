@@ -3,7 +3,7 @@
 import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { Fragment, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { CONTENT, providerText, type Seller } from '@/lib/content'
 import {
@@ -19,6 +19,7 @@ import { variantLabel } from '@/lib/catalog'
 import { useCatalog } from '@/components/CatalogProvider'
 import { useStore } from '@/components/StoreProvider'
 import { Choice } from '@/components/site/Choice'
+import { ItemsText } from '@/components/site/ItemsText'
 import { PaymentChoice } from '@/components/site/PaymentChoice'
 import { PhotoBlank } from '@/components/site/PhotoBlank'
 import { PvzList } from '@/components/site/PvzList'
@@ -669,28 +670,11 @@ export function CheckoutView({
   /** «Слишком много запросов — повторите через N с» (429, аудит D-02). */
   const rateText = (sec: number) => c.errRate.replace('{wait}', waitFor(sec, c.wait))
 
-  /*
-    Шаблон с `{items}` → текст с названиями позиций. Каждое название — в
-    `<bdi>`: на арабской витрине оно бывает по-русски (перевода в админке
-    нет), и без изоляции соседние знаки строки переставлялись бы. Позиции нет
-    в каталоге браузера — её slug.
-  */
-  const withItems = (template: string, slugs: readonly string[]): React.ReactNode => {
-    const [before, after = ''] = template.split('{items}')
-    const sep = lang === 'ar' ? '، ' : ', '
-    return (
-      <>
-        {before}
-        {slugs.map((slug, i) => (
-          <Fragment key={slug}>
-            {i ? sep : ''}
-            <bdi>{products.find((p) => p.slug === slug)?.name[lang] ?? slug}</bdi>
-          </Fragment>
-        ))}
-        {after}
-      </>
-    )
-  }
+  /* Шаблон с `{items}` → текст с названиями позиций в `<bdi>` (`ItemsText`,
+     тот же — у проверки промокода в корзине). */
+  const withItems = (template: string, slugs: readonly string[]): React.ReactNode => (
+    <ItemsText template={template} slugs={slugs} products={products} lang={lang} />
+  )
 
   // Почта — тем же правилом, что у админки; не латиницей — так и сказано (A-20).
   const emailIssue = emailProblem(email)

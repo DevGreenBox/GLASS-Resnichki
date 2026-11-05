@@ -108,6 +108,22 @@ export function rateRefusal(payload: unknown): number | undefined {
 }
 
 /**
+ * Отказ ручки расчёта «сняты с продажи» (`unavailable`, 422: позиции нет в
+ * каталоге витрины, A-11) → slug-и снятых позиций, не названы — пустой
+ * список; другой отказ или не отказ — `undefined`. Проверка промокода в
+ * корзине писала на него «магазин не ответил» и звала повторить, а повтор
+ * не поможет: позицию надо убрать (пачка 9б).
+ */
+export function goneRefusal(payload: unknown): string[] | undefined {
+  const v = (typeof payload === 'object' && payload !== null ? payload : {}) as {
+    error?: unknown
+    slugs?: unknown
+  }
+  if (v.error !== 'unavailable') return undefined
+  return Array.isArray(v.slugs) ? v.slugs.filter((s): s is string => typeof s === 'string') : []
+}
+
+/**
  * Срок словами: меньше минуты — секундами («40 с»), дальше — минутами вверх
  * («9 мин»). `units` — `checkout.wait` из lib/content на языке витрины.
  */

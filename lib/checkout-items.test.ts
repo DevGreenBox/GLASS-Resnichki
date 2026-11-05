@@ -6,6 +6,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { itemsRefusal, parseItems, quoteIssues } from './checkout-items.ts'
+import { goneRefusal } from './checkout-pay.ts'
 import { CONTENT } from './content.ts'
 import { LOCALES } from './i18n.ts'
 
@@ -61,6 +62,24 @@ describe('itemsRefusal: что ответить ручке', () => {
   })
   it('тело не той формы — 400, как и было', () => {
     assert.deepEqual(itemsRefusal({ ok: false, code: 'bad-request' }, true), { code: 'bad-request', status: 400 })
+  })
+})
+
+describe('goneRefusal: «сняты с продажи» в проверке промокода корзины (пачка 9б)', () => {
+  it('422 unavailable — slug-и снятых позиций, а не «магазин не ответил»', () => {
+    const refusal = itemsRefusal({ ok: false, code: 'unknown', slugs: ['gone-lash'] }, true)
+    // Тело — как у errJson ручки расчёта (lib/admik).
+    assert.deepEqual(goneRefusal({ error: refusal.code, slugs: refusal.slugs }), ['gone-lash'])
+  })
+  it('позиции не названы — пустой список: общий «Этих позиций больше нет в продаже»', () => {
+    assert.deepEqual(goneRefusal({ error: 'unavailable' }), [])
+    assert.deepEqual(goneRefusal({ error: 'unavailable', slugs: [1, 'a'] }), ['a'])
+  })
+  it('другой отказ или не отказ — undefined: остаются «повторите» и «не ответил»', () => {
+    assert.equal(goneRefusal({ error: 'upstream' }), undefined)
+    assert.equal(goneRefusal({ error: 'rate', retryAfter: 5 }), undefined)
+    assert.equal(goneRefusal(null), undefined)
+    assert.equal(goneRefusal('<html>'), undefined)
   })
 })
 
