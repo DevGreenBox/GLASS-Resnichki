@@ -61,6 +61,17 @@ export type StoredLine = { id: string; variant: string; qty: number; name?: stri
 const NAME_MAX = 200
 
 /**
+ * Ключ строки — прежнего формата: артикул из файла витрины до каталога
+ * админки (тогда `id` строки совпадал с артикулом варианта, «19000091588»)
+ * или внутренний id `glass-…`. Перевести его на slug можно только по
+ * артикулу варианта прочитанного товара (`parseStore`): у несчитанного
+ * товара артикулов витрина не знает — в списке админки их нет.
+ */
+function oldKey(id: string, variant?: string): boolean {
+  return id === variant || /^\d+$/.test(id) || id.startsWith('glass-')
+}
+
+/**
  * Хранилище после разбора. `currency` и `country` — `null`, когда их нет или
  * они не из списков витрины: тогда `StoreProvider` берёт значения по умолчанию.
  */
@@ -113,7 +124,11 @@ const QTY_MAX = 99
  *   одним ключом. Каталога нет (админка не ответила) — сверять не с чем, и
  *   строки хранятся как есть. Товары из `keep` — их карточки не прочитаны
  *   (пачка 9а+): строки и избранное с этими slug-ами хранятся как есть, а не
- *   выбрасываются как снятые.
+ *   выбрасываются как снятые. Пока такие есть, хранится и строка прежнего
+ *   формата (`oldKey`), которую не удалось перевести на прочитанный товар: она
+ *   может быть строкой несчитанного, а перевести её на его slug нечем — в
+ *   списке админки артикулов нет. Её покажут заглушкой с «Убрать»; когда
+ *   каталог прочитается целиком, её переведут или выбросят, как раньше.
  * - Промокод разбирает `promo` (`storedPromo`): своих правил у этого файла нет.
  *
  * Импорты здесь только типовые: списки и разбор промокода приходят
@@ -156,8 +171,8 @@ export function parseStore(
     let line: StoredLine = { id, variant, qty: Math.min(QTY_MAX, n), ...(name ? { name } : {}) }
     if (known && !keep.includes(id)) {
       const p = find(id) ?? known.find((x) => x.variants.some((v) => v.sku === variant))
-      if (!p || !p.variants.some((v) => v.sku === variant)) continue
-      line = { ...line, id: p.id }
+      if (p && p.variants.some((v) => v.sku === variant)) line = { ...line, id: p.id }
+      else if (!(keep.length && oldKey(id, variant))) continue
     }
     const twin = cart.find((x) => x.id === line.id && x.variant === line.variant)
     if (twin) twin.qty = Math.min(QTY_MAX, twin.qty + line.qty)
@@ -167,7 +182,8 @@ export function parseStore(
   const favorites: string[] = []
   for (const id of Array.isArray(o.favorites) ? o.favorites : []) {
     if (typeof id !== 'string' || !id) continue
-    const key = known && !keep.includes(id) ? find(id)?.id : id
+    const key =
+      known && !keep.includes(id) ? (find(id)?.id ?? (keep.length && oldKey(id) ? id : undefined)) : id
     if (key && !favorites.includes(key)) favorites.push(key)
   }
 

@@ -218,6 +218,19 @@ describe('строки несчитанных товаров (пачка 9а++)'
     assert.equal(s?.cart[0].name, 'ARROW LOOK')
     assert.equal(s?.cart[1].name, undefined)
   })
+  it('пока есть несчитанные — строки прежнего формата хранятся: их нечем перевести на slug несчитанного', () => {
+    const s = parseStore(raw, { ...opts, known: [LASH], keep: ['tulum'] })
+    assert.deepEqual(
+      s?.cart.map((l) => l.id),
+      ['arrow-look', '19000091588', 'glass-old'],
+    )
+    assert.deepEqual(s?.favorites, ['arrow-look', '19000091588'])
+  })
+  it('каталог прочитан целиком — прежний формат переводится или выбрасывается, как раньше', () => {
+    const s = parseStore(raw, { ...opts, known: [LASH], keep: [] })
+    assert.deepEqual(s?.cart.map((l) => l.id), ['arrow-look'])
+    assert.deepEqual(s?.favorites, ['arrow-look'])
+  })
   for (const lang of LOCALES) {
     it(`${lang}: заглушка, «оформить без них» и сумма без незагрузившихся`, () => {
       const t = CONTENT[lang]
