@@ -361,6 +361,11 @@ type Dict = {
     refresh: string
     /** Пометка у строки, чья карточка не загрузилась. */
     unread: string
+    /**
+     * В корзине остались только строки, чьи карточки не загрузились, а каталог
+     * при этом работает (М-3, пачка 9а+++): это не «каталог недоступен».
+     */
+    unreadOnly: string
     /** Под суммой, когда в корзине есть незагрузившиеся строки: сумма — без них. */
     partialTotal: string
   }
@@ -1011,6 +1016,7 @@ const ru: Dict = {
       'Часть товаров корзины сейчас не загрузилась — они сохранены. Обновите страницу через минуту, уберите их или оформите заказ без них.',
     refresh: 'Обновить страницу',
     unread: 'Не загрузилось',
+    unreadOnly: 'Часть товаров не загрузилась — они сохранены. Обновите страницу через минуту или уберите их.',
     partialTotal: 'Сумма — без незагрузившихся товаров.',
   },
   checkout: {
@@ -1542,6 +1548,7 @@ const en: Dict = {
       'Some items in your cart did not load just now — they are saved. Refresh the page in a minute, remove them, or place the order without them.',
     refresh: 'Refresh the page',
     unread: 'Did not load',
+    unreadOnly: 'Some items did not load — they are saved. Refresh the page in a minute or remove them.',
     partialTotal: 'The total does not include the items that did not load.',
   },
   checkout: {
@@ -2079,6 +2086,7 @@ const ar: Dict = {
     partial: 'لم يُحمَّل بعض منتجات سلتكِ الآن — وهي محفوظة. حدِّثي الصفحة بعد دقيقة، أو احذفيها، أو أتمّي الطلب من دونها.',
     refresh: 'حدِّثي الصفحة',
     unread: 'لم يُحمَّل',
+    unreadOnly: 'لم يُحمَّل بعض المنتجات — وهي محفوظة. حدِّثي الصفحة بعد دقيقة أو احذفيها.',
     partialTotal: 'المجموع لا يشمل المنتجات التي لم تُحمَّل.',
   },
   checkout: {

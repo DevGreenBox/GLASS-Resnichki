@@ -1035,6 +1035,16 @@ export function orderFingerprint(order: {
  * `earlier` — отпечатки прежних попыток под этим ключом (`orderFingerprint`),
  * `sent` — этой.
  */
+/**
+ * Считать ли попытку «попыткой под ключом» (`repeatNote`). Отказ лимитом —
+ * 429 витрины по IP или ключа витрины в админке — заказа не создавал и до
+ * его создания не доходил (М-7, пачка 9а+++): с ним в отпечатках вместо
+ * честного `changed` выходил `check`.
+ */
+export function attemptCounts(status: number | null): boolean {
+  return status !== 429
+}
+
 export function repeatNote(status: number, earlier: readonly string[], sent: string): 'changed' | 'check' | null {
   if (status !== 200 || earlier.length === 0) return null
   if (earlier.every((p) => p === sent)) return null

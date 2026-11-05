@@ -47,6 +47,7 @@ import {
 } from '@/lib/checkout'
 import {
   PROMO_MAX,
+  attemptCounts,
   newIdempotencyKey,
   orderFingerprint,
   paymentUrl,
@@ -159,7 +160,7 @@ export function CheckoutView({
   // приходили на чужом языке, и HTML расходился с браузером (аудит E-16).
   // `complete` — каталог прочитан целиком: иначе строке корзины, которой в нём
   // нет, просто нечего показать, и это не «корзина пуста» (A-19, E-05).
-  const { products, complete } = useCatalog()
+  const { products, ok, complete } = useCatalog()
 
   /* ─── Что заказываем ──────────────────────────────────────────────────── */
 
@@ -815,7 +816,7 @@ export function CheckoutView({
     setSending(true)
     // С чем уходили прежние попытки под этим ключом — сверяется с повтором.
     const earlierPrints = keyPrints
-    setKeyPrints((p) => [...p, orderPrint])
+    setKeyPrints([...earlierPrints, orderPrint])
     try {
       const res = await fetch('/api/checkout/order', {
         method: 'POST',
@@ -842,6 +843,9 @@ export function CheckoutView({
         if (renewIdempotencyKey(res.status, payload)) {
           setIdempotencyKey(newIdempotencyKey())
           setKeyPrints([])
+        } else if (!attemptCounts(res.status)) {
+          // Отказ лимитом заказа не создавал — в попытки под ключом не идёт (М-7).
+          setKeyPrints(earlierPrints)
         }
         setSendError(isApiError(payload) ? payload.error : 'upstream')
         if (isApiError(payload) && payload.error === 'rate') setSendWait(rateWait(payload))
@@ -929,13 +933,19 @@ export function CheckoutView({
   // заглушками с «Убрать», рядом — «Обновить страницу» (пачка 9а++).
   if (!rows.length) {
     const lost = gap === 'lost' || unreadLines.length > 0
-    const hasOrder = !lost && recent.length > 0
+    // Каталог работает, не загрузились только эти карточки — не «каталог
+    // недоступен» (М-3, пачка 9а+++).
+    const partOnly = lost && ok
+    // Свежий заказ — главная кнопка и тогда, когда в корзине остались одни
+    // незагрузившиеся строки: так бывает сразу после «Оформить без них» и
+    // «Назад» без bfcache (Н2, пачка 9а+++).
+    const hasOrder = recent.length > 0
     return (
       <section className="wrap sec-tall">
         <h1 className="t-h2">{c.title}</h1>
         {hasOrder ? <RecentOrders lang={lang} orders={recent} /> : null}
-        <p className={`t-lead t-muted ${hasOrder ? 'mt-10' : 'mt-6'}`}>{lost ? t.catalog.offline : t.cart.empty}</p>
-        {lost ? <p className="t-label t-muted mt-3 max-w-sm">{t.catalog.offlineHint}</p> : null}
+        <p className={`t-lead t-muted ${hasOrder ? 'mt-10' : 'mt-6'}`}>{lost ? (partOnly ? t.cart.unreadOnly : t.catalog.offline) : t.cart.empty}</p>
+        {lost && !partOnly ? <p className="t-label t-muted mt-3 max-w-sm">{t.catalog.offlineHint}</p> : null}
         {unreadLines.length ? (
           <>
             <ul className="mt-8 flex max-w-xl flex-col">
@@ -1637,8 +1647,11 @@ export function CheckoutView({
                   className="lnk tap t-label"
                   onClick={() => {
                     flushSync(() => setWithoutUnread(unreadKey))
+                    // `requestSubmit` нет в Safari до 16 — там нажимаем саму
+                    // кнопку отправки: та же проверка полей и тот же `submit`.
                     const form = document.getElementById('co-form') as HTMLFormElement | null
-                    form?.requestSubmit()
+                    if (typeof form?.requestSubmit === 'function') form.requestSubmit()
+                    else form?.querySelector<HTMLButtonElement>('button[type="submit"]')?.click()
                   }}
                 >
                   {c.sendWithout}

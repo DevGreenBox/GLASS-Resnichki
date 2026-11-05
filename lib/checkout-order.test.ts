@@ -6,7 +6,7 @@
 
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { orderFingerprint, renewIdempotencyKey, repeatNote } from './checkout-pay.ts'
+import { attemptCounts, orderFingerprint, renewIdempotencyKey, repeatNote } from './checkout-pay.ts'
 import { CONTENT } from './content.ts'
 import { LOCALES } from './i18n.ts'
 
@@ -77,6 +77,31 @@ describe('repeatNote: повтор по прежнему ключу с друг�
       assert.ok(s.changed.trim())
       assert.ok(s.repeatCheck.trim())
       assert.notEqual(s.changed, s.repeatCheck)
+    })
+  }
+})
+
+describe('attemptCounts: отказ лимитом — не попытка под ключом (М-7, пачка 9а+++)', () => {
+  const first = print()
+  const moved = print({ delivery: { ...base.delivery, pvzCode: 'P44-2' } })
+  it('429 витрины или ключа — заказа не было: в отпечатки не идёт', () => {
+    assert.equal(attemptCounts(429), false)
+    // Попытка 1 с прежним пунктом создала заказ (ответ потерян), попытка 2 с новым — 429,
+    // попытка 3 с новым — 200: честное «изменения не учтены», а не «проверьте».
+    const earlier = [first, moved].filter((_, i) => i !== 1 || attemptCounts(429))
+    assert.equal(repeatNote(200, earlier, moved), 'changed')
+  })
+  it('сбой связи, 5xx, нет ответа — заказ мог создаться: попытка считается', () => {
+    for (const status of [null, 500, 502, 504]) assert.equal(attemptCounts(status), true, String(status))
+  })
+})
+
+describe('тексты «часть не загрузилась» при работающем каталоге (М-3)', () => {
+  for (const lang of LOCALES) {
+    it(`${lang}: не «каталог недоступен»`, () => {
+      const t = CONTENT[lang]
+      assert.ok(t.cart.unreadOnly.trim())
+      assert.notEqual(t.cart.unreadOnly, t.catalog.offline)
     })
   }
 })

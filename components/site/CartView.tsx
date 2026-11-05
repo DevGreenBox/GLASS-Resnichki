@@ -70,7 +70,7 @@ export function CartView({ lang }: { lang: Locale }) {
   const t = CONTENT[lang]
   // Тексты промокода общие с оформлением: причины отказа, «Считаем…», сбой.
   const co = t.checkout
-  const { products, complete } = useCatalog()
+  const { products, ok, complete } = useCatalog()
   const { cart, setQty, remove, add, promo, applyPromo, clearPromo, price, currency, country, setCountry, ready } =
     useStore()
   // Удаление обратимо: диалог подтверждения на каждый товар раздражает,
@@ -287,14 +287,20 @@ export function CartView({ lang }: { lang: Locale }) {
        «Обновить страницу» рядом (пачка 9а++). */
     const lost = gap === 'lost' || unreadLines.length > 0
     // Свежий заказ есть — главная кнопка у него, а каталог — второй.
-    const hasOrder = !lost && recent.length > 0
+    // Каталог работает, не загрузились только эти карточки — не «каталог
+    // недоступен» (М-3, пачка 9а+++).
+    const partOnly = lost && ok
+    // Свежий заказ — главная кнопка и тогда, когда в корзине остались одни
+    // незагрузившиеся строки: так бывает сразу после «Оформить без них» и
+    // «Назад» без bfcache (Н2, пачка 9а+++).
+    const hasOrder = recent.length > 0
     return (
       <section className="wrap sec-tall">
         <h1 className="t-h2">{t.cart.title}</h1>
         {undoStrip}
         {hasOrder ? <RecentOrders lang={lang} orders={recent} /> : null}
-        <p className={`t-lead t-muted ${hasOrder ? 'mt-10' : 'mt-6'}`}>{lost ? t.catalog.offline : t.cart.empty}</p>
-        {lost ? <p className="t-label t-muted mt-3 max-w-sm">{t.catalog.offlineHint}</p> : null}
+        <p className={`t-lead t-muted ${hasOrder ? 'mt-10' : 'mt-6'}`}>{lost ? (partOnly ? t.cart.unreadOnly : t.catalog.offline) : t.cart.empty}</p>
+        {lost && !partOnly ? <p className="t-label t-muted mt-3 max-w-sm">{t.catalog.offlineHint}</p> : null}
         {unreadLines.length ? (
           <>
             <ul className="mt-8 max-w-2xl">
