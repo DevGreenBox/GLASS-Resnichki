@@ -100,6 +100,13 @@ export const CHECK_MS = 20_000
 /** Столько адресов каталога держит память удачных ответов: каталог — до ~600. */
 export const GOOD_MAX = 2_000
 
+/**
+ * Старше этого копию не показываем (пачка 9а5): долгий сбой админки не должен
+ * выдавать за нынешние цены и наличие многочасовой давности. Старше — как
+ * «не загрузилось» (карточка) или «каталог недоступен» (список).
+ */
+export const GOOD_MAX_AGE_MS = 6 * 3_600_000
+
 type BadEntry = { first: number; last: number; started: number; miss: Miss }
 
 /**
@@ -124,7 +131,11 @@ type BadEntry = { first: number; last: number; started: number; miss: Miss }
  *
  * Гонки разводятся временем начала запроса: удачный ответ, начатый позже
  * сбоя, сбоем не перетирается, и наоборот — старый удачный ответ не стирает
- * более свежий сбой.
+ * более свежий сбой. Сама копия заменяется только более новой по времени
+ * данных (`Date` ответа, пачка 9а5): кэш данных Next отдаёт и старые ответы,
+ * и чтение, начатое позже, могло принести данные старше уже имеющихся.
+ *
+ * Копия старше `GOOD_MAX_AGE_MS` не отдаётся вовсе.
  */
 export class ReadLog {
   private good = new Map<string, { at: number; data: unknown }>()
@@ -136,15 +147,19 @@ export class ReadLog {
    * адреса или он в окне отрицательного кэша: удачный ответ, если был, иначе
    * тот же сбой. Иначе адрес проверяют (`start`).
    */
-  before(key: string, now: number): { good: unknown } | { miss: Miss & { persistent: boolean } } | null {
+  before(
+    key: string,
+    now: number,
+  ): { good: unknown; miss?: Miss & { persistent: boolean } } | { miss: Miss & { persistent: boolean } } | null {
     const check = this.checking.get(key)
     const inCheck = check !== undefined && now - check < CHECK_MS
     const b = this.bad.get(key)
     const inWindow = b !== undefined && now - b.last < negativeWindow(b.miss)
     if (!inCheck && !inWindow) return null
-    const g = this.good.get(key)
-    if (g) return { good: g.data }
-    if (b) return { miss: { ...b.miss, persistent: now - b.first >= PERSIST_MS } }
+    const g = this.fresh(key, now)
+    const miss = b ? { ...b.miss, persistent: now - b.first >= PERSIST_MS } : undefined
+    if (g) return { good: g.data, ...(miss ? { miss } : {}) }
+    if (miss) return { miss }
     return null
   }
 
@@ -155,15 +170,17 @@ export class ReadLog {
 
   /**
    * Админка ответила: `data` — удачный ответ, `undefined` — «товара нет»
-   * (404): прежний удачный сносится. `started` — когда запрос ушёл.
+   * (404): прежний удачный сносится. `started` — когда запрос ушёл, `at` —
+   * когда админка отдала эти данные (`Date` ответа; из кэша данных Next —
+   * время исходного ответа); копия меняется, только если `at` новее.
    */
-  answer(key: string, started: number, data: unknown): void {
+  answer(key: string, started: number, data: unknown, at = started): void {
     this.done(key, started)
     const g = this.good.get(key)
-    if (!g || g.at <= started) {
+    if (!g || g.at <= at) {
       this.good.delete(key)
       if (data !== undefined) {
-        this.good.set(key, { at: started, data })
+        this.good.set(key, { at, data })
         if (this.good.size > GOOD_MAX) this.good.delete(this.good.keys().next().value as string)
       }
     }
@@ -184,7 +201,14 @@ export class ReadLog {
     if (!(g && g.at > started) && !(prev && prev.started > started)) {
       this.bad.set(key, { first, last: now, started, miss })
     }
-    return { ...(g ? { good: { data: g.data } } : {}), persistent: now - first >= PERSIST_MS }
+    const shown = this.fresh(key, now)
+    return { ...(shown ? { good: { data: shown.data } } : {}), persistent: now - first >= PERSIST_MS }
+  }
+
+  /** Копия, которую ещё можно показать (`GOOD_MAX_AGE_MS`). */
+  private fresh(key: string, now: number): { at: number; data: unknown } | undefined {
+    const g = this.good.get(key)
+    return g && now - g.at < GOOD_MAX_AGE_MS ? g : undefined
   }
 
   /** Сбой затянулся, если он сейчас повторится. */
@@ -206,14 +230,17 @@ function negativeWindow(miss: Miss): number {
 }
 
 /** Ответ админки — то, что о нём нужно чтению (`readThrough`). */
-type Answer = { ok: boolean; code?: string; data?: unknown; timedOut?: boolean; retryAfter?: number }
+type Answer = { ok: boolean; code?: string; data?: unknown; timedOut?: boolean; retryAfter?: number; fetchedAt?: number }
 
 /**
  * Чтение адреса каталога через память процесса (`ReadLog`).
  *
  * - `fresh` — ответ админки как есть (удачный или «товара нет»);
  * - `good` — прежний удачный ответ: админка сейчас не ответила, адрес в окне
- *   отрицательного кэша или его уже проверяют;
+ *   отрицательного кэша или его уже проверяют; `miss` — почему (если сбой
+ *   был): по нему страница ставит короткий срок. Это копия, а не свежее
+ *   чтение: список из неё «прочитанным» для чистки корзин не считается
+ *   (`snapshotState`, `listFresh`);
  * - `miss` — не прочитано, а удачного ответа не было; `res` — ответ, если
  *   запрос был (`cached` — его не было).
  *
@@ -228,13 +255,13 @@ export async function readThrough<R extends Answer>(
   opts: { valid?: (data: unknown) => boolean; list?: boolean; now?: () => number } = {},
 ): Promise<
   | { kind: 'fresh'; res: R }
-  | { kind: 'good'; data: unknown }
+  | { kind: 'good'; data: unknown; miss?: Miss & { persistent: boolean } }
   | { kind: 'miss'; res: R | null; miss: Miss & { persistent: boolean; cached?: true } }
 > {
   const now = opts.now ?? Date.now
   const started = now()
   const early = log.before(key, started)
-  if (early && 'good' in early) return { kind: 'good', data: early.good }
+  if (early && 'good' in early) return { kind: 'good', data: early.good, ...(early.miss ? { miss: early.miss } : {}) }
   if (early && 'miss' in early) return { kind: 'miss', res: null, miss: { ...early.miss, cached: true } }
   log.start(key, started)
   let res = await ask(null)
@@ -244,11 +271,11 @@ export async function readThrough<R extends Answer>(
     miss = missOf(res, opts.valid)
   }
   if (!miss) {
-    log.answer(key, started, res.ok ? res.data : undefined)
+    log.answer(key, started, res.ok ? res.data : undefined, res.fetchedAt ?? started)
     return { kind: 'fresh', res }
   }
   const failed = log.fail(key, started, now(), miss)
-  if (failed.good) return { kind: 'good', data: failed.good.data }
+  if (failed.good) return { kind: 'good', data: failed.good.data, miss: { ...miss, persistent: failed.persistent } }
   return { kind: 'miss', res, miss: { ...miss, persistent: failed.persistent } }
 }
 
@@ -321,7 +348,11 @@ export type SnapshotState = {
 }
 
 /**
- * `listOk` — список прочитан до конца и каждая страница — массив; `truncated` —
+ * `listOk` — список прочитан до конца и каждая страница — массив; `listFresh` —
+ * все его страницы — ответы админки, а не копия из памяти процесса (`ReadLog`,
+ * пачка 9а5): по копии каталог показывают, но корзины не чистят, 404 не
+ * отдают и «снято» не говорят — в копии может не быть товара, заведённого
+ * после неё; `truncated` —
  * товаров больше, чем витрина держит (`CATALOG_MAX`), и хвост мы не видели;
  * `listed` — сколько slug-ов в списке; `products` — сколько из них стали
  * товарами витрины; `unread` — slug-и несчитанных карточек.
@@ -331,13 +362,14 @@ export type SnapshotState = {
  */
 export function snapshotState(args: {
   listOk: boolean
+  listFresh: boolean
   truncated: boolean
   listed: number
   products: number
   unread: readonly string[]
 }): SnapshotState {
   const ok = args.listOk && (args.products > 0 || args.listed === 0)
-  const known = args.listOk && !args.truncated && args.listed > 0
+  const known = args.listOk && args.listFresh && !args.truncated && args.listed > 0
   const unread = known ? [...args.unread] : null
   return { ok, unread, complete: unread !== null && unread.length === 0 }
 }

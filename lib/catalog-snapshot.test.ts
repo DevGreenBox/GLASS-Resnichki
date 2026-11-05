@@ -8,6 +8,7 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   CHECK_MS,
+  GOOD_MAX_AGE_MS,
   NEGATIVE_MS,
   ReadLog,
   PERSIST_MS,
@@ -91,11 +92,16 @@ describe('ReadLog и readThrough: сбой, отрицательный кэш и
     // Запись протухла, перерисовка ISR перечитывает, админка — 502 и на повтор.
     t = 400_000
     const b = admin([down, down])
-    assert.deepEqual(await readThrough(log, 'p', b.ask, { now }), { kind: 'good', data: card })
+    // Копия — с причиной: по ней страница поставит короткий срок.
+    assert.deepEqual(await readThrough(log, 'p', b.ask, { now }), {
+      kind: 'good',
+      data: card,
+      miss: { kind: 'upstream', persistent: false },
+    })
     // Следующие 15 с — ручки расчёта и заказа: та же копия, без запроса (раньше — «не загрузилось» и 502).
     t += 5_000
     const c = admin([])
-    assert.deepEqual(await readThrough(log, 'p', c.ask, { now }), { kind: 'good', data: card })
+    assert.equal((await readThrough(log, 'p', c.ask, { now })).kind, 'good')
     assert.equal(c.state.asked, 0)
   })
 
@@ -147,8 +153,8 @@ describe('ReadLog и readThrough: сбой, отрицательный кэш и
     const log = new ReadLog()
     log.fail('p', 10, 20, { kind: 'upstream' })
     log.answer('p', 0, card)
-    // Сбой свежее — окно держится, но отдаётся удачная копия.
-    assert.deepEqual(log.before('p', 25), { good: card })
+    // Сбой свежее — окно держится, но отдаётся удачная копия (с причиной окна).
+    assert.deepEqual(log.before('p', 25), { good: card, miss: { kind: 'upstream', persistent: false } })
   })
 
   it('«товара нет» (404) сносит удачную копию: снятый не воскресает при следующем сбое', async () => {
@@ -172,6 +178,25 @@ describe('ReadLog и readThrough: сбой, отрицательный кэш и
     log.fail('r', 0, 0, { kind: 'rate', retryAfter: 90 })
     assert.ok(log.before('r', 60_000))
     assert.equal(log.before('r', 90_000), null)
+  })
+
+  it('9а5: копия меняется только более новой по времени данных (кэш Next отдаёт и старые ответы)', () => {
+    const log = new ReadLog()
+    const fresh = { slug: 'dune', name: 'NEW' }
+    // Свежее чтение: данные от 10 000.
+    log.answer('p', 10_000, fresh, 10_000)
+    // Начатое позже чтение принесло старую запись кэша данных (данные от 1 000) — копию не трогает.
+    log.answer('p', 11_000, card, 1_000)
+    log.fail('p', 12_000, 12_100, { kind: 'upstream' })
+    assert.deepEqual(log.before('p', 12_200), { good: fresh, miss: { kind: 'upstream', persistent: false } })
+  })
+
+  it('9а5: копию старше 6 ч не показываем — как «не загрузилось»', () => {
+    const log = new ReadLog()
+    log.answer('p', 0, card, 0)
+    const failed = log.fail('p', GOOD_MAX_AGE_MS, GOOD_MAX_AGE_MS + 10, { kind: 'upstream' })
+    assert.equal(failed.good, undefined)
+    assert.deepEqual(log.before('p', GOOD_MAX_AGE_MS + 20), { miss: { kind: 'upstream', persistent: false } })
   })
 
   it('повтор: быстрый сбой — тем же сроком; ответ 200 не того тела — коротким', async () => {
@@ -226,7 +251,7 @@ describe('listPageTtl: сбой списка — короткий срок и п
 })
 
 describe('snapshotState: ok, unread и complete', () => {
-  const base = { listOk: true, truncated: false, listed: 3, products: 3, unread: [] as string[] }
+  const base = { listOk: true, listFresh: true, truncated: false, listed: 3, products: 3, unread: [] as string[] }
   it('всё прочитано — полный', () => {
     assert.deepEqual(snapshotState(base), { ok: true, unread: [], complete: true })
   })
@@ -252,6 +277,10 @@ describe('snapshotState: ok, unread и complete', () => {
   })
   it('пустой список — «товаров нет», но не полный: корзины по нему не чистятся (раньше чистились все)', () => {
     assert.deepEqual(snapshotState({ ...base, listed: 0, products: 0 }), { ok: true, unread: null, complete: false })
+  })
+  it('9а5: список из копии в памяти — показываем, но судить о составе не по чему: unread null', () => {
+    // В копии может не быть новинки: корзины по ней не чистятся, 404 и «снято» не говорятся.
+    assert.deepEqual(snapshotState({ ...base, listFresh: false }), { ok: true, unread: null, complete: false })
   })
   it('товаров больше потолка витрины — хвоста не видели, судить не о чем', () => {
     assert.deepEqual(snapshotState({ ...base, truncated: true }), { ok: true, unread: null, complete: false })

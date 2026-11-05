@@ -149,7 +149,19 @@ function config(): Config | null {
 }
 
 export type AdmikResult<T> =
-  | { ok: true; status: number; data: T }
+  | {
+      ok: true
+      status: number
+      data: T
+      /**
+       * Когда админка отдала этот ответ (мс, по заголовку `Date`; нет его —
+       * время чтения). Из кэша данных Next ответ приходит с прежними
+       * заголовками, и по этому времени видно, насколько он старый: копия
+       * каталога в памяти процесса не перезаписывается более старой
+       * (lib/catalog-snapshot, `ReadLog`, пачка 9а5).
+       */
+      fetchedAt?: number
+    }
   | {
       ok: false
       status: number
@@ -314,7 +326,13 @@ export async function admik<T>(
       detail: readRefusal(payload?.error),
     }
   }
-  return { ok: true, status: res.status, data: (payload?.data ?? null) as T }
+  const dated = Date.parse(res.headers.get('date') ?? '')
+  return {
+    ok: true,
+    status: res.status,
+    data: (payload?.data ?? null) as T,
+    fetchedAt: Number.isFinite(dated) ? dated : Date.now(),
+  }
 }
 
 /* ─── Ссылка на оплату ────────────────────────────────────────────────────── */

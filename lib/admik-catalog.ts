@@ -382,7 +382,7 @@ async function read<T>(
   path: string,
   valid?: (data: unknown) => boolean,
   list = false,
-): Promise<{ res: AdmikResult<T>; miss: ReadMiss | null }> {
+): Promise<{ res: AdmikResult<T>; miss: ReadMiss | null; copy?: { miss?: ReadMiss } }> {
   const got = await readThrough(
     reads,
     path,
@@ -393,7 +393,11 @@ async function read<T>(
     { valid, list },
   )
   if (got.kind === 'fresh') return { res: got.res, miss: null }
-  if (got.kind === 'good') return { res: { ok: true, status: 200, data: got.data as T }, miss: null }
+  // Копия из памяти: показать можно, а судить по ней о составе каталога — нет
+  // (`copy`, пачка 9а5); `copy.miss` — почему не спросили или не дождались.
+  if (got.kind === 'good') {
+    return { res: { ok: true, status: 200, data: got.data as T }, miss: null, copy: got.miss ? { miss: got.miss } : {} }
+  }
   return { res: got.res ?? { ok: false, status: 502, code: 'upstream' }, miss: got.miss }
 }
 
@@ -403,29 +407,41 @@ async function read<T>(
  * только массив: ответ 200 без него — сбой, а не «товаров нет» (иначе такой
  * ответ вычистил бы все корзины).
  */
-async function listSlugs(
-  lang: Locale,
-): Promise<{ slugs: string[]; ok: boolean; truncated: boolean; miss: ReadMiss | null }> {
+async function listSlugs(lang: Locale): Promise<{
+  slugs: string[]
+  ok: boolean
+  truncated: boolean
+  /** Все страницы — ответы админки, а не копия из памяти (пачка 9а5, `snapshotState`). */
+  fresh: boolean
+  miss: ReadMiss | null
+}> {
   const slugs: string[] = []
+  let fresh = true
+  // Страница списка из копии — почему: по этой причине срок страниц короче.
+  let copyMiss: ReadMiss | null = null
   for (let offset = 0; offset < CATALOG_MAX; offset += PAGE) {
-    const { res, miss } = await read<AdmikListItem[]>(
+    const { res, miss, copy } = await read<AdmikListItem[]>(
       `/products?limit=${PAGE}&offset=${offset}&lang=${lang}`,
       Array.isArray,
       true,
     )
     if (miss || !res.ok || !Array.isArray(res.data)) {
-      return { slugs, ok: false, truncated: false, miss: miss ?? { kind: 'refused', persistent: false } }
+      return { slugs, ok: false, truncated: false, fresh, miss: miss ?? { kind: 'refused', persistent: false } }
+    }
+    if (copy) {
+      fresh = false
+      copyMiss = copy.miss ?? copyMiss
     }
     for (const row of res.data) {
       const slug = text(row?.slug)
       if (slug) slugs.push(slug)
     }
-    if (res.data.length < PAGE) return { slugs, ok: true, truncated: false, miss: null }
+    if (res.data.length < PAGE) return { slugs, ok: true, truncated: false, fresh, miss: copyMiss }
   }
   console.warn(
     `[admik-catalog] в админке больше ${CATALOG_MAX} товаров — витрина показывает первые ${CATALOG_MAX}`,
   )
-  return { slugs, ok: true, truncated: true, miss: null }
+  return { slugs, ok: true, truncated: true, fresh, miss: copyMiss }
 }
 
 /**
@@ -566,6 +582,9 @@ export const getCatalog = cache(async (lang: Locale): Promise<CatalogSnapshot> =
   // что и неотвеченный список: сказать «ничего не нашлось» было бы неправдой.
   const state = snapshotState({
     listOk: list.ok,
+    // Список из копии — показываем, но не чистим корзины, не отдаём 404 и не
+    // говорим «снято» (пачка 9а5): в копии может не быть новинки.
+    listFresh: list.fresh,
     truncated: list.truncated,
     listed: list.slugs.length,
     products: ordered.length,
