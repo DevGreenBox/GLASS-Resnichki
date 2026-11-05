@@ -363,6 +363,7 @@ export function CheckoutView({
   // который заказ отверг, в расчёт не идёт (`quotePromo`): иначе рядом с
   // «вы уже воспользовались этим промокодом» стояли бы скидка и итог с ней.
   const quoteRequest = quoteBody({
+    lang,
     items,
     promoCode: quotePromo(appliedPromo, sendError === 'promo' ? sendPromo : undefined),
     form,

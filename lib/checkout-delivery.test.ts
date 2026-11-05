@@ -92,6 +92,12 @@ describe('quoteBody — тело расчёта и его ключ', () => {
     assert.equal(JSON.parse(typed[0]).delivery, undefined)
   })
 
+  it('9а+: язык страницы — в теле: ручка сверит позиции с каталогом этого языка', () => {
+    assert.equal(JSON.parse(quoteBody({ items, promoCode: '', form: courier(null), cityName: '', lang: 'en' })).lang, 'en')
+    // Без языка — как раньше: старая вкладка, ручка возьмёт русский.
+    assert.equal(JSON.parse(body(courier(null), '')).lang, undefined)
+  })
+
   it('выбор из подсказки добавляет доставку с кодом города', () => {
     const parsed = JSON.parse(body(courier(44), 'Москва'))
     assert.deepEqual(parsed.delivery, { type: 'courier', city: 'Москва', cityCode: 44 })

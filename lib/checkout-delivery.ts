@@ -15,6 +15,7 @@
  */
 
 import type { CdekCity, CdekPvz, CheckoutItem, DeliveryChoice, DeliveryType, Quote } from './checkout'
+import type { Locale } from './i18n'
 
 /* ─── Страна ───────────────────────────────────────────────────────────── */
 
@@ -252,18 +253,24 @@ export function deliveryChoice(form: DeliveryForm, cityName: string): DeliveryCh
  * с этой строкой и показывается, лишь пока она совпадает с текущей. Строка, а
  * не объект, нужна и эффекту расчёта: пока покупатель печатает город, тело не
  * меняется, и запрос не уходит вовсе.
+ *
+ * `lang` — язык страницы: ручка сверяет позиции с каталогом этого языка
+ * (пачка 9а+). У каждого языка свой срок кэша каталога, и по каталогу
+ * другого языка товар, заведённый минуты назад, вышел бы «снятым с продажи».
  */
 export function quoteBody(args: {
   items: CheckoutItem[]
   promoCode: string
   form: DeliveryForm
   cityName: string
+  lang?: Locale
 }): string {
   const delivery = deliveryChoice(args.form, args.cityName)
   return JSON.stringify({
     items: args.items,
     ...(args.promoCode ? { promoCode: args.promoCode } : {}),
     ...(delivery ? { delivery } : {}),
+    ...(args.lang ? { lang: args.lang } : {}),
   })
 }
 

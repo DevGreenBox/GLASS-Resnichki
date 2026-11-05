@@ -144,6 +144,8 @@ export function CartView({ lang }: { lang: Locale }) {
       ? JSON.stringify({
           items: lines.map((l): CheckoutItem => ({ slug: l.product.slug, sku: l.variant, qty: l.qty })),
           promoCode: promo,
+          // Позиции ручка сверяет с каталогом языка страницы (пачка 9а+).
+          lang,
         })
       : ''
 

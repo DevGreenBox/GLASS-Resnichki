@@ -99,7 +99,10 @@ export async function POST(request: Request): Promise<Response> {
      Каталог не прочитан — оформлять нечего, и это не ошибка покупателя.
      Позиции, которой в каталоге нет, — 422 с её slug-ом (аудит A-11), как и в
      расчёте (`itemsRefusal`). */
-  const catalog = await getCatalog(DEFAULT_LOCALE)
+  // Каталог — языка страницы покупательницы (пачка 9а+), как и в расчёте:
+  // по каталогу другого языка товар, заведённый минуты назад, вышел бы снятым.
+  const lang = LOCALES.find((l) => l === body.lang) ?? DEFAULT_LOCALE
+  const catalog = await getCatalog(lang)
   const { products, ok } = catalog
   if (!ok) return errJson('upstream', 502)
 
@@ -145,7 +148,6 @@ export async function POST(request: Request): Promise<Response> {
 
   const promoCode = str(body.promoCode, 64)
   const comment = str(body.comment, 2000)
-  const lang = LOCALES.find((l) => l === body.lang) ?? LOCALES[0]
   const provider = parseProvider(body.paymentProvider)
   const idempotencyKey = request.headers.get('idempotency-key')?.trim().slice(0, 200)
 

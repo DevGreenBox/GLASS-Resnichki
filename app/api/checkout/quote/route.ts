@@ -26,7 +26,7 @@ import { itemsRefusal, parseItems } from '@/lib/checkout-items'
 import { slugFate } from '@/lib/catalog-snapshot'
 import { promoKindOf } from '@/lib/checkout-pay'
 import { lineName } from '@/lib/catalog'
-import { DEFAULT_LOCALE } from '@/lib/i18n'
+import { DEFAULT_LOCALE, LOCALES } from '@/lib/i18n'
 
 /** Ответ админки: суммы — строки NUMERIC, чтобы не терять копейки. */
 type AdmikQuote = {
@@ -95,7 +95,11 @@ export async function POST(request: Request): Promise<Response> {
      Позиции, которой в каталоге нет, — 422 с её slug-ом, а не 400: на
      оформлении это «снято с продажи: <название>», а не «проверьте контакты»
      (аудит A-11; карточку не дочитали — «магазин не ответил», `itemsRefusal`). */
-  const catalog = await getCatalog(DEFAULT_LOCALE)
+  // Каталог — языка страницы покупательницы (пачка 9а+): у каждого языка свой
+  // срок кэша, и по русскому товар, заведённый минуты назад и уже видный на
+  // /en, вышел бы «снятым с продажи». Старая вкладка без `lang` — русский.
+  const lang = LOCALES.find((l) => l === body.lang) ?? DEFAULT_LOCALE
+  const catalog = await getCatalog(lang)
   const { products, ok } = catalog
   if (!ok) return errJson('upstream', 502)
 
