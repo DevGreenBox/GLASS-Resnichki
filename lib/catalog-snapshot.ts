@@ -34,15 +34,16 @@
  * 404 — товара в админке нет: его сняли или удалили, а список ещё помнит
  * (список и карточки живут в кэше каждый своим сроком). Это ответ, а не дыра.
  * `valid` — годится ли тело ответа 200: у карточки — не пусто, у страницы
- * списка — массив.
+ * списка — массив. Ответ 200 не того тела — `upstream` с `badBody`: Next
+ * кладёт в кэш любой 200, и такой ответ живёт там полный срок (`retryNow`).
  */
-export type Miss = { kind: 'upstream' | 'timeout' | 'rate' | 'refused'; retryAfter?: number }
+export type Miss = { kind: 'upstream' | 'timeout' | 'rate' | 'refused'; retryAfter?: number; badBody?: true }
 
 export function missOf(
   res: { ok: boolean; code?: string; data?: unknown; timedOut?: boolean; retryAfter?: number },
   valid: (data: unknown) => boolean = (d) => d !== null && d !== undefined,
 ): Miss | null {
-  if (res.ok) return valid(res.data) ? null : { kind: 'upstream' }
+  if (res.ok) return valid(res.data) ? null : { kind: 'upstream', badBody: true }
   switch (res.code) {
     case 'not-found':
       return null
@@ -55,9 +56,16 @@ export function missOf(
   }
 }
 
-/** Повторять сразу — только быстрый сбой связи, и только пока он не затянулся. */
+/**
+ * Повторять сразу — только быстрый сбой связи, и только пока он не затянулся.
+ * Ответ 200 не того тела (`badBody`) — всегда, и коротким сроком кэша (пачка
+ * 9а++): Next кладёт в кэш любой 200, повтор с тем же ключом и тем же сроком
+ * получил бы тот же мусор на пять минут, а с коротким Next сочтёт его
+ * протухшим уже через 15 с (срок протухания — по `revalidate` вызова) и
+ * перечитает.
+ */
 export function retryNow(miss: Miss, persistent: boolean): boolean {
-  return miss.kind === 'upstream' && !persistent
+  return Boolean(miss.badBody) || (miss.kind === 'upstream' && !persistent)
 }
 
 /**
@@ -116,6 +124,27 @@ export function pageTtl(
     if (sec !== null) out = Math.max(out ?? 0, sec)
   }
   return out === null ? null : Math.min(out, limits.ttl)
+}
+
+/**
+ * Срок страницы при сбое списка товаров (пачка 9а++). «Затянулся» здесь не
+ * отменяет короткий срок, как у карточки: сломанная карточка — одна позиция,
+ * а без списка «каталог недоступен» на всей главной, в каталоге и корзине, и
+ * после долгого падения админки он держался бы ещё полный срок кэша. Список —
+ * один запрос на перерисовку, раз в минуту это дёшево; затянувшийся сбой — не
+ * чаще минуты.
+ */
+export function listPageTtl(
+  miss: Miss & { persistent?: boolean },
+  limits: { short: number; ttl: number },
+): number | null {
+  const ttl = pageTtl([{ ...miss, persistent: false }], limits)
+  return ttl !== null && miss.persistent ? Math.max(ttl, Math.min(60, limits.ttl)) : ttl
+}
+
+/** Два срока страницы → один: самый длинный из названных (осторожнее), `null` — ни одного. */
+export function longerTtl(a: number | null, b: number | null): number | null {
+  return a === null ? b : b === null ? a : Math.max(a, b)
 }
 
 /* ─── Снимок ──────────────────────────────────────────────────────────── */

@@ -10,6 +10,8 @@ import {
   MissLog,
   PERSIST_MS,
   cartGap,
+  listPageTtl,
+  longerTtl,
   missOf,
   pageTtl,
   purgeAgainst,
@@ -36,8 +38,8 @@ describe('missOf: прочитали ли и почему нет', () => {
   })
   it('200 с телом — прочитали; 200 без тела или страница списка не массивом — сбой', () => {
     assert.equal(missOf({ ok: true, data: { slug: 'a', name: 'A' } }), null)
-    assert.deepEqual(missOf({ ok: true, data: null }), { kind: 'upstream' })
-    assert.deepEqual(missOf({ ok: true, data: { items: [] } }, Array.isArray), { kind: 'upstream' })
+    assert.deepEqual(missOf({ ok: true, data: null }), { kind: 'upstream', badBody: true })
+    assert.deepEqual(missOf({ ok: true, data: { items: [] } }, Array.isArray), { kind: 'upstream', badBody: true })
     assert.equal(missOf({ ok: true, data: [] }, Array.isArray), null)
   })
 })
@@ -49,6 +51,9 @@ describe('retryNow: повтор сразу — только быстрый сб
   })
   it('лимит, таймаут, отказ — нет: второй 429 гарантирован, висящая админка повиснет снова', () => {
     for (const kind of ['rate', 'timeout', 'refused'] as const) assert.equal(retryNow({ kind }, false), false, kind)
+  })
+  it('9а++: 200 не того тела — всегда, и затянувшийся тоже: мусор из кэша надо выгнать коротким сроком', () => {
+    assert.equal(retryNow({ kind: 'upstream', badBody: true }, true), true)
   })
 })
 
@@ -81,6 +86,28 @@ describe('pageTtl: срок страницы с дырой в каталоге',
     assert.equal(pageTtl([{ kind: 'refused' }], limits), null)
     assert.equal(pageTtl([{ kind: 'upstream', persistent: true }], limits), null)
     assert.equal(pageTtl([], limits), null)
+  })
+})
+
+describe('listPageTtl: сбой списка — короткий срок и после 10 минут (9а++)', () => {
+  const limits = { short: 15, ttl: 300 }
+  it('свежий сбой — как у карточки', () => {
+    assert.equal(listPageTtl({ kind: 'upstream' }, limits), 15)
+    assert.equal(listPageTtl({ kind: 'rate', retryAfter: 90 }, limits), 90)
+  })
+  it('затянувшийся — не пять минут «каталог недоступен», а минута (раньше — обычный срок)', () => {
+    assert.equal(listPageTtl({ kind: 'upstream', persistent: true }, limits), 60)
+    assert.equal(listPageTtl({ kind: 'timeout', persistent: true }, limits), 60)
+    assert.equal(listPageTtl({ kind: 'rate', retryAfter: 120, persistent: true }, limits), 120)
+  })
+  it('отказ ключа — по-прежнему обычный срок', () => {
+    assert.equal(listPageTtl({ kind: 'refused', persistent: true }, limits), null)
+  })
+  it('longerTtl: из двух сроков — длиннее, без названных — null', () => {
+    assert.equal(longerTtl(15, 60), 60)
+    assert.equal(longerTtl(null, 60), 60)
+    assert.equal(longerTtl(15, null), 15)
+    assert.equal(longerTtl(null, null), null)
   })
 })
 

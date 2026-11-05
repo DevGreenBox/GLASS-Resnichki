@@ -52,9 +52,13 @@
  * СРОК СТРАНИЦЫ. Неудачный ответ Next в кэш данных не кладёт, а срок ISR
  * страницы берёт по самому короткому `revalidate` среди её запросов. Повтор
  * идёт с обычным сроком: короткий срок ставят только страницы, которые
- * показывают дыру (`shortenForGaps`: главная, каталог, корзина, избранное,
- * карточка несчитанного товара), и сколько он — решает причина (`pageTtl`:
- * сбой — 15 с, висит — минута, лимит — не короче минуты и `Retry-After`).
+ * показывают дыру (`shortenForGaps`: главная, каталог, избранное, карточка
+ * несчитанного товара; корзина и оформление — динамические), и сколько он —
+ * решает причина (`pageTtl`: сбой — 15 с, висит — минута, лимит — не короче
+ * минуты и `Retry-After`; сбой списка — и после 10 минут, `listPageTtl`).
+ * Ответ 200 не того тела повторяется с коротким сроком кэша (`retryNow`), и
+ * только он опускает срок всех страниц до 15 с: иначе мусорный 200 жил бы в
+ * кэше данных пять минут.
  * Остальные страницы держат обычный срок: каталог у них только в подсказках
  * поиска и в провайдере, а одна сломанная карточка не должна держать весь сайт
  * на перерисовке раз в 15 с.
@@ -63,7 +67,17 @@
 import { cache } from 'react'
 import { unstable_cache } from 'next/cache'
 import { admik, type AdmikResult } from './admik'
-import { MissLog, missOf, pageTtl, retryNow, slugFate, snapshotState, type Miss } from './catalog-snapshot'
+import {
+  MissLog,
+  listPageTtl,
+  longerTtl,
+  missOf,
+  pageTtl,
+  retryNow,
+  slugFate,
+  snapshotState,
+  type Miss,
+} from './catalog-snapshot'
 import {
   CATEGORIES,
   LOCAL_PHOTOS,
@@ -353,7 +367,10 @@ async function read<T>(
   let res = await admik<T>(path, { revalidate: TTL, tags: [TAG] })
   let miss = missOf(res, valid)
   if (miss && retryNow(miss, misses.persistent(path, Date.now()))) {
-    res = await admik<T>(path, { revalidate: TTL, tags: [TAG], timeoutMs: MISS_TIMEOUT_MS })
+    // 200 не того тела — коротким сроком: тот же мусор из кэша Next протухнет
+    // через 15 с, а не через пять минут (`retryNow`).
+    const revalidate = miss.badBody ? MISS_TTL : TTL
+    res = await admik<T>(path, { revalidate, tags: [TAG], timeoutMs: MISS_TIMEOUT_MS })
     miss = missOf(res, valid)
   }
   if (!miss) {
@@ -447,7 +464,7 @@ export type CatalogSnapshot = {
 const LIMITS = { short: MISS_TTL, ttl: TTL }
 
 /**
- * Страница показывает каталог — сетку, карточку, корзину, избранное: дыра в
+ * Страница показывает каталог — сетку, карточку, избранное: дыра в
  * снимке укорачивает её срок ISR до `snapshot.ttl`. Без запроса в админку:
  * `unstable_cache` с числовым `revalidate` снижает срок страницы так же, как
  * `fetch` с коротким `revalidate` (Next 16, кэш без cache components), а
@@ -474,7 +491,8 @@ export async function shortenForGaps(snapshot: CatalogSnapshot, slug?: string): 
 export const getCatalog = cache(async (lang: Locale): Promise<CatalogSnapshot> => {
   const list = await listSlugs(lang)
   if (!list.ok && list.slugs.length === 0) {
-    const ttl = pageTtl(list.miss ? [list.miss] : [], LIMITS)
+    // Сбой списка «затянувшимся» срок не отменяет (`listPageTtl`).
+    const ttl = list.miss ? listPageTtl(list.miss, LIMITS) : null
     console.error(
       `[admik-catalog] ${lang}: список товаров не прочитан (${list.miss?.kind ?? '—'}${list.miss?.persistent ? ', давно' : ''}) — каталог недоступен, корзины не чистятся${ttl ? `, страницы с каталогом перечитаются через ${ttl} с` : ''}`,
     )
@@ -497,7 +515,7 @@ export const getCatalog = cache(async (lang: Locale): Promise<CatalogSnapshot> =
     const row = res.ok && res.data ? toProduct(res.data) : null
     if (row) rows.push(row)
   })
-  const ttl = pageTtl([...cards.misses, ...(list.miss ? [list.miss] : [])], LIMITS)
+  const ttl = longerTtl(pageTtl(cards.misses, LIMITS), list.miss ? listPageTtl(list.miss, LIMITS) : null)
   if (unread.length > 0) {
     const why = [...new Set(cards.misses.map((m) => m.kind + (m.persistent ? ', давно' : '')))].join('; ') || 'timeout'
     console.error(
