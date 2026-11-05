@@ -92,6 +92,7 @@
 import { cache } from 'react'
 import { unstable_cache } from 'next/cache'
 import { admik, type AdmikResult } from './admik'
+import { LogGate, skippedNote } from './log-gate'
 import { processState } from './process-state'
 import { liveRender } from './render-mode'
 import {
@@ -153,6 +154,13 @@ const GONE_TTL_MS = Math.min(TTL * 1000, GONE_MS)
  * ручек, а склейка работала бы только внутри копии.
  */
 const reads = processState('catalog.reads', () => new ReadLog())
+
+/**
+ * «Не прочитан» и «не прочитаны» — одна строка вида в минуту, со счётчиком
+ * (lib/log-gate, пачка 9а8, М-1): несчитанная карточка давала до тысячи
+ * одинаковых строк за минуту, по строке на каждый сбор каталога.
+ */
+const quiet = processState('catalog.log-gate', () => new LogGate())
 
 /** Метка кэша: одна на все запросы каталога. */
 const TAG = 'catalog'
@@ -639,9 +647,12 @@ export const getCatalog = cache(async (lang: Locale, from: 'page' | 'route' = 'p
   if (!list.ok && list.slugs.length === 0) {
     // Сбой списка «затянувшимся» срок не отменяет (`listPageTtl`).
     const ttl = list.miss ? listPageTtl(list.miss, LIMITS) : null
-    console.error(
-      `[admik-catalog] ${lang}: список товаров не прочитан (${list.miss?.kind ?? '—'}${list.miss?.persistent ? ', давно' : ''}) — каталог недоступен, корзины не чистятся${ttl ? `, страницы с каталогом перечитаются через ${ttl} с` : ''}`,
-    )
+    const gate = quiet.pass(`list ${lang} ${list.miss?.kind ?? '—'}`)
+    if (gate) {
+      console.error(
+        `[admik-catalog] ${lang}: список товаров не прочитан (${list.miss?.kind ?? '—'}${list.miss?.persistent ? ', давно' : ''}) — каталог недоступен, корзины не чистятся${ttl ? `, страницы с каталогом перечитаются через ${ttl} с` : ''}${skippedNote(gate, quiet.windowMs)}`,
+      )
+    }
     return { products: [], ok: false, unread: null, complete: false, ttl, listTtl: TTL }
   }
 
@@ -662,10 +673,11 @@ export const getCatalog = cache(async (lang: Locale, from: 'page' | 'route' = 'p
     if (row) rows.push(row)
   })
   const ttl = longerTtl(pageTtl(cards.misses, LIMITS), list.miss ? listPageTtl(list.miss, LIMITS) : null)
-  if (unread.length > 0) {
+  const gate = unread.length > 0 ? quiet.pass(`cards ${lang}`) : null
+  if (gate) {
     const why = [...new Set(cards.misses.map((m) => m.kind + (m.persistent ? ', давно' : '')))].join('; ') || 'timeout'
     console.error(
-      `[admik-catalog] ${lang}: ${unread.length} из ${list.slugs.length} карточек не прочитаны (${why}) — эти позиции в корзинах сохраняются${ttl ? `, страницы с каталогом перечитаются через ${ttl} с` : ''}`,
+      `[admik-catalog] ${lang}: ${unread.length} из ${list.slugs.length} карточек не прочитаны (${why}) — эти позиции в корзинах сохраняются${ttl ? `, страницы с каталогом перечитаются через ${ttl} с` : ''}${skippedNote(gate, quiet.windowMs)}`,
     )
   }
 

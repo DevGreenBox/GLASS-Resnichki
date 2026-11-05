@@ -37,6 +37,7 @@ import { isProviderCode, type ApiErrorCode, type CheckoutItem, type DeliveryChoi
 import { paymentInitRequest, readRefusal, refusalRetryAfter, type PromoReason, type RefusalDetail } from './checkout-pay'
 import { BUDGETS, SHARED_KEY, clientIp, limiter, sharedLimiter, type LimitRoute, type SharedRoute } from './rate-limit'
 import { loggedPath } from './log-path'
+import { LogGate, skippedNote } from './log-gate'
 import { processState } from './process-state'
 
 // Ключ не должен попасть в браузерный бандл. Пакета `server-only` в
@@ -194,6 +195,18 @@ export type AdmikResult<T> =
 type Envelope = { data?: unknown; error?: { code?: string; message?: string } }
 
 /**
+ * Одинаковые строки сбоев — одна в минуту, со счётчиком (lib/log-gate, пачка
+ * 9а8, М-1): простой админки на 30 с давал сотни строк «нет ответа». Одна на
+ * процесс (lib/process-state).
+ */
+const quiet = processState('admik.log-gate', () => new LogGate())
+
+/** Вид адреса для журнала: карточка и заказ — без своего slug и номера. */
+function pathKind(path: string): string {
+  return loggedPath(path).replace(/^\/(products|orders)\/[^/]+/, '/$1/*')
+}
+
+/**
  * Код ошибки админки → код витрины.
  *
  * `unauthorized`/`forbidden` — это не ошибка покупателя, а разъехавшийся ключ
@@ -227,9 +240,12 @@ function mapError(status: number, code: string | undefined, path: string): ApiEr
       // а потолок ключа, и по этой строке его и ловят (аудит D-02).
       console.error(`[admik] ${loggedPath(path)}: ответ 429 — лимит ключа витрины в админке исчерпан`)
       return 'rate'
-    default:
-      console.error(`[admik] ${loggedPath(path)}: ответ ${status} (${code ?? '—'})`)
+    default: {
+      // Сбой админки (5xx) — одна строка вида в минуту (М-1, пачка 9а8).
+      const gate = quiet.pass(`status ${pathKind(path)} ${status} ${code ?? '—'}`)
+      if (gate) console.error(`[admik] ${loggedPath(path)}: ответ ${status} (${code ?? '—'})${skippedNote(gate, quiet.windowMs)}`)
       return 'upstream'
+    }
   }
 }
 
@@ -308,9 +324,11 @@ export async function admik<T>(
     // Покупатель ушёл сам — это не сбой админки, и в журнал ему не место.
     // Ответ всё равно никто не прочтёт; 499 — «клиент закрыл запрос».
     if (init?.signal?.aborted) return { ok: false, status: 499, code: 'upstream' }
-    // Сеть, таймаут, упавший контейнер админки. Подробность — в журнал,
-    // покупателю — «не дозвонились».
-    console.error(`[admik] ${loggedPath(path)}: нет ответа`, e instanceof Error ? e.message : e)
+    // Сеть, таймаут, упавший контейнер админки. Подробность — в журнал (одна
+    // строка вида в минуту, М-1), покупателю — «не дозвонились».
+    const why = e instanceof Error ? e.message : String(e)
+    const gate = quiet.pass(`noanswer ${pathKind(path)} ${why}`)
+    if (gate) console.error(`[admik] ${loggedPath(path)}: нет ответа`, why + skippedNote(gate, quiet.windowMs))
     const timedOut = (e as { name?: unknown } | null)?.name === 'TimeoutError'
     return { ok: false, status: 502, code: 'upstream', ...(timedOut ? { timedOut: true as const } : {}) }
   }
