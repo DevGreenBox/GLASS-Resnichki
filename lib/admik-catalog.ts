@@ -497,6 +497,13 @@ export type CatalogSnapshot = {
    * обычный (`pageTtl`). Ставит его `shortenForGaps`.
    */
   ttl: number | null
+  /**
+   * Срок кэша списка товаров, в секундах (пачка 9а5, С-1): у каждого языка он
+   * свой, и список одного языка может ещё не знать новинку, уже видную на
+   * другом. Строку корзины и отметку моложе этого срока браузер не чистит
+   * (lib/store-sync, `young`).
+   */
+  listTtl: number
 }
 
 const LIMITS = { short: MISS_TTL, ttl: TTL }
@@ -543,7 +550,7 @@ export const getCatalog = cache(async (lang: Locale): Promise<CatalogSnapshot> =
     console.error(
       `[admik-catalog] ${lang}: список товаров не прочитан (${list.miss?.kind ?? '—'}${list.miss?.persistent ? ', давно' : ''}) — каталог недоступен, корзины не чистятся${ttl ? `, страницы с каталогом перечитаются через ${ttl} с` : ''}`,
     )
-    return { products: [], ok: false, unread: null, complete: false, ttl }
+    return { products: [], ok: false, unread: null, complete: false, ttl, listTtl: TTL }
   }
 
   const cards = await readCards(list.slugs, lang)
@@ -590,5 +597,5 @@ export const getCatalog = cache(async (lang: Locale): Promise<CatalogSnapshot> =
     products: ordered.length,
     unread,
   })
-  return { products: ordered, ...state, ttl }
+  return { products: ordered, ...state, ttl, listTtl: TTL }
 })

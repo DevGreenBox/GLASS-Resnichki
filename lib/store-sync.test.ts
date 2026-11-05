@@ -245,3 +245,40 @@ describe('строки несчитанных товаров (пачка 9а++)'
     })
   }
 })
+
+describe('молодые строки и отметки не чистятся (пачка 9а5, С-1)', () => {
+  const opts = { currencies: CURRENCIES, countries: ['RU'], promo: storedPromo }
+  const LASH = { id: 'arrow-look', variants: [{ sku: 'AL-MIX' }] }
+  const now = 1_000_000
+  const young = { now, ms: 360_000 }
+  const raw = JSON.stringify({
+    cart: [
+      // Новинку положили на /en минуту назад; список /ru её ещё не знает.
+      { id: 'new-lash', variant: 'NL-1', qty: 1, at: now - 60_000 },
+      // Снятый товар, положенный давно, — уходит, как раньше.
+      { id: 'gone-lash', variant: 'GL-1', qty: 1, at: now - 3_600_000 },
+      // Без времени (старые хранилища) — как раньше.
+      { id: 'old-lash', variant: 'OL-1', qty: 1 },
+    ],
+    favorites: ['new-lash', 'gone-lash'],
+    favoritesAt: { 'new-lash': now - 60_000, 'gone-lash': now - 3_600_000 },
+  })
+  it('строка и отметка моложе срока кэша списка (+ запас) хранятся, старше и без времени — сверяются', () => {
+    const s = parseStore(raw, { ...opts, known: [LASH], keep: [], young })
+    assert.deepEqual(s?.cart.map((l) => l.id), ['new-lash'])
+    assert.equal(s?.cart[0].at, now - 60_000)
+    assert.deepEqual(s?.favorites, ['new-lash'])
+    assert.deepEqual(s?.favoritesAt, { 'new-lash': now - 60_000 })
+  })
+  it('без young — как раньше: чистится всё, чего нет в прочитанном', () => {
+    const s = parseStore(raw, { ...opts, known: [LASH], keep: [] })
+    assert.deepEqual(s?.cart, [])
+    assert.deepEqual(s?.favorites, [])
+  })
+  it('мусор во времени не ломает разбор: строка — как без времени', () => {
+    const bad = JSON.stringify({ cart: [{ id: 'arrow-look', variant: 'AL-MIX', qty: 1, at: 'вчера' }], favoritesAt: [1] })
+    const s = parseStore(bad, { ...opts, known: [LASH], keep: [], young })
+    assert.deepEqual(s?.cart, [{ id: 'arrow-look', variant: 'AL-MIX', qty: 1 }])
+    assert.deepEqual(s?.favoritesAt, {})
+  })
+})

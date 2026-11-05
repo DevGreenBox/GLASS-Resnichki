@@ -31,9 +31,10 @@ const COUNTRY_CODES = COUNTRIES.map((c) => c.code)
 /**
  * Строка корзины. `name` — название товара на языке страницы, где его
  * положили (пачка 9а++): им корзина и оформление называют строку, чью
- * карточку админка сейчас не отдала (lib/store-sync, `StoredLine`).
+ * карточку админка сейчас не отдала (lib/store-sync, `StoredLine`). `at` —
+ * когда положили (пачка 9а5): молодую строку чистка не трогает.
  */
-export type CartLine = { id: string; variant: string; qty: number; name?: string }
+export type CartLine = { id: string; variant: string; qty: number; name?: string; at?: number }
 
 type Store = {
   cart: CartLine[]
@@ -78,6 +79,16 @@ type Store = {
 
 const Ctx = createContext<Store | null>(null)
 
+/**
+ * Строки и отметки моложе срока кэша списка (+ минута запаса) чистка не
+ * трогает (пачка 9а5, С-1): у каждого языка свой срок кэша, и список /ru мог
+ * ещё не узнать новинку, положенную на /en, — после перехода строка
+ * пропадала. Старше — сверяются, как раньше; без времени — тоже.
+ */
+function youngFor(listTtl: number): { now: number; ms: number } {
+  return { now: Date.now(), ms: (listTtl + 60) * 1000 }
+}
+
 export function StoreProvider({ locale, children }: { locale: Locale; children: React.ReactNode }) {
   /* Каталог нужен при чтении хранилища: строки, которым больше нечего
      соответствовать, выбрасываются. Когда админка не ответила, каталога у нас
@@ -92,6 +103,11 @@ export function StoreProvider({ locale, children }: { locale: Locale; children: 
   const seen = useRef<string | null>(null)
   const [cart, setCart] = useState<CartLine[]>([])
   const [favorites, setFavorites] = useState<string[]>([])
+  /**
+   * Когда отмечен товар (мс, пачка 9а5): молодую отметку чистка не трогает —
+   * как и молодую строку корзины (`at`, lib/store-sync `young`).
+   */
+  const [favoritesAt, setFavoritesAt] = useState<Record<string, number>>({})
   const [currency, setCurrency] = useState<Currency>('RUB')
   const [country, setCountryState] = useState('RU')
   /** Регион ещё не подтверждён покупателем — показываем переспрос. */
@@ -113,16 +129,18 @@ export function StoreProvider({ locale, children }: { locale: Locale; children: 
     setPurgedFor(catalog)
     if (ready) {
       const purge = purgeAgainst(catalog)
-      const s = parseStore(JSON.stringify({ cart, favorites }), {
+      const s = parseStore(JSON.stringify({ cart, favorites, favoritesAt }), {
         currencies: CURRENCIES,
         countries: COUNTRY_CODES,
         known: purge?.products ?? null,
         keep: purge?.keep,
+        young: youngFor(catalog.listTtl),
         promo: storedPromo,
       })
       if (s) {
         setCart(s.cart)
         setFavorites(s.favorites)
+        setFavoritesAt(s.favoritesAt)
       }
     }
   }
@@ -160,12 +178,14 @@ export function StoreProvider({ locale, children }: { locale: Locale; children: 
       countries: COUNTRY_CODES,
       known: purge?.products ?? null,
       keep: purge?.keep,
+      young: youngFor(catalog.listTtl),
       promo: storedPromo,
     })
     if (!s) return false
     seen.current = raw
     setCart(s.cart)
     setFavorites(s.favorites)
+    setFavoritesAt(s.favoritesAt)
     // Валюта не из списка — валюта страны, страны нет — рубли.
     const home = COUNTRIES.find((x) => x.code === s.country)
     setCurrency(s.currency ?? home?.currency ?? 'RUB')
@@ -250,14 +270,14 @@ export function StoreProvider({ locale, children }: { locale: Locale; children: 
 
   useEffect(() => {
     if (!ready) return
-    const raw = JSON.stringify({ cart, favorites, currency, country, promo, regionAsked })
+    const raw = JSON.stringify({ cart, favorites, favoritesAt, currency, country, promo, regionAsked })
     try {
       localStorage.setItem(STORE_KEY, raw)
       seen.current = raw
     } catch {
       /* приватный режим — просто не сохраняем */
     }
-  }, [cart, favorites, currency, country, promo, regionAsked, ready])
+  }, [cart, favorites, favoritesAt, currency, country, promo, regionAsked, ready])
 
   const add = useCallback(
     (id: string, variant: string, qty = 1, fallbackName?: string) => {
@@ -265,12 +285,14 @@ export function StoreProvider({ locale, children }: { locale: Locale; children: 
       // строку всё равно есть чем назвать (пачка 9а++). Каталог его не знает —
       // переданное («Вернуть» у такой строки, пачка 9а+++).
       const name = catalog.products.find((p) => p.id === id)?.name[locale] ?? fallbackName
+      // Время добавления — для чистки по списку другого языка (пачка 9а5, С-1).
+      const at = Date.now()
       setAddedAt((n) => n + 1)
       setCart((c) => {
         const i = c.findIndex((l) => l.id === id && l.variant === variant)
-        if (i === -1) return [...c, { id, variant, qty, ...(name ? { name } : {}) }]
+        if (i === -1) return [...c, { id, variant, qty, at, ...(name ? { name } : {}) }]
         const next = [...c]
-        next[i] = { ...next[i], qty: Math.min(99, next[i].qty + qty), ...(name ? { name } : {}) }
+        next[i] = { ...next[i], qty: Math.min(99, next[i].qty + qty), at, ...(name ? { name } : {}) }
         return next
       })
     },
@@ -305,9 +327,21 @@ export function StoreProvider({ locale, children }: { locale: Locale; children: 
     setPromo(null)
   }, [])
 
-  const toggleFavorite = useCallback((id: string) => {
-    setFavorites((f) => (f.includes(id) ? f.filter((x) => x !== id) : [...f, id]))
-  }, [])
+  const toggleFavorite = useCallback(
+    (id: string) => {
+      const on = !favorites.includes(id)
+      setFavorites((f) => (f.includes(id) ? f.filter((x) => x !== id) : [...f, id]))
+      // Когда отмечен — для чистки по списку другого языка (пачка 9а5, С-1).
+      const at = Date.now()
+      setFavoritesAt((m) => {
+        const next = { ...m }
+        if (on) next[id] = at
+        else delete next[id]
+        return next
+      })
+    },
+    [favorites],
+  )
 
   // Страна тянет за собой валюту: покупателю в Казахстане цена в евро бесполезна.
   const setCountry = useCallback((code: string) => {

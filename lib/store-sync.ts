@@ -54,8 +54,16 @@ export function rereadStore(signal: StoreSignal, raw: string | null, seen: strin
  * Строка корзины, как её хранит `StoreProvider`. `name` — название товара на
  * языке страницы, где его положили (пачка 9а++): по нему корзина и оформление
  * называют строку, чью карточку админка сейчас не отдала; нет — slug.
+ * `at` — когда её положили (мс, пачка 9а5): молодую строку чистка не трогает
+ * (`young` в `parseStore`); нет — строка старше этого поля.
  */
-export type StoredLine = { id: string; variant: string; qty: number; name?: string }
+export type StoredLine = { id: string; variant: string; qty: number; name?: string; at?: number }
+
+/** Время добавления из хранилища: только положительное конечное число. */
+function stamp(v: unknown): number | undefined {
+  const n = Number(v)
+  return Number.isFinite(n) && n > 0 ? n : undefined
+}
 
 /** Длиннее названия в строке хранилища не держим: это подпись, а не текст. */
 const NAME_MAX = 200
@@ -83,6 +91,8 @@ function oldKey(id: string): boolean {
 export type StoredState = {
   cart: StoredLine[]
   favorites: string[]
+  /** Когда отмечен товар избранного (мс, пачка 9а5) — только у оставшихся отметок. */
+  favoritesAt: Record<string, number>
   currency: Currency | null
   country: string | null
   promo: string | null
@@ -147,6 +157,12 @@ export function parseStore(
     known: readonly KnownProduct[] | null
     /** Slug-и товаров, чьи карточки не прочитаны: такие строки не сверяются. */
     keep?: readonly string[]
+    /**
+     * Строки и отметки моложе `ms` (по `at`, на момент `now`) не чистятся
+     * (пачка 9а5, С-1): у каждого языка свой срок кэша списка, и список этого
+     * языка мог ещё не узнать новинку, положенную со страницы другого.
+     */
+    young?: { now: number; ms: number }
     promo: (raw: unknown) => string | null
   },
 ): StoredState | null {
@@ -160,6 +176,8 @@ export function parseStore(
   const o = s as Record<string, unknown>
   const { known } = opts
   const keep = opts.keep ?? []
+  // Положили недавно — список этого языка мог ещё не узнать товар (С-1).
+  const isYoung = (at: number | undefined) => Boolean(opts.young && at && opts.young.now - at < opts.young.ms)
 
   // Товар по ключу строки: slug админки или прежний ключ — артикул варианта.
   const find = (key: string) => known?.find((p) => p.id === key || p.variants.some((v) => v.sku === key))
@@ -173,23 +191,34 @@ export function parseStore(
     if (!Number.isInteger(n) || n <= 0) continue
     const rawName = (l as Record<string, unknown>).name
     const name = typeof rawName === 'string' ? rawName.trim().slice(0, NAME_MAX) : ''
-    let line: StoredLine = { id, variant, qty: Math.min(QTY_MAX, n), ...(name ? { name } : {}) }
+    const at = stamp((l as Record<string, unknown>).at)
+    let line: StoredLine = { id, variant, qty: Math.min(QTY_MAX, n), ...(name ? { name } : {}), ...(at ? { at } : {}) }
     if (known && !keep.includes(id)) {
       const p = find(id) ?? known.find((x) => x.variants.some((v) => v.sku === variant))
       if (p && p.variants.some((v) => v.sku === variant)) line = { ...line, id: p.id }
-      else if (!(keep.length && oldKey(id))) continue
+      else if (!(keep.length && oldKey(id)) && !isYoung(at)) continue
     }
     const twin = cart.find((x) => x.id === line.id && x.variant === line.variant)
-    if (twin) twin.qty = Math.min(QTY_MAX, twin.qty + line.qty)
-    else cart.push(line)
+    if (twin) {
+      twin.qty = Math.min(QTY_MAX, twin.qty + line.qty)
+      if (line.at && (!twin.at || line.at > twin.at)) twin.at = line.at
+    } else cart.push(line)
   }
 
+  const rawAt = (o.favoritesAt && typeof o.favoritesAt === 'object' ? o.favoritesAt : {}) as Record<string, unknown>
   const favorites: string[] = []
+  const favoritesAt: Record<string, number> = {}
   for (const id of Array.isArray(o.favorites) ? o.favorites : []) {
     if (typeof id !== 'string' || !id) continue
+    const at = Object.hasOwn(rawAt, id) ? stamp(rawAt[id]) : undefined
     const key =
-      known && !keep.includes(id) ? (find(id)?.id ?? (keep.length && oldKey(id) ? id : undefined)) : id
-    if (key && !favorites.includes(key)) favorites.push(key)
+      known && !keep.includes(id)
+        ? (find(id)?.id ?? ((keep.length && oldKey(id)) || isYoung(at) ? id : undefined))
+        : id
+    if (key && !favorites.includes(key)) {
+      favorites.push(key)
+      if (at) favoritesAt[key] = at
+    }
   }
 
   const pick = (v: unknown, list: readonly string[]) =>
@@ -198,6 +227,7 @@ export function parseStore(
   return {
     cart,
     favorites,
+    favoritesAt,
     currency: pick(o.currency, opts.currencies) as Currency | null,
     country: pick(o.country, opts.countries),
     promo: opts.promo(o.promo),

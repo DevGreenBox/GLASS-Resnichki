@@ -42,6 +42,12 @@ export type Catalog = {
    * сверяются с прочитанным (lib/catalog-snapshot, `purgeAgainst`).
    */
   unread: string[] | null
+  /**
+   * Срок кэша списка товаров на сервере, в секундах (пачка 9а5, С-1): строку
+   * корзины и отметку моложе него хранилище не чистит — список этого языка
+   * мог ещё не узнать новинку, положенную со страницы другого языка.
+   */
+  listTtl: number
 }
 
 const Ctx = createContext<Catalog | null>(null)
@@ -51,15 +57,20 @@ export function CatalogProvider({
   ok,
   complete,
   unread,
+  listTtl,
   children,
 }: {
   products: Product[]
   ok: boolean
   complete: boolean
   unread: string[] | null
+  listTtl: number
   children: React.ReactNode
 }) {
-  const value = useMemo<Catalog>(() => ({ products, ok, complete, unread }), [products, ok, complete, unread])
+  const value = useMemo<Catalog>(
+    () => ({ products, ok, complete, unread, listTtl }),
+    [products, ok, complete, unread, listTtl],
+  )
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
 

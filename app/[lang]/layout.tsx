@@ -145,7 +145,7 @@ export default async function RootLayout({
           FINISH: unreviewed and undocumented is unfinished; this build ends with
           the finish review, the verdict, and DESIGN.md
         */}
-        <CatalogProvider products={catalog.products} ok={catalog.ok} complete={catalog.complete} unread={catalog.unread}>
+        <CatalogProvider products={catalog.products} ok={catalog.ok} complete={catalog.complete} unread={catalog.unread} listTtl={catalog.listTtl}>
           <StoreProvider locale={lang}>
             {children}
             <RegionGate lang={lang} />
