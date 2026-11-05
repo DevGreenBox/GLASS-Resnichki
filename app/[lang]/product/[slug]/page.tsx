@@ -72,13 +72,15 @@ const uniq = (xs: string[]) => [...new Set(xs)]
  * бы его из поискового индекса. Поэтому страница остаётся страницей — с
  * шапкой, футером и объяснением словами.
  */
-function Unavailable({ lang }: { lang: Locale }) {
+function Unavailable({ lang, card }: { lang: Locale; card: boolean }) {
   return (
     <>
       <Header lang={lang} />
       <main id="main" tabIndex={-1}>
         <div className="wrap sec">
-          <CatalogOffline lang={lang} />
+          {/* Каталог работает, не загрузилась только эта карточка — так и
+              сказано; рядом — «Обновить страницу» и «В каталог» (М-1). */}
+          <CatalogOffline lang={lang} card={card} actions />
         </div>
       </main>
       <Footer lang={lang} />
@@ -103,7 +105,7 @@ export default async function ProductPage({
     // 404, даже если не дочитана чья-то чужая карточка (пачка 9а+).
     if (slugFate(catalog, slug) === 'unread') {
       await shortenForGaps(catalog, slug)
-      return <Unavailable lang={lang} />
+      return <Unavailable lang={lang} card={catalog.ok} />
     }
     notFound()
   }

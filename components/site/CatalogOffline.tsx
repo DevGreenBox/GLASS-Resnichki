@@ -1,5 +1,7 @@
+import Link from 'next/link'
 import { CONTENT } from '@/lib/content'
 import type { Locale } from '@/lib/i18n'
+import { ReloadButton } from '@/components/site/ReloadButton'
 
 /**
  * Каталог не прочитан.
@@ -13,13 +15,35 @@ import type { Locale } from '@/lib/i18n'
  *
  * Без 'use client': блок нужен и серверной подложке каталога, и клиентской
  * сетке, а своего состояния у него нет.
+ *
+ * `card` — карточка товара, у которого не загрузилась только своя карточка, а
+ * каталог работает (пачка 9а+++, М-1): «этот товар не загрузился», а не
+ * «каталог недоступен». `actions` — «Обновить страницу» и «В каталог»: на
+ * отдельной странице (карточке товара) без них оставались только шапка и
+ * подвал.
  */
-export function CatalogOffline({ lang }: { lang: Locale }) {
+export function CatalogOffline({
+  lang,
+  card = false,
+  actions = false,
+}: {
+  lang: Locale
+  card?: boolean
+  actions?: boolean
+}) {
   const t = CONTENT[lang]
   return (
     <div className="border-t border-[var(--color-rule)] py-20 text-center">
-      <p className="t-h3">{t.catalog.offline}</p>
-      <p className="t-label t-muted mx-auto mt-4 max-w-sm">{t.catalog.offlineHint}</p>
+      <p className="t-h3">{card ? t.catalog.cardOffline : t.catalog.offline}</p>
+      <p className="t-label t-muted mx-auto mt-4 max-w-sm">{card ? t.catalog.cardOfflineHint : t.catalog.offlineHint}</p>
+      {actions ? (
+        <div className="mt-8 flex flex-wrap justify-center gap-4">
+          <ReloadButton label={t.cart.refresh} />
+          <Link href={`/${lang}/catalog`} className="btn btn-wide">
+            {t.cart.toShop}
+          </Link>
+        </div>
+      ) : null}
     </div>
   )
 }

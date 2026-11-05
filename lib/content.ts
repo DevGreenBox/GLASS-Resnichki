@@ -266,6 +266,12 @@ type Dict = {
     /** Админка не ответила: каталога нет, и это надо сказать словами. */
     offline: string
     offlineHint: string
+    /**
+     * Карточка товара, у которого не загрузилась только своя карточка, а
+     * каталог работает (М-1, пачка 9а+++).
+     */
+    cardOffline: string
+    cardOfflineHint: string
   }
   product: {
     add: string
@@ -947,6 +953,8 @@ const ru: Dict = {
     sections: 'Разделы каталога',
     offline: 'Каталог сейчас недоступен',
     offlineHint: 'Товары не загрузились. Обновите страницу через минуту — или напишите нам, если это повторится.',
+    cardOffline: 'Этот товар сейчас не загрузился',
+    cardOfflineHint: 'Обновите страницу через минуту — или загляните в каталог.',
   },
   product: {
     add: 'В корзину',
@@ -1479,6 +1487,8 @@ const en: Dict = {
     sections: 'Catalog sections',
     offline: 'The catalogue is unavailable right now',
     offlineHint: 'The products did not load. Please refresh in a minute — or write to us if it happens again.',
+    cardOffline: 'This product did not load just now',
+    cardOfflineHint: 'Please refresh the page in a minute — or browse the catalogue.',
   },
   product: {
     add: 'Add to cart',
@@ -2018,6 +2028,8 @@ const ar: Dict = {
     sections: 'أقسام الكتالوج',
     offline: 'الكتالوج غير متاح حالياً',
     offlineHint: 'لم تُحمَّل المنتجات. حدِّثي الصفحة بعد دقيقة — أو راسلينا إذا تكرر ذلك.',
+    cardOffline: 'لم يُحمَّل هذا المنتج الآن',
+    cardOfflineHint: 'حدِّثي الصفحة بعد دقيقة — أو تصفّحي الكتالوج.',
   },
   product: {
     add: 'أضيفي إلى السلة',

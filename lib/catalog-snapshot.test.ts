@@ -21,7 +21,8 @@ import {
   snapshotState,
 } from './catalog-snapshot.ts'
 import { parseStore } from './store-sync.ts'
-import { CURRENCIES } from './i18n.ts'
+import { CURRENCIES, LOCALES } from './i18n.ts'
+import { CONTENT } from './content.ts'
 
 describe('missOf: прочитали ли и почему нет', () => {
   it('сбой связи и 5xx — upstream; не ответила за время ожидания — timeout', () => {
@@ -232,4 +233,14 @@ describe('cartGap: корзина и оформление при неполно�
     // По полному снимку строки без товара уже вычищены при чтении хранилища.
     assert.equal(cartGap(2, 0, true), null)
   })
+})
+
+describe('карточка несчитанного товара при работающем каталоге (М-1, пачка 9а+++)', () => {
+  for (const lang of LOCALES) {
+    it(`${lang}: «этот товар не загрузился», а не «каталог недоступен»`, () => {
+      const c = CONTENT[lang].catalog
+      assert.ok(c.cardOffline.trim() && c.cardOfflineHint.trim())
+      assert.notEqual(c.cardOffline, c.offline)
+    })
+  }
 })
