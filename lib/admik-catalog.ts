@@ -32,10 +32,21 @@
  * ПАДЕНИЕ АДМИНКИ. Исключений наружу нет: снимок возвращает `ok: false` и
  * пустой список, а страницы показывают словами, что каталог сейчас недоступен.
  * Пустая сетка без объяснения читается как «товар кончился» — это неправда.
+ *
+ * НЕПОЛНЫЙ СНИМОК (аудит E-05). Список пришёл, а карточка товара — нет
+ * (таймаут, перезапуск админки, 502): товар не снят, мы его просто не
+ * дочитали. Такой снимок помечен `complete: false`, и корзина с избранным по
+ * нему не чистятся (lib/catalog-snapshot). Не прочитанное читается второй раз
+ * — сразу, с коротким сроком (`MISS_TTL`) и ожиданием (`MISS_TIMEOUT_MS`).
+ * Короткий срок здесь не ради кэша данных — неудачный ответ Next в него не
+ * кладёт, — а ради страниц: Next берёт срок страницы по самому короткому
+ * `revalidate` среди её запросов, и страница с дырой в каталоге живёт в кэше
+ * ISR секунды, а не пять минут. Так же — с неотвеченным списком.
  */
 
 import { cache } from 'react'
-import { admik } from './admik'
+import { admik, type AdmikResult } from './admik'
+import { cardMissed, snapshotState } from './catalog-snapshot'
 import {
   CATEGORIES,
   LOCAL_PHOTOS,
@@ -57,6 +68,16 @@ const TTL = (() => {
   const raw = Number(process.env.ADMIK_CATALOG_TTL)
   return Number.isFinite(raw) && raw >= 0 ? Math.trunc(raw) : 300
 })()
+
+/**
+ * Повтор того, что не прочиталось: срок в секундах — он же потолок срока
+ * страницы, на которой каталог вышел неполным, — и ожидание. Ожидание короче
+ * общего (`TIMEOUT_MS` в lib/admik): карточка отвечает за миллисекунды, а
+ * второй раз ждать двенадцать секунд значило бы держать страницу вдвое дольше
+ * ровно тогда, когда админке и так плохо.
+ */
+const MISS_TTL = Math.min(TTL, 15)
+const MISS_TIMEOUT_MS = 4_000
 
 /** Метка кэша: одна на все запросы каталога. */
 const TAG = 'catalog'
@@ -297,27 +318,37 @@ function toProduct(detail: AdmikDetail): { product: Product; featured: boolean }
 
 /* ─── Запросы ──────────────────────────────────────────────────────────── */
 
-/** Список slug-ов в том порядке, в котором их отдаёт админка. */
-async function listSlugs(lang: Locale): Promise<{ slugs: string[]; ok: boolean }> {
+/**
+ * Запрос каталога под кэшем. Не прочитался (`cardMissed`: сбой, а не 404) —
+ * ещё раз, коротким сроком и ожиданием (`MISS_TTL`, см. шапку файла).
+ */
+async function read<T>(path: string): Promise<AdmikResult<T>> {
+  const res = await admik<T>(path, { revalidate: TTL, tags: [TAG] })
+  if (!cardMissed(res)) return res
+  return admik<T>(path, { revalidate: MISS_TTL, tags: [TAG], timeoutMs: MISS_TIMEOUT_MS })
+}
+
+/**
+ * Список slug-ов в том порядке, в котором их отдаёт админка. `truncated` —
+ * товаров больше `CATALOG_MAX`, и хвоста витрина не видела.
+ */
+async function listSlugs(lang: Locale): Promise<{ slugs: string[]; ok: boolean; truncated: boolean }> {
   const slugs: string[] = []
   for (let offset = 0; offset < CATALOG_MAX; offset += PAGE) {
-    const res = await admik<AdmikListItem[]>(
-      `/products?limit=${PAGE}&offset=${offset}&lang=${lang}`,
-      { revalidate: TTL, tags: [TAG] },
-    )
-    if (!res.ok) return { slugs, ok: false }
+    const res = await read<AdmikListItem[]>(`/products?limit=${PAGE}&offset=${offset}&lang=${lang}`)
+    if (!res.ok) return { slugs, ok: false, truncated: false }
 
     const page = Array.isArray(res.data) ? res.data : []
     for (const row of page) {
       const slug = text(row.slug)
       if (slug) slugs.push(slug)
     }
-    if (page.length < PAGE) return { slugs, ok: true }
+    if (page.length < PAGE) return { slugs, ok: true, truncated: false }
   }
   console.warn(
     `[admik-catalog] в админке больше ${CATALOG_MAX} товаров — витрина показывает первые ${CATALOG_MAX}`,
   )
-  return { slugs, ok: true }
+  return { slugs, ok: true, truncated: true }
 }
 
 /** Пачками по `CONCURRENCY`: лавина из сотни запросов админке не нужна. */
@@ -336,6 +367,12 @@ export type CatalogSnapshot = {
    * пустой не потому, что товара нет, а потому что мы его не видели.
    */
   ok: boolean
+  /**
+   * Снимок полный: ни одна карточка не пропала из-за сбоя (lib/catalog-snapshot,
+   * аудит E-05). Только по полному снимку можно сказать «товара больше нет» —
+   * выбросить строку корзины, отдать 404 карточки, назвать позицию снятой.
+   */
+  complete: boolean
 }
 
 /**
@@ -346,24 +383,29 @@ export type CatalogSnapshot = {
  */
 export const getCatalog = cache(async (lang: Locale): Promise<CatalogSnapshot> => {
   const list = await listSlugs(lang)
-  if (!list.ok && list.slugs.length === 0) return { products: [], ok: false }
+  if (!list.ok && list.slugs.length === 0) return { products: [], ok: false, complete: false }
 
   const details = await inBatches(list.slugs, (slug) =>
-    admik<AdmikDetail>(`/products/${encodeURIComponent(slug)}?lang=${lang}`, {
-      revalidate: TTL,
-      tags: [TAG],
-    }),
+    read<AdmikDetail>(`/products/${encodeURIComponent(slug)}?lang=${lang}`),
   )
 
+  /* Не прочитанная карточка (`missed`) и карточка, из которой товара не
+     выходит (404, нет slug или названия), — разное: первая делает снимок
+     неполным, вторая — нет (lib/catalog-snapshot). */
   const rows: { product: Product; featured: boolean }[] = []
   let missed = 0
   for (const res of details) {
+    if (cardMissed(res)) {
+      missed += 1
+      continue
+    }
     const row = res.ok && res.data ? toProduct(res.data) : null
     if (row) rows.push(row)
-    else missed += 1
   }
   if (missed > 0) {
-    console.error(`[admik-catalog] ${missed} из ${list.slugs.length} карточек не прочитаны`)
+    console.error(
+      `[admik-catalog] ${lang}: ${missed} из ${list.slugs.length} карточек не прочитаны и после повтора — снимок неполный: корзины по нему не чистятся, страница перечитается через ${MISS_TTL} с`,
+    )
   }
 
   /* «Популярные» — сначала хиты админки, дальше её собственный порядок
@@ -376,6 +418,12 @@ export const getCatalog = cache(async (lang: Locale): Promise<CatalogSnapshot> =
 
   // Список прочитан, но ни одной карточки — для витрины это та же беда связи,
   // что и неотвеченный список: сказать «ничего не нашлось» было бы неправдой.
-  const ok = list.ok && (ordered.length > 0 || list.slugs.length === 0)
-  return { products: ordered, ok }
+  const state = snapshotState({
+    listOk: list.ok,
+    truncated: list.truncated,
+    listed: list.slugs.length,
+    products: ordered.length,
+    missed,
+  })
+  return { products: ordered, ...state }
 })

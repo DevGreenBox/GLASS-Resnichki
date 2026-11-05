@@ -29,6 +29,13 @@ export type Catalog = {
    * потому, что товара нет, и блоки обязаны сказать это словами.
    */
   ok: boolean
+  /**
+   * Снимок полный: ни одна карточка не пропала из-за сбоя админки (аудит
+   * E-05). Неполный — товара, которого в нём нет, могли просто не дочитать:
+   * корзина и избранное по нему не чистятся, а строки, которым нечего
+   * показать, — «не загрузились», а не «сняты».
+   */
+  complete: boolean
 }
 
 const Ctx = createContext<Catalog | null>(null)
@@ -36,13 +43,15 @@ const Ctx = createContext<Catalog | null>(null)
 export function CatalogProvider({
   products,
   ok,
+  complete,
   children,
 }: {
   products: Product[]
   ok: boolean
+  complete: boolean
   children: React.ReactNode
 }) {
-  const value = useMemo<Catalog>(() => ({ products, ok }), [products, ok])
+  const value = useMemo<Catalog>(() => ({ products, ok, complete }), [products, ok, complete])
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
 

@@ -64,7 +64,8 @@ export async function generateMetadata({
 const uniq = (xs: string[]) => [...new Set(xs)]
 
 /**
- * Карточка не прочитана, потому что админка не ответила.
+ * Карточка не прочитана, потому что админка не ответила — весь каталог или
+ * одна эта карточка.
  *
  * Отдавать 404 нельзя: товар живой, и минута недоступности админки выбросила
  * бы его из поискового индекса. Поэтому страница остаётся страницей — с
@@ -91,10 +92,12 @@ export default async function ProductPage({
 }) {
   const { lang, slug } = await params
   if (!isLocale(lang)) notFound()
-  const { products, ok } = await getCatalog(lang)
+  const { products, complete } = await getCatalog(lang)
   const product = bySlug(products, slug)
   if (!product) {
-    if (!ok) return <Unavailable lang={lang} />
+    // Каталог неполный — этот товар могли просто не дочитать (аудит E-05):
+    // 404 выбросил бы живой товар из индекса на срок кэша страницы.
+    if (!complete) return <Unavailable lang={lang} />
     notFound()
   }
 

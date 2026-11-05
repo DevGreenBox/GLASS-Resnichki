@@ -55,7 +55,7 @@ export default async function RootNotFound() {
             адрес незачем — отсюда noindex. */}
         <title>{`404 · ${BRAND} ${BRAND_SUB}`}</title>
         <meta name="robots" content="noindex, follow" />
-        <CatalogProvider products={catalog.products} ok={catalog.ok}>
+        <CatalogProvider products={catalog.products} ok={catalog.ok} complete={catalog.complete}>
         <StoreProvider locale={lang}>
           <Header lang={lang} />
           <main id="main" tabIndex={-1} className="wrap sec-tall">

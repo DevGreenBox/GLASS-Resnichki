@@ -5,6 +5,7 @@ import { COUNTRIES, CURRENCIES, type Currency, type Locale, pickCountry, shownPr
 import { useCatalog } from '@/components/CatalogProvider'
 import { STORE_KEY, parseStore, rereadStore, type StoreSignal } from '@/lib/store-sync'
 import { storedPromo } from '@/lib/checkout-pay'
+import { purgeAgainst } from '@/lib/catalog-snapshot'
 
 /** Коды стран витрины — для разбора хранилища (`parseStore`). */
 const COUNTRY_CODES = COUNTRIES.map((c) => c.code)
@@ -68,7 +69,10 @@ export function StoreProvider({ locale, children }: { locale: Locale; children: 
   /* Каталог нужен при чтении хранилища: строки, которым больше нечего
      соответствовать, выбрасываются. Когда админка не ответила, каталога у нас
      нет — и чистить нечем: иначе первая же недоступность админки опустошила бы
-     корзины всем посетителям. Поэтому `ok` проверяется ниже перед чисткой. */
+     корзины всем посетителям. То же — когда каталог неполный: список пришёл, а
+     карточку одного товара админка не отдала, и этот товар не снят, а не
+     дочитан (аудит E-05). Поэтому чистка — только по полному снимку
+     (`purgeAgainst`, lib/catalog-snapshot). */
   const catalog = useCatalog()
   /** Последняя строка хранилища, которую вкладка прочитала или записала. */
   const seen = useRef<string | null>(null)
@@ -102,7 +106,7 @@ export function StoreProvider({ locale, children }: { locale: Locale; children: 
        этой чистки счётчик в шапке продолжал считать снятый с продажи
        артикул, страница корзины показывала «пусто», и убрать его было
        нечем — кнопки «убрать» у невидимой строки нет. Сверять не с чем, пока
-       каталог не прочитан: тогда храним как есть.
+       каталог не прочитан целиком: тогда храним как есть.
 
        Ключ товара сменился вместе с источником каталога: раньше это был
        внутренний id файла витрины (артикул Gold Apple, `glass-…`), теперь
@@ -112,7 +116,7 @@ export function StoreProvider({ locale, children }: { locale: Locale; children: 
     const s = parseStore(raw, {
       currencies: CURRENCIES,
       countries: COUNTRY_CODES,
-      known: catalog.ok ? catalog.products : null,
+      known: purgeAgainst(catalog),
       promo: storedPromo,
     })
     if (!s) return false

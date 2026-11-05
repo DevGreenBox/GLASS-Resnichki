@@ -340,6 +340,12 @@ type Dict = {
     shippingManual: string
     /** Пока прайса нет, суммы не считаются — эта строка объясняет почему. */
     pricePending: string
+    /**
+     * Каталог прочитан не целиком (аудит E-05), и части строк корзины нечего
+     * показать: они не сняты и не пропали, а не загрузились — в корзине и на
+     * оформлении, над списком.
+     */
+    partial: string
   }
   /**
    * Оформление заказа. Суммы в этом разделе приходят от сервера — витрина их
@@ -947,6 +953,7 @@ const ru: Dict = {
     country: 'Страна',
     shippingManual: 'Через менеджера',
     pricePending: 'Прайс витрины ещё не проставлен — итог здесь не считается. Цену и доставку посчитает магазин при оформлении.',
+    partial: 'Часть товаров корзины сейчас не загрузилась — они сохранены и вернутся. Обновите страницу через минуту, прежде чем оформлять.',
   },
   checkout: {
     title: 'Оформление заказа',
@@ -1461,6 +1468,7 @@ const en: Dict = {
     country: 'Country',
     shippingManual: 'Via our manager',
     pricePending: 'Storefront prices are not in yet, so the total is not shown here. The shop calculates price and shipping at checkout.',
+    partial: 'Some items in your cart did not load just now — they are saved and will be back. Refresh the page in a minute before placing the order.',
   },
   checkout: {
     title: 'Checkout',
@@ -1975,6 +1983,7 @@ const ar: Dict = {
     country: 'الدولة',
     shippingManual: 'عبر مدير المتجر',
     pricePending: 'لم تُدرج أسعار الواجهة بعد، لذا لا يظهر الإجمالي هنا. يحسب المتجر السعر والشحن عند إتمام الطلب.',
+    partial: 'لم يُحمَّل بعض منتجات سلتكِ الآن — وهي محفوظة وستعود. حدِّثي الصفحة بعد دقيقة قبل إتمام الطلب.',
   },
   checkout: {
     title: 'إتمام الطلب',

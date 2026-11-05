@@ -57,7 +57,7 @@ export function CartView({ lang }: { lang: Locale }) {
   const t = CONTENT[lang]
   // Тексты промокода общие с оформлением: причины отказа, «Считаем…», сбой.
   const co = t.checkout
-  const { products, ok } = useCatalog()
+  const { products, complete } = useCatalog()
   const { cart, setQty, remove, add, promo, applyPromo, clearPromo, price, currency, country, setCountry, ready } =
     useStore()
   // Удаление обратимо: диалог подтверждения на каждый товар раздражает,
@@ -112,6 +112,10 @@ export function CartView({ lang }: { lang: Locale }) {
       return { ...l, product, label }
     })
     .filter((l): l is NonNullable<typeof l> => l !== null)
+  // Каталог неполный, и части строк нечего показать (аудит E-05): строки целы
+  // в хранилище и вернутся с полным каталогом — так и говорим над списком.
+  // Молча спрятать их значило бы оформить заказ без них.
+  const unread = !complete && lines.length < cart.length
 
   const subtotal = lines.reduce((s, l) => s + l.product.price * l.qty, 0)
 
@@ -221,11 +225,12 @@ export function CartView({ lang }: { lang: Locale }) {
   ) : null
 
   if (!lines.length) {
-    /* Строки в корзине есть, а каталога нет (админка не ответила): развернуть
-       артикул в товар нечем. Сказать «корзина пуста» значило бы соврать — и
-       хуже того, человек решил бы, что заказ потерялся. Сами строки при этом
-       целы и покажутся, как только каталог прочитается. */
-    const lost = !ok && cart.length > 0
+    /* Строки в корзине есть, а каталога нет (админка не ответила) или он
+       неполный, и ни одной из них в нём нет: развернуть артикул в товар нечем.
+       Сказать «корзина пуста» значило бы соврать — и хуже того, человек решил
+       бы, что заказ потерялся. Сами строки при этом целы и покажутся, как
+       только каталог прочитается. */
+    const lost = !complete && cart.length > 0
     // Свежий заказ есть — главная кнопка у него, а каталог — второй.
     const hasOrder = !lost && recent.length > 0
     return (
@@ -247,6 +252,11 @@ export function CartView({ lang }: { lang: Locale }) {
       <h1 className="t-h2">{t.cart.title}</h1>
 
       {undoStrip}
+      {unread ? (
+        <p className="t-label mt-6 max-w-xl" role="status">
+          {t.cart.partial}
+        </p>
+      ) : null}
 
       {/* До lg — одна колонка `grid-cols-1`, то есть minmax(0, 1fr): иначе
           колонка росла по самому широкому содержимому, и поле промокода в
