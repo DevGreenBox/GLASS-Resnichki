@@ -32,7 +32,7 @@ import { ReloadButton } from '@/components/site/ReloadButton'
  * считал её, а на странице её не было — ни показать, ни убрать. Счёт под
  * заголовком — по видимому: товары и заглушки, столько же, сколько в шапке.
  */
-export function FavoritesView({ lang }: { lang: Locale }) {
+export function FavoritesView({ lang, retryAt }: { lang: Locale; retryAt?: number }) {
   const t = CONTENT[lang]
   const { products, ok } = useCatalog()
   const { favorites, ready, toggleFavorite } = useStore()
@@ -68,7 +68,12 @@ export function FavoritesView({ lang }: { lang: Locale }) {
           </li>
         ))}
       </ul>
-      <ReloadButton label={t.cart.refresh} className="lnk tap t-label mt-4 inline-block" />
+      <ReloadButton
+        label={t.cart.refresh}
+        waitLabel={t.cart.refreshIn}
+        retryAt={retryAt}
+        className="lnk tap t-label mt-4 inline-block"
+      />
     </div>
   ) : null
 

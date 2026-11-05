@@ -496,6 +496,15 @@ const LIMITS = { short: MISS_TTL, ttl: TTL }
  * `slug` — карточка товара: короче только у карточки несчитанного товара,
  * остальные карточки дырой в каталоге не задеты.
  */
+/**
+ * Когда истечёт срок кэша страницы, которую сейчас рисуют, — для честного
+ * «Обновить через N с» (components/site/ReloadButton, пачка 9а4): срок — тот,
+ * что ставит дыра в каталоге (`ttl`), иначе обычный.
+ */
+export function pageRetryAt(snapshot: CatalogSnapshot): number {
+  return Date.now() + (snapshot.ttl ?? TTL) * 1000
+}
+
 export async function shortenForGaps(snapshot: CatalogSnapshot, slug?: string): Promise<void> {
   const ttl = snapshot.ttl
   if (!ttl) return

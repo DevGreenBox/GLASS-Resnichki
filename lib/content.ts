@@ -365,6 +365,12 @@ type Dict = {
     partial: string
     /** «Обновить страницу» — перечитать каталог, когда часть корзины не загрузилась. */
     refresh: string
+    /**
+     * Та же кнопка, пока не истёк срок кэша страницы (пачка 9а4): раньше
+     * перезагрузка отдавала ту же копию, и кнопка выглядела мёртвой. `{n}` —
+     * секунды.
+     */
+    refreshIn: string
     /** Пометка у строки, чья карточка не загрузилась. */
     unread: string
     /**
@@ -1023,6 +1029,7 @@ const ru: Dict = {
     partial:
       'Часть товаров корзины сейчас не загрузилась — они сохранены. Обновите страницу через минуту, уберите их или оформите заказ без них.',
     refresh: 'Обновить страницу',
+    refreshIn: 'Обновить можно через {n} с',
     unread: 'Не загрузилось',
     unreadOnly: 'Часть товаров не загрузилась — они сохранены. Обновите страницу через минуту или уберите их.',
     partialTotal: 'Сумма — без незагрузившихся товаров.',
@@ -1557,6 +1564,7 @@ const en: Dict = {
     partial:
       'Some items in your cart did not load just now — they are saved. Refresh the page in a minute, remove them, or place the order without them.',
     refresh: 'Refresh the page',
+    refreshIn: 'You can refresh in {n} s',
     unread: 'Did not load',
     unreadOnly: 'Some items did not load — they are saved. Refresh the page in a minute or remove them.',
     partialTotal: 'The total does not include the items that did not load.',
@@ -2097,6 +2105,7 @@ const ar: Dict = {
     pricePending: 'لم تُدرج أسعار الواجهة بعد، لذا لا يظهر الإجمالي هنا. يحسب المتجر السعر والشحن عند إتمام الطلب.',
     partial: 'لم يُحمَّل بعض منتجات سلتكِ الآن — وهي محفوظة. حدِّثي الصفحة بعد دقيقة، أو احذفيها، أو أتمّي الطلب من دونها.',
     refresh: 'حدِّثي الصفحة',
+    refreshIn: 'يمكنكِ التحديث بعد {n} ث',
     unread: 'لم يُحمَّل',
     unreadOnly: 'لم يُحمَّل بعض المنتجات — وهي محفوظة. حدِّثي الصفحة بعد دقيقة أو احذفيها.',
     partialTotal: 'المجموع لا يشمل المنتجات التي لم تُحمَّل.',
