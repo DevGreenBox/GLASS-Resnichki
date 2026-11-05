@@ -26,13 +26,13 @@ export function CatalogOffline({
   lang,
   card = false,
   actions = false,
-  retryAt,
+  retryIn,
 }: {
   lang: Locale
   card?: boolean
   actions?: boolean
-  /** Когда истекает срок кэша этой страницы — отсчёт на «Обновить» (`ReloadButton`). */
-  retryAt?: number
+  /** Через сколько секунд истекает срок кэша этой страницы — отсчёт на «Обновить» (`ReloadButton`). */
+  retryIn?: number
 }) {
   const t = CONTENT[lang]
   return (
@@ -41,7 +41,7 @@ export function CatalogOffline({
       <p className="t-label t-muted mx-auto mt-4 max-w-sm">{card ? t.catalog.cardOfflineHint : t.catalog.offlineHint}</p>
       {actions ? (
         <div className="mt-8 flex flex-wrap justify-center gap-4">
-          <ReloadButton label={t.cart.refresh} waitLabel={t.cart.refreshIn} retryAt={retryAt} />
+          <ReloadButton label={t.cart.refresh} waitLabel={t.cart.refreshIn} retryIn={retryIn} />
           <Link href={`/${lang}/catalog`} className="btn btn-wide">
             {t.cart.toShop}
           </Link>

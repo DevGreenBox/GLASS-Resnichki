@@ -519,13 +519,18 @@ const LIMITS = { short: MISS_TTL, ttl: TTL }
  * `slug` — карточка товара: короче только у карточки несчитанного товара,
  * остальные карточки дырой в каталоге не задеты.
  */
+/** Дольше этого «Обновить» не ждёт (пачка 9а5): пять минут на кнопке — не честность, а тупик. */
+const RETRY_WAIT_MAX = 60
+
 /**
- * Когда истечёт срок кэша страницы, которую сейчас рисуют, — для честного
- * «Обновить через N с» (components/site/ReloadButton, пачка 9а4): срок — тот,
- * что ставит дыра в каталоге (`ttl`), иначе обычный.
+ * Через сколько секунд от отрисовки «Обновить» сработает — для честного
+ * «Обновить можно через N с» (components/site/ReloadButton, пачка 9а4): срок,
+ * что ставит дыра в каталоге (`ttl`), иначе обычный — но не больше минуты.
+ * Относительный срок, а не время по часам сервера (пачка 9а5): часы браузера
+ * с ними расходятся.
  */
-export function pageRetryAt(snapshot: CatalogSnapshot): number {
-  return Date.now() + (snapshot.ttl ?? TTL) * 1000
+export function pageRetryIn(snapshot: CatalogSnapshot): number {
+  return Math.min(RETRY_WAIT_MAX, snapshot.ttl ?? TTL)
 }
 
 export async function shortenForGaps(snapshot: CatalogSnapshot, slug?: string): Promise<void> {

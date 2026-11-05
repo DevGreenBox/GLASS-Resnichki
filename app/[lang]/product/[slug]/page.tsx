@@ -4,7 +4,7 @@ import { notFound } from 'next/navigation'
 import { CONTENT, BRAND, BRAND_SUB, MAKER, fillFree } from '@/lib/content'
 import { DEFAULT_LOCALE, LOCALES, isLocale, formatAmount, formatLength, type Locale } from '@/lib/i18n'
 import { bySlug, inStock, isSet, productLd } from '@/lib/catalog'
-import { getCatalog, pageRetryAt, shortenForGaps } from '@/lib/admik-catalog'
+import { getCatalog, pageRetryIn, shortenForGaps } from '@/lib/admik-catalog'
 import { slugFate } from '@/lib/catalog-snapshot'
 import { getFreeDelivery, getSeller } from '@/lib/admik-seller'
 import { Header } from '@/components/site/Header'
@@ -72,7 +72,7 @@ const uniq = (xs: string[]) => [...new Set(xs)]
  * бы его из поискового индекса. Поэтому страница остаётся страницей — с
  * шапкой, футером и объяснением словами.
  */
-function Unavailable({ lang, card, retryAt }: { lang: Locale; card: boolean; retryAt: number }) {
+function Unavailable({ lang, card, retryIn }: { lang: Locale; card: boolean; retryIn: number }) {
   return (
     <>
       <Header lang={lang} />
@@ -80,7 +80,7 @@ function Unavailable({ lang, card, retryAt }: { lang: Locale; card: boolean; ret
         <div className="wrap sec">
           {/* Каталог работает, не загрузилась только эта карточка — так и
               сказано; рядом — «Обновить страницу» и «В каталог» (М-1). */}
-          <CatalogOffline lang={lang} card={card} actions retryAt={retryAt} />
+          <CatalogOffline lang={lang} card={card} actions retryIn={retryIn} />
         </div>
       </main>
       <Footer lang={lang} />
@@ -106,7 +106,7 @@ export default async function ProductPage({
     if (slugFate(catalog, slug) === 'unread') {
       await shortenForGaps(catalog, slug)
       // До конца срока этой копии «Обновить» честно отсчитывает секунды (9а4).
-      return <Unavailable lang={lang} card={catalog.ok} retryAt={pageRetryAt(catalog)} />
+      return <Unavailable lang={lang} card={catalog.ok} retryIn={pageRetryIn(catalog)} />
     }
     notFound()
   }
