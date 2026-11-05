@@ -10,6 +10,7 @@ import { orderCountry, orderLang, orderToken, saveOrder } from '@/lib/orders-sto
 import type { ApiErrorCode, CountryProviders, OrderState } from '@/lib/checkout'
 import { NO_COUNTRY_PROVIDERS, isApiError, isPayable } from '@/lib/checkout'
 import {
+  FAST_POLLS,
   cancelKind,
   orderPayNote,
   paymentCell,
@@ -25,14 +26,6 @@ import { usePageRestore } from '@/lib/page-restore'
 import { OrderCancelled } from '@/components/site/OrderCancelled'
 import { PayButton } from '@/components/site/PayButton'
 import { SellerContacts } from '@/components/site/SellerContacts'
-
-/**
- * Частый опрос: сколько раз и с каким шагом тихо перечитать заказ, когда
- * оплату начинали: уведомление банка приходит с задержкой, и «статус обновится
- * сам» должно сбыться на экране, а не после перезагрузки. Дальше — раз в 30 с
- * ещё около 10 минут, потом кнопка «Проверить статус» (lib/checkout-pay, `pollStep`).
- */
-const FAST = { count: 12, ms: 5000 }
 
 /** `wait` — для `rate` (429): через сколько секунд повторить. */
 type Loaded = { ok: true; order: OrderState } | { ok: false; code: ApiErrorCode; wait?: number }
@@ -194,7 +187,12 @@ export function OrderStatusView({
   const pay = state.kind === 'ok' ? providersFor(providers, orderCountry(number)) : null
   // Заказ «счётом» — онлайн-оплаты у него нет, магазин свяжется сам.
   const contact = state.kind === 'ok' && shopContacts(state.order)
-  const step = pollStep(polls, FAST)
+  // Тихо перечитываем заказ, когда оплату начинали: уведомление банка приходит
+  // с задержкой, и «статус обновится сам» должно сбыться на экране, а не после
+  // перезагрузки. Сначала часто, с нарастающей паузой (2, 3, 5, 8, 13 с), потом
+  // раз в 30 с ещё около 10 минут, потом кнопка «Проверить статус»
+  // (lib/checkout-pay, `pollStep`, аудит D-10).
+  const step = pollStep(polls)
   // Что писать над «Оплатить», закреплять ли способ и перечитывать ли заказ —
   // по признаку, статусу и стадии опроса.
   const note =
@@ -355,7 +353,7 @@ export function OrderStatusView({
                     type="button"
                     className="btn btn-ghost btn-wide mt-6"
                     onClick={() => {
-                      setPolls(FAST.count)
+                      setPolls(FAST_POLLS)
                       setAttempt((n) => n + 1)
                     }}
                   >

@@ -7,6 +7,7 @@ import { useStore } from '@/components/StoreProvider'
 import { orderCountry, orderToken } from '@/lib/orders-store'
 import { NO_COUNTRY_PROVIDERS, isPayable, type CountryProviders, type OrderState } from '@/lib/checkout'
 import {
+  FAST_POLLS,
   cancelKind,
   donePayView,
   payTextShown,
@@ -18,12 +19,6 @@ import {
 import { usePageRestore } from '@/lib/page-restore'
 import { OrderCancelled } from '@/components/site/OrderCancelled'
 import { PayButton } from '@/components/site/PayButton'
-
-/**
- * Частый опрос: сколько раз и с каким шагом перечитать заказ, пока банк не
- * подтвердил оплату. Дальше — реже, по общему расписанию (`pollStep`).
- */
-const FAST = { count: 12, ms: 3000 }
 
 /**
  * Итог онлайн-оплаты на странице «заказ принят» — вместе с заголовком и
@@ -39,8 +34,9 @@ const FAST = { count: 12, ms: 3000 }
  * не выдала (признак `payment=error` от оформления) — сразу «не удалось
  * открыть оплату» и повтор (аудит B-04). У заказа нет способа оплаты — оплату
  * просто не начинали: спокойное «заказ ждёт оплаты» и «Оплатить». Ждём банк
- * сначала часто, потом раз в 30 с ещё около 10 минут, потом — «Проверить
- * статус» вместо обещания «обновится сам». Правило — lib/checkout-pay.
+ * сначала часто, с нарастающей паузой, потом раз в 30 с ещё около 10 минут,
+ * потом — «Проверить статус» вместо обещания «обновится сам». Правило —
+ * lib/checkout-pay.
  *
  * Способы у кнопки — страны, с которой заказ оформлен (браузер помнит её
  * рядом с ключом). Онлайн-оплаты у этой страны нет (заказ тогда оформлен
@@ -129,7 +125,7 @@ export function DonePayment({
   // «Оплатить» тем же способом, а не минуту «ждём подтверждения» без неё.
   usePageRestore(() => {
     setRestored(true)
-    setPolls(FAST.count)
+    setPolls(FAST_POLLS)
     setReload((n) => n + 1)
   })
 
@@ -138,7 +134,9 @@ export function DonePayment({
   const pay = order ? providersFor(providers, orderCountry(number)) : null
   // Заказ «счётом» (онлайн-оплаты у страны не было) — магазин свяжется сам.
   const contact = order ? shopContacts(order) : false
-  const step = pollStep(polls, FAST)
+  // Сначала часто, с нарастающей паузой (2, 3, 5, 8, 13 с), потом раз в 30 с
+  // (lib/checkout-pay, `pollStep`, аудит D-10).
+  const step = pollStep(polls)
   const view = order
     ? donePayView({
         status: order.status,
@@ -196,7 +194,7 @@ export function DonePayment({
             type="button"
             className="btn btn-ghost btn-wide mt-6"
             onClick={() => {
-              setPolls(FAST.count)
+              setPolls(FAST_POLLS)
               setReload((n) => n + 1)
             }}
           >

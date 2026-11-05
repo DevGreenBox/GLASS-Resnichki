@@ -8,6 +8,7 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   RETRY_AFTER_MAX,
+  FAST_POLLS,
   SLOW_POLL_MS,
   SLOW_POLLS,
   cancelKind,
@@ -705,23 +706,35 @@ describe('payLock: смена способа закрыта, пока прежн
 })
 
 describe('pollStep: расписание опроса статуса', () => {
-  const fast = { count: 12, ms: 5000 }
-  it('сначала часто — как раньше', () => {
-    assert.deepEqual(pollStep(0, fast), { stage: 'fast', delay: 5000 })
-    assert.deepEqual(pollStep(11, fast), { stage: 'fast', delay: 5000 })
+  /** Сколько миллисекунд ждём до опроса номер `n` от прочтения заказа. */
+  const elapsed = (n: number) => Array.from({ length: n }, (_, i) => pollStep(i).delay ?? 0).reduce((a, b) => a + b, 0)
+
+  it('D-10: сначала часто, с нарастающей паузой 2, 3, 5, 8, 13 с — пять опросов, а не двенадцать', () => {
+    assert.deepEqual(
+      Array.from({ length: FAST_POLLS }, (_, i) => pollStep(i)),
+      [2000, 3000, 5000, 8000, 13_000].map((delay) => ({ stage: 'fast', delay })),
+    )
+    assert.equal(FAST_POLLS, 5)
   })
   it('потом раз в 30 с ещё около 10 минут', () => {
     assert.equal(SLOW_POLL_MS, 30_000)
-    assert.equal(SLOW_POLLS * SLOW_POLL_MS, 10 * 60_000)
-    assert.deepEqual(pollStep(12, fast), { stage: 'slow', delay: 30_000 })
-    assert.deepEqual(pollStep(12 + SLOW_POLLS - 1, fast), { stage: 'slow', delay: 30_000 })
+    assert.ok(SLOW_POLLS * SLOW_POLL_MS >= 10 * 60_000)
+    assert.deepEqual(pollStep(FAST_POLLS), { stage: 'slow', delay: 30_000 })
+    assert.deepEqual(pollStep(FAST_POLLS + SLOW_POLLS - 1), { stage: 'slow', delay: 30_000 })
   })
   it('потом опроса нет — только кнопка «Проверить статус»', () => {
-    assert.deepEqual(pollStep(12 + SLOW_POLLS, fast), { stage: 'over', delay: null })
-    assert.deepEqual(pollStep(1000, fast), { stage: 'over', delay: null })
+    assert.deepEqual(pollStep(FAST_POLLS + SLOW_POLLS), { stage: 'over', delay: null })
+    assert.deepEqual(pollStep(1000), { stage: 'over', delay: null })
   })
-  it('частый шаг у «заказ принят» свой — 3 с', () => {
-    assert.deepEqual(pollStep(0, { count: 12, ms: 3000 }), { stage: 'fast', delay: 3000 })
+  it('всё ожидание до «Проверить статус» не короче прежнего (12 × 3 с или 12 × 5 с и 20 × 30 с)', () => {
+    const total = elapsed(FAST_POLLS + SLOW_POLLS)
+    assert.ok(total >= 12 * 3000 + 20 * 30_000, `«заказ принят»: ${total}`)
+    assert.ok(total >= 12 * 5000 + 20 * 30_000, `страница заказа: ${total}`)
+  })
+  it('в первую минуту — шесть запросов на вкладку, а не двенадцать-тринадцать', () => {
+    let n = 1 // заказ читается сразу
+    while (elapsed(n) <= 60_000) n += 1
+    assert.equal(n, 6)
   })
 })
 
