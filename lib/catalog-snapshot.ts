@@ -64,3 +64,17 @@ export function snapshotState(args: {
 export function purgeAgainst<T>(catalog: { products: T[]; complete: boolean }): T[] | null {
   return catalog.complete ? catalog.products : null
 }
+
+/**
+ * Строки корзины против каталога на экране — для корзины и оформления.
+ *
+ * `cart` — сколько строк в корзине, `shown` — скольким нашёлся товар.
+ * По полному снимку чистка уже выбросила строки без товара, и сказать нечего.
+ * По неполному: ни одной нечего показать — `lost` («каталог недоступен», а не
+ * «корзина пуста», аудит A-19); части — `unread` («часть товаров не
+ * загрузилась, они сохранены»: иначе заказ молча ушёл бы без них).
+ */
+export function cartGap(cart: number, shown: number, complete: boolean): 'lost' | 'unread' | null {
+  if (complete || shown >= cart) return null
+  return shown === 0 ? 'lost' : 'unread'
+}

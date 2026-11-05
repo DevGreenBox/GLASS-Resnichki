@@ -5,7 +5,7 @@
 
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { cardMissed, purgeAgainst, snapshotState } from './catalog-snapshot.ts'
+import { cardMissed, cartGap, purgeAgainst, snapshotState } from './catalog-snapshot.ts'
 import { parseStore } from './store-sync.ts'
 import { CURRENCIES } from './i18n.ts'
 
@@ -69,5 +69,20 @@ describe('purgeAgainst: корзина чистится только по пол
     const s = read(purgeAgainst({ products, complete: true }))
     assert.deepEqual(s?.cart.map((l) => l.id), ['dune'])
     assert.deepEqual(s?.favorites, ['dune'])
+  })
+})
+
+describe('cartGap: корзина и оформление при неполном каталоге (A-19, E-05)', () => {
+  it('каталог не прочитан, строки есть — «каталог недоступен», а не «корзина пуста»', () => {
+    assert.equal(cartGap(2, 0, false), 'lost')
+  })
+  it('части строк нечего показать — «часть товаров не загрузилась»', () => {
+    assert.equal(cartGap(3, 2, false), 'unread')
+  })
+  it('всё на месте или каталог полный — сказать нечего', () => {
+    assert.equal(cartGap(2, 2, false), null)
+    assert.equal(cartGap(0, 0, false), null)
+    // По полному снимку строки без товара уже вычищены при чтении хранилища.
+    assert.equal(cartGap(2, 0, true), null)
   })
 })

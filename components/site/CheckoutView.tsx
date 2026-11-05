@@ -60,6 +60,7 @@ import {
   type PromoReason,
 } from '@/lib/checkout-pay'
 import { usePageRestore } from '@/lib/page-restore'
+import { cartGap } from '@/lib/catalog-snapshot'
 import {
   CITY_MIN,
   chargeOnButton,
@@ -149,7 +150,9 @@ export function CheckoutView({
   // общий для всего сервера массив, который каждая отрисовка перезаписывала
   // каталогом своего языка: при одновременных /ru/checkout и /en/… названия
   // приходили на чужом языке, и HTML расходился с браузером (аудит E-16).
-  const { products } = useCatalog()
+  // `complete` — каталог прочитан целиком: иначе строке корзины, которой в нём
+  // нет, просто нечего показать, и это не «корзина пуста» (A-19, E-05).
+  const { products, complete } = useCatalog()
 
   /* ─── Что заказываем ──────────────────────────────────────────────────── */
 
@@ -175,6 +178,9 @@ export function CheckoutView({
       return { ...l, product, info }
     })
     .filter((l): l is NonNullable<typeof l> => l !== null)
+  // Каталог неполный, и части строк нечего показать: заказ ушёл бы без них, а
+  // после него корзина очистилась бы вместе с ними. Говорим над формой (E-05).
+  const gap = cartGap(cart.length, rows.length, complete)
 
   /* ─── Поля ────────────────────────────────────────────────────────────── */
 
@@ -778,13 +784,20 @@ export function CheckoutView({
   // Корзина пуста, а в браузере свежий заказ — чаще всего это «Назад» из
   // банка без bfcache (аудит B-07): заказ создан, корзина отдана ему. Путь к
   // заказу — главная кнопка, каталог — вторая.
+  //
+  // Строки в корзине есть, а каталога нет (админка не ответила) или он
+  // неполный и ни одной из них в нём нет — это не «Корзина пуста»: строки
+  // целы и покажутся, когда каталог прочитается. Слова — те же, что в корзине
+  // (аудит A-19).
   if (!rows.length) {
-    const hasOrder = recent.length > 0
+    const lost = gap === 'lost'
+    const hasOrder = !lost && recent.length > 0
     return (
       <section className="wrap sec-tall">
         <h1 className="t-h2">{c.title}</h1>
         {hasOrder ? <RecentOrders lang={lang} orders={recent} /> : null}
-        <p className={`t-lead t-muted ${hasOrder ? 'mt-10' : 'mt-6'}`}>{t.cart.empty}</p>
+        <p className={`t-lead t-muted ${hasOrder ? 'mt-10' : 'mt-6'}`}>{lost ? t.catalog.offline : t.cart.empty}</p>
+        {lost ? <p className="t-label t-muted mt-3 max-w-sm">{t.catalog.offlineHint}</p> : null}
         <Link href={`/${lang}/catalog`} className={`btn btn-wide mt-8${hasOrder ? ' btn-ghost' : ''}`}>
           {t.cart.toShop}
         </Link>
@@ -893,6 +906,11 @@ export function CheckoutView({
       <Link href={`/${lang}/cart`} className="lnk tap t-label t-muted mt-4 inline-block">
         {c.back}
       </Link>
+      {gap === 'unread' ? (
+        <p className="t-label mt-6 max-w-xl" role="status">
+          {t.cart.partial}
+        </p>
+      ) : null}
 
       {/* До lg — одна колонка `grid-cols-1`, то есть minmax(0, 1fr). Без неё
           колонка росла по самому широкому содержимому: поле промокода в

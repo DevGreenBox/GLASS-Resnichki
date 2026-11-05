@@ -19,6 +19,7 @@ import { PhotoBlank } from '@/components/site/PhotoBlank'
 import { RecentOrders, useRecentOrders } from '@/components/site/RecentOrders'
 import { Select } from '@/components/site/Select'
 import { servedOnline, totalNote } from '@/lib/checkout-delivery'
+import { cartGap } from '@/lib/catalog-snapshot'
 import type { CheckoutItem, Quote } from '@/lib/checkout'
 import { PROMO_MAX, promoApply, promoToCarry, promoView, samePromo, type PromoQuote } from '@/lib/checkout-pay'
 
@@ -115,7 +116,7 @@ export function CartView({ lang }: { lang: Locale }) {
   // Каталог неполный, и части строк нечего показать (аудит E-05): строки целы
   // в хранилище и вернутся с полным каталогом — так и говорим над списком.
   // Молча спрятать их значило бы оформить заказ без них.
-  const unread = !complete && lines.length < cart.length
+  const gap = cartGap(cart.length, lines.length, complete)
 
   const subtotal = lines.reduce((s, l) => s + l.product.price * l.qty, 0)
 
@@ -230,7 +231,7 @@ export function CartView({ lang }: { lang: Locale }) {
        Сказать «корзина пуста» значило бы соврать — и хуже того, человек решил
        бы, что заказ потерялся. Сами строки при этом целы и покажутся, как
        только каталог прочитается. */
-    const lost = !complete && cart.length > 0
+    const lost = gap === 'lost'
     // Свежий заказ есть — главная кнопка у него, а каталог — второй.
     const hasOrder = !lost && recent.length > 0
     return (
@@ -252,7 +253,7 @@ export function CartView({ lang }: { lang: Locale }) {
       <h1 className="t-h2">{t.cart.title}</h1>
 
       {undoStrip}
-      {unread ? (
+      {gap === 'unread' ? (
         <p className="t-label mt-6 max-w-xl" role="status">
           {t.cart.partial}
         </p>
