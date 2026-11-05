@@ -33,20 +33,37 @@
  * пустой список, а страницы показывают словами, что каталог сейчас недоступен.
  * Пустая сетка без объяснения читается как «товар кончился» — это неправда.
  *
- * НЕПОЛНЫЙ СНИМОК (аудит E-05). Список пришёл, а карточка товара — нет
- * (таймаут, перезапуск админки, 502): товар не снят, мы его просто не
- * дочитали. Такой снимок помечен `complete: false`, и корзина с избранным по
- * нему не чистятся (lib/catalog-snapshot). Не прочитанное читается второй раз
- * — сразу, с коротким сроком (`MISS_TTL`) и ожиданием (`MISS_TIMEOUT_MS`).
- * Короткий срок здесь не ради кэша данных — неудачный ответ Next в него не
- * кладёт, — а ради страниц: Next берёт срок страницы по самому короткому
- * `revalidate` среди её запросов, и страница с дырой в каталоге живёт в кэше
- * ISR секунды, а не пять минут. Так же — с неотвеченным списком.
+ * НЕПОЛНЫЙ СНИМОК (аудит E-05, пачка 9а+). Список пришёл, а карточка товара —
+ * нет: товар не снят, мы его не дочитали. Его slug — в `unread`, и корзина с
+ * избранным такую строку хранят как есть, а остальное чистят по прочитанному
+ * (lib/catalog-snapshot). Список не прочитан (не ответил, ответил не списком,
+ * пуст, обрезан) — `unread: null`, и не чистится ничего.
+ *
+ * ПОВТОР — по причине (`missOf`). Сразу, второй раз и с коротким ожиданием
+ * (`MISS_TIMEOUT_MS`) — только быстрый сбой связи или 5xx, и пока он не
+ * затянулся (`MissLog`). Лимит ключа (429), отказ авторизации или запроса
+ * (401/403/400) не повторяются: второй 429 в том же окне гарантирован и жжёт
+ * ведро чтения, из которого живут расчёт, подсказки и статус заказа, а ключ
+ * от повтора не починится. Таймаут тоже не повторяется: висящая админка
+ * повиснет и второй раз; а если карточки одной пачки не ответили за время
+ * ожидания, следующие пачки не запрашиваются вовсе (`readCards`) — худшее
+ * ожидание страницы — список и одна пачка, а не 16 с на каждую.
+ *
+ * СРОК СТРАНИЦЫ. Неудачный ответ Next в кэш данных не кладёт, а срок ISR
+ * страницы берёт по самому короткому `revalidate` среди её запросов. Повтор
+ * идёт с обычным сроком: короткий срок ставят только страницы, которые
+ * показывают дыру (`shortenForGaps`: главная, каталог, корзина, избранное,
+ * карточка несчитанного товара), и сколько он — решает причина (`pageTtl`:
+ * сбой — 15 с, висит — минута, лимит — не короче минуты и `Retry-After`).
+ * Остальные страницы держат обычный срок: каталог у них только в подсказках
+ * поиска и в провайдере, а одна сломанная карточка не должна держать весь сайт
+ * на перерисовке раз в 15 с.
  */
 
 import { cache } from 'react'
+import { unstable_cache } from 'next/cache'
 import { admik, type AdmikResult } from './admik'
-import { cardMissed, snapshotState } from './catalog-snapshot'
+import { MissLog, missOf, pageTtl, retryNow, slugFate, snapshotState, type Miss } from './catalog-snapshot'
 import {
   CATEGORIES,
   LOCAL_PHOTOS,
@@ -70,14 +87,16 @@ const TTL = (() => {
 })()
 
 /**
- * Повтор того, что не прочиталось: срок в секундах — он же потолок срока
- * страницы, на которой каталог вышел неполным, — и ожидание. Ожидание короче
- * общего (`TIMEOUT_MS` в lib/admik): карточка отвечает за миллисекунды, а
- * второй раз ждать двенадцать секунд значило бы держать страницу вдвое дольше
- * ровно тогда, когда админке и так плохо.
+ * Повтор быстрого сбоя: ожидание короче общего (`TIMEOUT_MS` в lib/admik) —
+ * карточка отвечает за миллисекунды, а после 5xx или сброшенного соединения
+ * второй раз ждать двенадцать секунд незачем. `MISS_TTL` — срок страницы,
+ * показывающей дыру после такого сбоя (lib/catalog-snapshot, `pageTtl`).
  */
 const MISS_TTL = Math.min(TTL, 15)
 const MISS_TIMEOUT_MS = 4_000
+
+/** Сбои адресов каталога подряд — в памяти процесса (lib/catalog-snapshot, `MissLog`). */
+const misses = new MissLog()
 
 /** Метка кэша: одна на все запросы каталога. */
 const TAG = 'catalog'
@@ -318,46 +337,88 @@ function toProduct(detail: AdmikDetail): { product: Product; featured: boolean }
 
 /* ─── Запросы ──────────────────────────────────────────────────────────── */
 
+/** Сбой чтения и затянулся ли он (`MissLog`). */
+type ReadMiss = Miss & { persistent: boolean }
+
 /**
- * Запрос каталога под кэшем. Не прочитался (`cardMissed`: сбой, а не 404) —
- * ещё раз, коротким сроком и ожиданием (`MISS_TTL`, см. шапку файла).
+ * Запрос каталога под кэшем — и почему не прочитался (`missOf`). Быстрый сбой
+ * связи (`retryNow`) — ещё раз сразу, с коротким ожиданием и тем же сроком
+ * кэша; лимит, отказ, таймаут и затянувшийся сбой — без повтора (см. шапку).
+ * `valid` — годится ли тело ответа 200.
  */
-async function read<T>(path: string): Promise<AdmikResult<T>> {
-  const res = await admik<T>(path, { revalidate: TTL, tags: [TAG] })
-  if (!cardMissed(res)) return res
-  return admik<T>(path, { revalidate: MISS_TTL, tags: [TAG], timeoutMs: MISS_TIMEOUT_MS })
+async function read<T>(
+  path: string,
+  valid?: (data: unknown) => boolean,
+): Promise<{ res: AdmikResult<T>; miss: ReadMiss | null }> {
+  let res = await admik<T>(path, { revalidate: TTL, tags: [TAG] })
+  let miss = missOf(res, valid)
+  if (miss && retryNow(miss, misses.persistent(path, Date.now()))) {
+    res = await admik<T>(path, { revalidate: TTL, tags: [TAG], timeoutMs: MISS_TIMEOUT_MS })
+    miss = missOf(res, valid)
+  }
+  if (!miss) {
+    misses.clear(path)
+    return { res, miss: null }
+  }
+  return { res, miss: { ...miss, persistent: misses.note(path, Date.now()) } }
 }
 
 /**
  * Список slug-ов в том порядке, в котором их отдаёт админка. `truncated` —
- * товаров больше `CATALOG_MAX`, и хвоста витрина не видела.
+ * товаров больше `CATALOG_MAX`, и хвоста витрина не видела. Страница списка —
+ * только массив: ответ 200 без него — сбой, а не «товаров нет» (иначе такой
+ * ответ вычистил бы все корзины).
  */
-async function listSlugs(lang: Locale): Promise<{ slugs: string[]; ok: boolean; truncated: boolean }> {
+async function listSlugs(
+  lang: Locale,
+): Promise<{ slugs: string[]; ok: boolean; truncated: boolean; miss: ReadMiss | null }> {
   const slugs: string[] = []
   for (let offset = 0; offset < CATALOG_MAX; offset += PAGE) {
-    const res = await read<AdmikListItem[]>(`/products?limit=${PAGE}&offset=${offset}&lang=${lang}`)
-    if (!res.ok) return { slugs, ok: false, truncated: false }
-
-    const page = Array.isArray(res.data) ? res.data : []
-    for (const row of page) {
-      const slug = text(row.slug)
+    const { res, miss } = await read<AdmikListItem[]>(
+      `/products?limit=${PAGE}&offset=${offset}&lang=${lang}`,
+      Array.isArray,
+    )
+    if (miss || !res.ok || !Array.isArray(res.data)) {
+      return { slugs, ok: false, truncated: false, miss: miss ?? { kind: 'refused', persistent: false } }
+    }
+    for (const row of res.data) {
+      const slug = text(row?.slug)
       if (slug) slugs.push(slug)
     }
-    if (page.length < PAGE) return { slugs, ok: true, truncated: false }
+    if (res.data.length < PAGE) return { slugs, ok: true, truncated: false, miss: null }
   }
   console.warn(
     `[admik-catalog] в админке больше ${CATALOG_MAX} товаров — витрина показывает первые ${CATALOG_MAX}`,
   )
-  return { slugs, ok: true, truncated: true }
+  return { slugs, ok: true, truncated: true, miss: null }
 }
 
-/** Пачками по `CONCURRENCY`: лавина из сотни запросов админке не нужна. */
-async function inBatches<T, R>(items: T[], fn: (item: T) => Promise<R>): Promise<R[]> {
-  const out: R[] = []
-  for (let i = 0; i < items.length; i += CONCURRENCY) {
-    out.push(...(await Promise.all(items.slice(i, i + CONCURRENCY).map(fn))))
+/**
+ * Карточки пачками по `CONCURRENCY`: лавина из сотни запросов админке не
+ * нужна. Карточки пачки не ответили за время ожидания — админка висит, и
+ * следующие пачки не запрашиваются: их slug-и сразу несчитанные. Иначе
+ * страница ждала бы по 12 с на каждую пачку.
+ */
+async function readCards(
+  slugs: string[],
+  lang: Locale,
+): Promise<{ reads: (AdmikResult<AdmikDetail> | null)[]; misses: ReadMiss[] }> {
+  const reads: (AdmikResult<AdmikDetail> | null)[] = []
+  const found: ReadMiss[] = []
+  for (let i = 0; i < slugs.length; i += CONCURRENCY) {
+    const batch = await Promise.all(
+      slugs.slice(i, i + CONCURRENCY).map((slug) => read<AdmikDetail>(`/products/${encodeURIComponent(slug)}?lang=${lang}`)),
+    )
+    for (const { res, miss } of batch) {
+      reads.push(miss ? null : res)
+      if (miss) found.push(miss)
+    }
+    if (batch.some((r) => r.miss?.kind === 'timeout')) {
+      while (reads.length < slugs.length) reads.push(null)
+      break
+    }
   }
-  return out
+  return { reads, misses: found }
 }
 
 export type CatalogSnapshot = {
@@ -368,11 +429,40 @@ export type CatalogSnapshot = {
    */
   ok: boolean
   /**
-   * Снимок полный: ни одна карточка не пропала из-за сбоя (lib/catalog-snapshot,
-   * аудит E-05). Только по полному снимку можно сказать «товара больше нет» —
-   * выбросить строку корзины, отдать 404 карточки, назвать позицию снятой.
+   * Slug-и несчитанных карточек; `null` — не прочитан сам список
+   * (lib/catalog-snapshot, аудит E-05). Судить «товара больше нет» —
+   * выбросить строку корзины, отдать 404 карточки, назвать позицию снятой —
+   * можно только о товаре не из этого списка (`slugFate`).
    */
+  unread: string[] | null
+  /** Список и все карточки прочитаны. */
   complete: boolean
+  /**
+   * Срок ISR страницы, показывающей дыру в каталоге, в секундах; `null` —
+   * обычный (`pageTtl`). Ставит его `shortenForGaps`.
+   */
+  ttl: number | null
+}
+
+const LIMITS = { short: MISS_TTL, ttl: TTL }
+
+/**
+ * Страница показывает каталог — сетку, карточку, корзину, избранное: дыра в
+ * снимке укорачивает её срок ISR до `snapshot.ttl`. Без запроса в админку:
+ * `unstable_cache` с числовым `revalidate` снижает срок страницы так же, как
+ * `fetch` с коротким `revalidate` (Next 16, кэш без cache components), а
+ * функция внутри только возвращает число. Вне ISR (динамические страницы,
+ * ручки) срок ни на что не влияет.
+ *
+ * `slug` — карточка товара: короче только у карточки несчитанного товара,
+ * остальные карточки дырой в каталоге не задеты.
+ */
+export async function shortenForGaps(snapshot: CatalogSnapshot, slug?: string): Promise<void> {
+  const ttl = snapshot.ttl
+  if (!ttl) return
+  if (slug !== undefined && slugFate(snapshot, slug) !== 'unread') return
+  if (slug === undefined && snapshot.complete) return
+  await unstable_cache(async () => ttl, ['glass-catalog-gap', String(ttl)], { revalidate: ttl })()
 }
 
 /**
@@ -383,28 +473,35 @@ export type CatalogSnapshot = {
  */
 export const getCatalog = cache(async (lang: Locale): Promise<CatalogSnapshot> => {
   const list = await listSlugs(lang)
-  if (!list.ok && list.slugs.length === 0) return { products: [], ok: false, complete: false }
+  if (!list.ok && list.slugs.length === 0) {
+    const ttl = pageTtl(list.miss ? [list.miss] : [], LIMITS)
+    console.error(
+      `[admik-catalog] ${lang}: список товаров не прочитан (${list.miss?.kind ?? '—'}${list.miss?.persistent ? ', давно' : ''}) — каталог недоступен, корзины не чистятся${ttl ? `, страницы с каталогом перечитаются через ${ttl} с` : ''}`,
+    )
+    return { products: [], ok: false, unread: null, complete: false, ttl }
+  }
 
-  const details = await inBatches(list.slugs, (slug) =>
-    read<AdmikDetail>(`/products/${encodeURIComponent(slug)}?lang=${lang}`),
-  )
+  const cards = await readCards(list.slugs, lang)
 
-  /* Не прочитанная карточка (`missed`) и карточка, из которой товара не
-     выходит (404, нет slug или названия), — разное: первая делает снимок
-     неполным, вторая — нет (lib/catalog-snapshot). */
+  /* Не прочитанная карточка (`unread`) и карточка, из которой товара не
+     выходит (404, нет slug или названия), — разное: первая — дыра в знании,
+     вторая — снятый товар (lib/catalog-snapshot). */
   const rows: { product: Product; featured: boolean }[] = []
-  let missed = 0
-  for (const res of details) {
-    if (cardMissed(res)) {
-      missed += 1
-      continue
+  const unread: string[] = []
+  list.slugs.forEach((slug, i) => {
+    const res = cards.reads[i]
+    if (!res) {
+      unread.push(slug)
+      return
     }
     const row = res.ok && res.data ? toProduct(res.data) : null
     if (row) rows.push(row)
-  }
-  if (missed > 0) {
+  })
+  const ttl = pageTtl([...cards.misses, ...(list.miss ? [list.miss] : [])], LIMITS)
+  if (unread.length > 0) {
+    const why = [...new Set(cards.misses.map((m) => m.kind + (m.persistent ? ', давно' : '')))].join('; ') || 'timeout'
     console.error(
-      `[admik-catalog] ${lang}: ${missed} из ${list.slugs.length} карточек не прочитаны и после повтора — снимок неполный: корзины по нему не чистятся, страница перечитается через ${MISS_TTL} с`,
+      `[admik-catalog] ${lang}: ${unread.length} из ${list.slugs.length} карточек не прочитаны (${why}) — эти позиции в корзинах сохраняются${ttl ? `, страницы с каталогом перечитаются через ${ttl} с` : ''}`,
     )
   }
 
@@ -423,7 +520,7 @@ export const getCatalog = cache(async (lang: Locale): Promise<CatalogSnapshot> =
     truncated: list.truncated,
     listed: list.slugs.length,
     products: ordered.length,
-    missed,
+    unread,
   })
-  return { products: ordered, ...state }
+  return { products: ordered, ...state, ttl }
 })

@@ -36,6 +36,12 @@ export type Catalog = {
    * показать, — «не загрузились», а не «сняты».
    */
   complete: boolean
+  /**
+   * Slug-и несчитанных карточек; `null` — не прочитан сам список (пачка 9а+).
+   * Строки корзины и избранного с этими slug-ами хранятся как есть, остальные
+   * сверяются с прочитанным (lib/catalog-snapshot, `purgeAgainst`).
+   */
+  unread: string[] | null
 }
 
 const Ctx = createContext<Catalog | null>(null)
@@ -44,14 +50,16 @@ export function CatalogProvider({
   products,
   ok,
   complete,
+  unread,
   children,
 }: {
   products: Product[]
   ok: boolean
   complete: boolean
+  unread: string[] | null
   children: React.ReactNode
 }) {
-  const value = useMemo<Catalog>(() => ({ products, ok, complete }), [products, ok, complete])
+  const value = useMemo<Catalog>(() => ({ products, ok, complete, unread }), [products, ok, complete, unread])
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
 

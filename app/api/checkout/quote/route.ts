@@ -23,6 +23,7 @@ import {
 import { getCatalog } from '@/lib/admik-catalog'
 import type { Quote } from '@/lib/checkout'
 import { itemsRefusal, parseItems } from '@/lib/checkout-items'
+import { slugFate } from '@/lib/catalog-snapshot'
 import { promoKindOf } from '@/lib/checkout-pay'
 import { lineName } from '@/lib/catalog'
 import { DEFAULT_LOCALE } from '@/lib/i18n'
@@ -93,13 +94,15 @@ export async function POST(request: Request): Promise<Response> {
      Каталог не прочитан — оформлять нечего, и это не ошибка покупателя.
      Позиции, которой в каталоге нет, — 422 с её slug-ом, а не 400: на
      оформлении это «снято с продажи: <название>», а не «проверьте контакты»
-     (аудит A-11; при неполном каталоге — «магазин не ответил», `itemsRefusal`). */
-  const { products, ok, complete } = await getCatalog(DEFAULT_LOCALE)
+     (аудит A-11; карточку не дочитали — «магазин не ответил», `itemsRefusal`). */
+  const catalog = await getCatalog(DEFAULT_LOCALE)
+  const { products, ok } = catalog
   if (!ok) return errJson('upstream', 502)
 
   const parsed = parseItems(body.items, products)
   if (!parsed.ok) {
-    const refusal = itemsRefusal(parsed, complete)
+    // Снята или не дочитана — по каждой позиции отдельно (`slugFate`).
+    const refusal = itemsRefusal(parsed, (slug) => slugFate(catalog, slug))
     return errJson(refusal.code, refusal.status, refusal.slugs)
   }
   const items = parsed.items

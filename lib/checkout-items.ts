@@ -26,8 +26,8 @@ const SLUG_MAX = 200
  * проверьте контакты и адрес» — ещё до нажатия «Оформить» и без слова о том,
  * какая позиция виновата (аудит A-11, сценарий В: товар сняли, и серверный
  * кэш каталога обновился раньше страницы в браузере). Что ответить, решает
- * `itemsRefusal`: по полному каталогу это «снято с продажи», по неполному —
- * «не дочитали».
+ * `itemsRefusal`: снятая позиция — «снято с продажи», несчитанная — «не
+ * дочитали».
  */
 export type ParsedItems =
   | { ok: true; items: CheckoutItem[] }
@@ -56,18 +56,23 @@ export function parseItems(raw: unknown, catalog: readonly { slug: string }[]): 
 /**
  * Позиции не разобрались → ответ ручки.
  *
- * Чужой slug по полному каталогу — товара больше нет: 422 `unavailable` с
- * этими slug-ами, и оформление называет позиции по именам. По неполному
- * каталогу (аудит E-05) позицию могли просто не дочитать: назвать её снятой
- * было бы неправдой — это «магазин не ответил» (502) с повтором.
+ * `fate` — что снимок каталога знает о slug-е (lib/catalog-snapshot,
+ * `slugFate`). Снятые (`gone`: список и их карточки прочитаны, а товара нет) —
+ * 422 `unavailable` с этими slug-ами, и оформление называет их по именам,
+ * даже если рядом есть несчитанные: про снятые это правда, и убрать их
+ * можно уже сейчас. Только несчитанные (`unread`, аудит E-05) — «магазин не
+ * ответил» (502) с повтором: назвать их снятыми было бы неправдой. Раньше
+ * неполнота снимка решала за все позиции разом: одна сломанная карточка
+ * превращала «снято» по любой позиции в 502 (пачка 9а+).
  */
 export function itemsRefusal(
   parsed: Exclude<ParsedItems, { ok: true }>,
-  complete: boolean,
+  fate: (slug: string) => 'read' | 'unread' | 'gone',
 ): { code: ApiErrorCode; status: number; slugs?: string[] } {
   if (parsed.code === 'bad-request') return { code: 'bad-request', status: 400 }
-  if (!complete) return { code: 'upstream', status: 502 }
-  return { code: 'unavailable', status: 422, slugs: parsed.slugs }
+  const gone = parsed.slugs.filter((slug) => fate(slug) === 'gone')
+  if (gone.length) return { code: 'unavailable', status: 422, slugs: gone }
+  return { code: 'upstream', status: 502 }
 }
 
 /* ─── Ответ расчёта о позициях ─────────────────────────────────────────── */

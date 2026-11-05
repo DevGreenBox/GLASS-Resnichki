@@ -169,6 +169,12 @@ export type AdmikResult<T> =
        * В браузер текст не уходит: он по-русски, а витрина говорит на трёх языках.
        */
       detail?: RefusalDetail
+      /**
+       * Админка не ответила за время ожидания (`TimeoutError`), а не отказала
+       * соединением или 5xx. Висящей админке второй запрос сразу не нужен —
+       * он повис бы так же (lib/catalog-snapshot, `missOf`).
+       */
+      timedOut?: true
     }
 
 /** Ответ админки: успех `{ data }`, ошибка `{ error: { code, message, …уточнения } }`. */
@@ -292,7 +298,8 @@ export async function admik<T>(
     // Сеть, таймаут, упавший контейнер админки. Подробность — в журнал,
     // покупателю — «не дозвонились».
     console.error(`[admik] ${loggedPath(path)}: нет ответа`, e instanceof Error ? e.message : e)
-    return { ok: false, status: 502, code: 'upstream' }
+    const timedOut = (e as { name?: unknown } | null)?.name === 'TimeoutError'
+    return { ok: false, status: 502, code: 'upstream', ...(timedOut ? { timedOut: true as const } : {}) }
   }
 
   const payload = (await res.json().catch(() => null)) as Envelope | null

@@ -1,74 +1,169 @@
 /**
- * Полнота снимка каталога (аудит E-05): несчитанная карточка — не снятый
- * товар, и корзина по неполному снимку не чистится.
+ * Полнота снимка каталога (аудит E-05, пачка 9а+): несчитанная карточка — не
+ * снятый товар, повтор — только на быстрый сбой, срок страницы — по причине,
+ * дыра считается поштучно.
  */
 
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { cardMissed, cartGap, purgeAgainst, snapshotState } from './catalog-snapshot.ts'
+import {
+  MissLog,
+  PERSIST_MS,
+  cartGap,
+  missOf,
+  pageTtl,
+  purgeAgainst,
+  retryNow,
+  slugFate,
+  snapshotState,
+} from './catalog-snapshot.ts'
 import { parseStore } from './store-sync.ts'
 import { CURRENCIES } from './i18n.ts'
 
-describe('cardMissed: не прочитали или товара нет', () => {
-  it('сбой связи, таймаут, 5xx, лимит ключа — не прочитали', () => {
-    for (const code of ['upstream', 'rate', 'not-configured', 'bad-request', 'invalid']) {
-      assert.equal(cardMissed({ ok: false, code }), true, code)
+describe('missOf: прочитали ли и почему нет', () => {
+  it('сбой связи и 5xx — upstream; не ответила за время ожидания — timeout', () => {
+    assert.deepEqual(missOf({ ok: false, code: 'upstream' }), { kind: 'upstream' })
+    assert.deepEqual(missOf({ ok: false, code: 'upstream', timedOut: true }), { kind: 'timeout' })
+  })
+  it('лимит ключа — rate со сроком; ключ, модуль, запрос — refused', () => {
+    assert.deepEqual(missOf({ ok: false, code: 'rate', retryAfter: 42 }), { kind: 'rate', retryAfter: 42 })
+    for (const code of ['not-configured', 'bad-request', 'invalid']) {
+      assert.deepEqual(missOf({ ok: false, code }), { kind: 'refused' }, code)
     }
   })
   it('404 — товара в админке нет: это ответ, а не дыра', () => {
-    assert.equal(cardMissed({ ok: false, code: 'not-found' }), false)
+    assert.equal(missOf({ ok: false, code: 'not-found' }), null)
   })
-  it('200 с карточкой — прочитали; 200 без тела — читать нечего', () => {
-    assert.equal(cardMissed({ ok: true, data: { slug: 'a', name: 'A' } }), false)
-    assert.equal(cardMissed({ ok: true, data: null }), true)
-    assert.equal(cardMissed({ ok: true }), true)
+  it('200 с телом — прочитали; 200 без тела или страница списка не массивом — сбой', () => {
+    assert.equal(missOf({ ok: true, data: { slug: 'a', name: 'A' } }), null)
+    assert.deepEqual(missOf({ ok: true, data: null }), { kind: 'upstream' })
+    assert.deepEqual(missOf({ ok: true, data: { items: [] } }, Array.isArray), { kind: 'upstream' })
+    assert.equal(missOf({ ok: true, data: [] }, Array.isArray), null)
   })
 })
 
-describe('snapshotState: ok и complete', () => {
-  const base = { listOk: true, truncated: false, listed: 3, products: 3, missed: 0 }
-  it('всё прочитано — полный', () => {
-    assert.deepEqual(snapshotState(base), { ok: true, complete: true })
+describe('retryNow: повтор сразу — только быстрый сбой, пока он не затянулся', () => {
+  it('upstream — да; затянувшийся — нет', () => {
+    assert.equal(retryNow({ kind: 'upstream' }, false), true)
+    assert.equal(retryNow({ kind: 'upstream' }, true), false)
   })
-  it('одна карточка не прочитана — ok, но неполный (раньше было ok: true и чистка корзин)', () => {
-    assert.deepEqual(snapshotState({ ...base, products: 2, missed: 1 }), { ok: true, complete: false })
+  it('лимит, таймаут, отказ — нет: второй 429 гарантирован, висящая админка повиснет снова', () => {
+    for (const kind of ['rate', 'timeout', 'refused'] as const) assert.equal(retryNow({ kind }, false), false, kind)
+  })
+})
+
+describe('MissLog: сбой одного адреса подряд', () => {
+  it('затягивается через PERSIST_MS и сбрасывается чтением', () => {
+    const log = new MissLog()
+    assert.equal(log.persistent('a', 0), false)
+    assert.equal(log.note('a', 0), false)
+    assert.equal(log.note('a', PERSIST_MS - 1), false)
+    assert.equal(log.persistent('a', PERSIST_MS), true)
+    assert.equal(log.note('a', PERSIST_MS), true)
+    log.clear('a')
+    assert.equal(log.persistent('a', PERSIST_MS * 2), false)
+  })
+})
+
+describe('pageTtl: срок страницы с дырой в каталоге', () => {
+  const limits = { short: 15, ttl: 300 }
+  it('быстрый сбой — 15 с, висит — минута', () => {
+    assert.equal(pageTtl([{ kind: 'upstream' }], limits), 15)
+    assert.equal(pageTtl([{ kind: 'timeout' }], limits), 60)
+  })
+  it('лимит ключа — не короче минуты и Retry-After (раньше — 15 с ровно при пустом ведре)', () => {
+    assert.equal(pageTtl([{ kind: 'rate' }], limits), 60)
+    assert.equal(pageTtl([{ kind: 'rate', retryAfter: 90 }], limits), 90)
+    assert.equal(pageTtl([{ kind: 'rate', retryAfter: 10_000 }], limits), 300)
+    assert.equal(pageTtl([{ kind: 'upstream' }, { kind: 'rate', retryAfter: 20 }], limits), 60)
+  })
+  it('отказ ключа или запроса и затянувшийся сбой — срок не трогаем', () => {
+    assert.equal(pageTtl([{ kind: 'refused' }], limits), null)
+    assert.equal(pageTtl([{ kind: 'upstream', persistent: true }], limits), null)
+    assert.equal(pageTtl([], limits), null)
+  })
+})
+
+describe('snapshotState: ok, unread и complete', () => {
+  const base = { listOk: true, truncated: false, listed: 3, products: 3, unread: [] as string[] }
+  it('всё прочитано — полный', () => {
+    assert.deepEqual(snapshotState(base), { ok: true, unread: [], complete: true })
+  })
+  it('одна карточка не прочитана — её slug в unread, снимок неполный', () => {
+    assert.deepEqual(snapshotState({ ...base, products: 2, unread: ['tulum'] }), {
+      ok: true,
+      unread: ['tulum'],
+      complete: false,
+    })
   })
   it('карточка 404 или без названия — товара нет, снимок полный', () => {
-    assert.deepEqual(snapshotState({ ...base, products: 2, missed: 0 }), { ok: true, complete: true })
+    assert.deepEqual(snapshotState({ ...base, products: 2 }), { ok: true, unread: [], complete: true })
   })
-  it('список не дочитан или ни одной карточки — не ok и не полный', () => {
-    assert.deepEqual(snapshotState({ ...base, listOk: false }), { ok: false, complete: false })
-    assert.deepEqual(snapshotState({ ...base, products: 0, missed: 3 }), { ok: false, complete: false })
+  it('список не дочитан или ответил не списком — судить не о чем: unread null', () => {
+    assert.deepEqual(snapshotState({ ...base, listOk: false }), { ok: false, unread: null, complete: false })
   })
-  it('пустой каталог, прочитанный целиком, — полный', () => {
-    assert.deepEqual(snapshotState({ ...base, listed: 0, products: 0 }), { ok: true, complete: true })
+  it('ни одной карточки — не ok, но список прочитан: несчитанные известны поштучно', () => {
+    assert.deepEqual(snapshotState({ ...base, products: 0, unread: ['a', 'b', 'c'] }), {
+      ok: false,
+      unread: ['a', 'b', 'c'],
+      complete: false,
+    })
   })
-  it('товаров больше потолка витрины — хвоста не видели, не полный', () => {
-    assert.deepEqual(snapshotState({ ...base, truncated: true }), { ok: true, complete: false })
+  it('пустой список — «товаров нет», но не полный: корзины по нему не чистятся (раньше чистились все)', () => {
+    assert.deepEqual(snapshotState({ ...base, listed: 0, products: 0 }), { ok: true, unread: null, complete: false })
+  })
+  it('товаров больше потолка витрины — хвоста не видели, судить не о чем', () => {
+    assert.deepEqual(snapshotState({ ...base, truncated: true }), { ok: true, unread: null, complete: false })
   })
 })
 
-describe('purgeAgainst: корзина чистится только по полному снимку', () => {
+describe('slugFate: что снимок знает о товаре', () => {
+  const snap = { products: [{ slug: 'dune' }], unread: ['tulum'] }
+  it('в каталоге — read; карточка не прочитана — unread; иначе — gone', () => {
+    assert.equal(slugFate(snap, 'dune'), 'read')
+    assert.equal(slugFate(snap, 'tulum'), 'unread')
+    assert.equal(slugFate(snap, 'old'), 'gone')
+  })
+  it('список не прочитан — о любом товаре судить нельзя', () => {
+    assert.equal(slugFate({ products: [], unread: null }, 'old'), 'unread')
+  })
+})
+
+describe('purgeAgainst: корзина чистится по прочитанному, несчитанное хранится', () => {
   const products = [{ id: 'dune', variants: [{ sku: 'DUNE-1' }] }]
   const raw = JSON.stringify({
     cart: [
       { id: 'dune', variant: 'DUNE-1', qty: 1 },
       { id: 'tulum', variant: 'TLM-11C', qty: 2 },
+      { id: 'old', variant: 'OLD-1', qty: 1 },
     ],
-    favorites: ['dune', 'tulum'],
+    favorites: ['dune', 'tulum', 'old'],
   })
-  const read = (known: typeof products | null) =>
-    parseStore(raw, { currencies: CURRENCIES, countries: ['RU'], known, promo: () => null })
+  const read = (catalog: { products: typeof products; unread: string[] | null }) => {
+    const purge = purgeAgainst(catalog)
+    return parseStore(raw, {
+      currencies: CURRENCIES,
+      countries: ['RU'],
+      known: purge?.products ?? null,
+      keep: purge?.keep,
+      promo: () => null,
+    })
+  }
 
-  it('неполный снимок — сверять не с чем: строки и избранное целы', () => {
-    const s = read(purgeAgainst({ products, complete: false }))
-    assert.equal(s?.cart.length, 2)
+  it('карточка tulum не прочитана — tulum хранится, снятый old уходит (раньше не уходил ни у кого)', () => {
+    const s = read({ products, unread: ['tulum'] })
+    assert.deepEqual(s?.cart.map((l) => l.id), ['dune', 'tulum'])
     assert.deepEqual(s?.favorites, ['dune', 'tulum'])
   })
-  it('полный — снятый товар уходит из корзины и избранного', () => {
-    const s = read(purgeAgainst({ products, complete: true }))
+  it('всё прочитано — уходит всё, чего нет', () => {
+    const s = read({ products, unread: [] })
     assert.deepEqual(s?.cart.map((l) => l.id), ['dune'])
     assert.deepEqual(s?.favorites, ['dune'])
+  })
+  it('список не прочитан — сверять не с чем: всё цело', () => {
+    const s = read({ products, unread: null })
+    assert.equal(s?.cart.length, 3)
+    assert.deepEqual(s?.favorites, ['dune', 'tulum', 'old'])
   })
 })
 

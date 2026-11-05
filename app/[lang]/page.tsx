@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { CONTENT } from '@/lib/content'
 import { isLocale } from '@/lib/i18n'
-import { getCatalog } from '@/lib/admik-catalog'
+import { getCatalog, shortenForGaps } from '@/lib/admik-catalog'
 import { Header } from '@/components/site/Header'
 import { Footer } from '@/components/site/Footer'
 import { Hero } from '@/components/site/Hero'
@@ -43,7 +43,10 @@ export default async function HomePage({ params }: { params: Promise<{ lang: str
   const { lang } = await params
   if (!isLocale(lang)) notFound()
   const t = CONTENT[lang]
-  const { products, ok } = await getCatalog(lang)
+  const catalog = await getCatalog(lang)
+  const { products, ok } = catalog
+  // Дыра в каталоге — на главной видна (сетка, образы): срок страницы короче.
+  await shortenForGaps(catalog)
 
   /* Витрина главной — первые четыре по порядку «популярных»: сначала хиты,
      которые владелец отметил в админке, дальше её собственный порядок. */

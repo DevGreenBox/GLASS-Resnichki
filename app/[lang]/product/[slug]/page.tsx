@@ -4,7 +4,8 @@ import { notFound } from 'next/navigation'
 import { CONTENT, BRAND, BRAND_SUB, MAKER, fillFree } from '@/lib/content'
 import { DEFAULT_LOCALE, LOCALES, isLocale, formatAmount, formatLength, type Locale } from '@/lib/i18n'
 import { bySlug, inStock, isSet, productLd } from '@/lib/catalog'
-import { getCatalog } from '@/lib/admik-catalog'
+import { getCatalog, shortenForGaps } from '@/lib/admik-catalog'
+import { slugFate } from '@/lib/catalog-snapshot'
 import { getFreeDelivery, getSeller } from '@/lib/admik-seller'
 import { Header } from '@/components/site/Header'
 import { Footer } from '@/components/site/Footer'
@@ -92,12 +93,18 @@ export default async function ProductPage({
 }) {
   const { lang, slug } = await params
   if (!isLocale(lang)) notFound()
-  const { products, complete } = await getCatalog(lang)
+  const catalog = await getCatalog(lang)
+  const { products } = catalog
   const product = bySlug(products, slug)
   if (!product) {
-    // Каталог неполный — этот товар могли просто не дочитать (аудит E-05):
-    // 404 выбросил бы живой товар из индекса на срок кэша страницы.
-    if (!complete) return <Unavailable lang={lang} />
+    // Карточку этого товара (или весь список) не дочитали (аудит E-05): 404
+    // выбросил бы живой товар из индекса на срок кэша страницы. Страница —
+    // «каталог недоступен» и живёт в кэше коротко (`shortenForGaps`). Снят —
+    // 404, даже если не дочитана чья-то чужая карточка (пачка 9а+).
+    if (slugFate(catalog, slug) === 'unread') {
+      await shortenForGaps(catalog, slug)
+      return <Unavailable lang={lang} />
+    }
     notFound()
   }
 

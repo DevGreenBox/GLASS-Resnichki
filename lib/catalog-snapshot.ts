@@ -1,46 +1,145 @@
 /**
- * Полнота снимка каталога (аудит E-05): правила без сети и без React — их
- * исполняет `node --test`, а берут `lib/admik-catalog` (сервер) и
- * `StoreProvider` через `lib/store-sync` (браузер).
+ * Полнота снимка каталога (аудит E-05, пачка 9а+): правила без сети и без
+ * React — их исполняет `node --test`, а берут `lib/admik-catalog` (сервер),
+ * ручки расчёта и заказа (`lib/checkout-items`) и `StoreProvider` (браузер).
  *
  * «Не прочитали» и «не продаётся» — разные беды. Карточка, которую админка не
- * отдала (таймаут, перезапуск, 502, лимит ключа), — это дыра в нашем знании, а
- * не снятый товар. Раньше снимок с такой дырой выходил с `ok: true`, и корзина
- * с избранным у каждой, кто открыл страницу в это окно, теряли эту позицию
- * навсегда: `StoreProvider` выбрасывал её и сразу записывал урезанное
- * хранилище. Теперь у снимка есть признак полноты, и чистить хранилище можно
- * только по полному.
+ * отдала (таймаут, перезапуск, 502, лимит ключа), — дыра в нашем знании, а не
+ * снятый товар. Раньше снимок с такой дырой выходил с `ok: true`, и корзина с
+ * избранным у каждой, кто открыл страницу в это окно, теряли эту позицию
+ * навсегда.
+ *
+ * Дыра считается поштучно (`unread` — slug-и несчитанных карточек), а не одним
+ * признаком на весь снимок: одна постоянно падающая карточка не должна
+ * выключать чистку корзин от действительно снятых товаров, 404 их карточек и
+ * «снято с продажи» в заказе — у всех и навсегда.
  */
 
+/* ─── Почему не прочитали ─────────────────────────────────────────────── */
+
 /**
- * Карточка не прочитана: админка не ответила или ответила отказом, кроме 404.
+ * Карточка или страница списка не прочитана — и почему; `null` — прочитана
+ * (или ответ по существу: 404, товара нет).
  *
- * 404 — товара в админке нет: его сняли с продажи или удалили, а список ещё
- * помнит (список и карточки живут в кэше каждый своим сроком). Это ответ по
- * существу, как и карточка без slug или названия, — витрине нечего показать,
- * и такой товар «не продаётся». Ответ 200 без тела — не ответ: читать нечего.
+ * - `upstream` — сбой связи без таймаута или 5xx админки, а также 200 без
+ *   нужного тела: быстрый сбой, второй запрос сразу может пройти.
+ * - `timeout` — админка не ответила за время ожидания: висит. Второй запрос
+ *   повис бы так же и удвоил бы ожидание страницы.
+ * - `rate` — лимит ключа витрины (429): второй запрос в этом окне —
+ *   гарантированный второй 429, и он сжигает то же ведро чтения, из которого
+ *   живут расчёт корзины, подсказки, пункты выдачи и статус заказа.
+ * - `refused` — отказ по существу запроса: 401/403 (ключ разъехался, модуль
+ *   выключен), 400. Повтор ничего не изменит.
+ *
+ * 404 — товара в админке нет: его сняли или удалили, а список ещё помнит
+ * (список и карточки живут в кэше каждый своим сроком). Это ответ, а не дыра.
+ * `valid` — годится ли тело ответа 200: у карточки — не пусто, у страницы
+ * списка — массив.
  */
-export function cardMissed(res: { ok: boolean; code?: string; data?: unknown }): boolean {
-  if (!res.ok) return res.code !== 'not-found'
-  return res.data === null || res.data === undefined
+export type Miss = { kind: 'upstream' | 'timeout' | 'rate' | 'refused'; retryAfter?: number }
+
+export function missOf(
+  res: { ok: boolean; code?: string; data?: unknown; timedOut?: boolean; retryAfter?: number },
+  valid: (data: unknown) => boolean = (d) => d !== null && d !== undefined,
+): Miss | null {
+  if (res.ok) return valid(res.data) ? null : { kind: 'upstream' }
+  switch (res.code) {
+    case 'not-found':
+      return null
+    case 'upstream':
+      return { kind: res.timedOut ? 'timeout' : 'upstream' }
+    case 'rate':
+      return { kind: 'rate', ...(res.retryAfter ? { retryAfter: res.retryAfter } : {}) }
+    default:
+      return { kind: 'refused' }
+  }
 }
+
+/** Повторять сразу — только быстрый сбой связи, и только пока он не затянулся. */
+export function retryNow(miss: Miss, persistent: boolean): boolean {
+  return miss.kind === 'upstream' && !persistent
+}
+
+/**
+ * Сбой одного и того же адреса подряд — с какого момента (в памяти процесса).
+ * Затянувшийся (`PERSIST_MS`) сбой — уже не «моргнула админка», а поломка
+ * одной карточки: её больше не повторяют сразу и по ней не укорачивают срок
+ * страниц (`pageTtl`) — иначе одна сломанная карточка навсегда держала бы
+ * страницы на перерисовке раз в 15 с.
+ */
+export const PERSIST_MS = 10 * 60_000
+
+export class MissLog {
+  private since = new Map<string, number>()
+  /** Сбой адреса `key` в `now`; затянулся ли он. */
+  note(key: string, now: number): boolean {
+    const first = this.since.get(key) ?? now
+    this.since.set(key, first)
+    return now - first >= PERSIST_MS
+  }
+  /** Сбой затянулся, если он сейчас повторится. */
+  persistent(key: string, now: number): boolean {
+    const first = this.since.get(key)
+    return first !== undefined && now - first >= PERSIST_MS
+  }
+  /** Адрес прочитан — счёт сбоев с нуля. */
+  clear(key: string): void {
+    this.since.delete(key)
+  }
+}
+
+/**
+ * Срок ISR страницы, на которой видна дыра в каталоге, в секундах; `null` —
+ * срок не трогать (как у каталога, `ttl`).
+ *
+ * - быстрый сбой (`upstream`) — 15 с (`short`): следующая перерисовка, скорее
+ *   всего, прочитает;
+ * - админка висит (`timeout`) — минута: перерисовка раз в 15 с ждала бы те же
+ *   12 с и держала бы потоки;
+ * - лимит ключа (`rate`) — не короче минуты и не короче `Retry-After`: раньше
+ *   все страницы уходили на 15 с ровно тогда, когда ведро чтения пусто;
+ * - отказ по существу (`refused`) и затянувшийся сбой — срок не трогаем: ни
+ *   ключ, ни сломанная карточка от частой перерисовки не починятся.
+ *
+ * Сбоев несколько — берётся самый длинный срок (не мельче самой осторожной
+ * причины), но не длиннее срока каталога.
+ */
+export function pageTtl(
+  misses: readonly (Miss & { persistent?: boolean })[],
+  limits: { short: number; ttl: number },
+): number | null {
+  let out: number | null = null
+  for (const m of misses) {
+    if (m.persistent) continue
+    const sec =
+      m.kind === 'upstream' ? limits.short : m.kind === 'timeout' ? 60 : m.kind === 'rate' ? Math.max(60, m.retryAfter ?? 0) : null
+    if (sec !== null) out = Math.max(out ?? 0, sec)
+  }
+  return out === null ? null : Math.min(out, limits.ttl)
+}
+
+/* ─── Снимок ──────────────────────────────────────────────────────────── */
 
 export type SnapshotState = {
   /** Знаем ли мы состав каталога хоть как-то: список прочитан и в нём что-то нашлось. */
   ok: boolean
   /**
-   * Снимок полный: список прочитан целиком, не обрезан потолком витрины, и ни
-   * одна карточка не пропала из-за сбоя. Только по такому снимку можно сказать
-   * «этого товара больше нет».
+   * Несчитанные карточки (slug-и) — или `null`, если список сам не прочитан
+   * целиком: не ответил, ответил не списком, обрезан потолком витрины или пуст.
+   * Тогда судить о составе каталога нечем вовсе. Пустой список — тоже `null`:
+   * «в магазине ни одного товара» скорее сбой админки, чем правда, и корзины по
+   * нему не чистятся.
    */
+  unread: string[] | null
+  /** Список прочитан целиком и все карточки прочитаны (`unread` пуст). */
   complete: boolean
 }
 
 /**
- * `listOk` — список прочитан до конца; `truncated` — в админке товаров больше,
- * чем витрина держит (`CATALOG_MAX`), и хвост мы не видели; `listed` — сколько
- * slug-ов в списке; `products` — сколько из них стали товарами витрины;
- * `missed` — сколько карточек не прочитано (`cardMissed`).
+ * `listOk` — список прочитан до конца и каждая страница — массив; `truncated` —
+ * товаров больше, чем витрина держит (`CATALOG_MAX`), и хвост мы не видели;
+ * `listed` — сколько slug-ов в списке; `products` — сколько из них стали
+ * товарами витрины; `unread` — slug-и несчитанных карточек.
  *
  * `ok` — как и раньше: список прочитан, но ни одной карточки — для витрины
  * это та же беда связи, что и неотвеченный список.
@@ -50,19 +149,41 @@ export function snapshotState(args: {
   truncated: boolean
   listed: number
   products: number
-  missed: number
+  unread: readonly string[]
 }): SnapshotState {
   const ok = args.listOk && (args.products > 0 || args.listed === 0)
-  return { ok, complete: ok && !args.truncated && args.missed === 0 }
+  const known = args.listOk && !args.truncated && args.listed > 0
+  const unread = known ? [...args.unread] : null
+  return { ok, unread, complete: unread !== null && unread.length === 0 }
 }
 
 /**
- * С каким каталогом сверять хранилище при чтении. `null` — сверять не с чем:
- * снимок неполный, и строки корзины и избранного хранятся как есть, пока
- * следующая страница не придёт с полным.
+ * Что известно о товаре по снимку: `read` — он в каталоге; `unread` — его
+ * карточку не прочитали или не прочитан сам список: судить нельзя; `gone` —
+ * список прочитан, карточки прочитаны, а товара нет — снят.
+ *
+ * Только `gone` даёт право на 404 карточки, «снято с продажи» в заказе и
+ * чистку корзины.
  */
-export function purgeAgainst<T>(catalog: { products: T[]; complete: boolean }): T[] | null {
-  return catalog.complete ? catalog.products : null
+export function slugFate(
+  snapshot: { products: readonly { slug: string }[]; unread: readonly string[] | null },
+  slug: string,
+): 'read' | 'unread' | 'gone' {
+  if (snapshot.products.some((p) => p.slug === slug)) return 'read'
+  if (snapshot.unread === null || snapshot.unread.includes(slug)) return 'unread'
+  return 'gone'
+}
+
+/**
+ * С чем сверять хранилище при чтении: товары и slug-и, которые надо сохранить
+ * как есть (несчитанные). `null` — сверять не с чем: список не прочитан, и
+ * строки корзины и избранного хранятся как есть.
+ */
+export function purgeAgainst<T>(catalog: {
+  products: T[]
+  unread: readonly string[] | null
+}): { products: T[]; keep: readonly string[] } | null {
+  return catalog.unread === null ? null : { products: catalog.products, keep: catalog.unread }
 }
 
 /**
@@ -72,7 +193,7 @@ export function purgeAgainst<T>(catalog: { products: T[]; complete: boolean }): 
  * По полному снимку чистка уже выбросила строки без товара, и сказать нечего.
  * По неполному: ни одной нечего показать — `lost` («каталог недоступен», а не
  * «корзина пуста», аудит A-19); части — `unread` («часть товаров не
- * загрузилась, они сохранены»: иначе заказ молча ушёл бы без них).
+ * загрузилась, они сохранены»: оформление ждёт, пока загрузятся).
  */
 export function cartGap(cart: number, shown: number, complete: boolean): 'lost' | 'unread' | null {
   if (complete || shown >= cart) return null

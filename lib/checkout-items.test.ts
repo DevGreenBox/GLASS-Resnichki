@@ -47,27 +47,34 @@ describe('parseItems: позиции из тела запроса', () => {
 })
 
 describe('itemsRefusal: что ответить ручке', () => {
-  it('незнакомый slug по полному каталогу — 422 unavailable с slug-ами', () => {
-    assert.deepEqual(itemsRefusal({ ok: false, code: 'unknown', slugs: ['gone'] }, true), {
+  const fate = (map: Record<string, 'read' | 'unread' | 'gone'>) => (slug: string) => map[slug] ?? 'gone'
+  it('незнакомый slug, а список и карточки прочитаны — 422 unavailable с slug-ами', () => {
+    assert.deepEqual(itemsRefusal({ ok: false, code: 'unknown', slugs: ['gone'] }, fate({})), {
       code: 'unavailable',
       status: 422,
       slugs: ['gone'],
     })
   })
-  it('по неполному каталогу (E-05) — «магазин не ответил», а не «снято»', () => {
-    assert.deepEqual(itemsRefusal({ ok: false, code: 'unknown', slugs: ['gone'] }, false), {
+  it('карточку не дочитали (E-05) — «магазин не ответил», а не «снято»', () => {
+    assert.deepEqual(itemsRefusal({ ok: false, code: 'unknown', slugs: ['tulum'] }, fate({ tulum: 'unread' })), {
       code: 'upstream',
       status: 502,
     })
   })
+  it('9а+: снятый рядом с несчитанной — «снято» про снятый (раньше одна сломанная карточка давала 502 на всё)', () => {
+    assert.deepEqual(
+      itemsRefusal({ ok: false, code: 'unknown', slugs: ['tulum', 'gone'] }, fate({ tulum: 'unread' })),
+      { code: 'unavailable', status: 422, slugs: ['gone'] },
+    )
+  })
   it('тело не той формы — 400, как и было', () => {
-    assert.deepEqual(itemsRefusal({ ok: false, code: 'bad-request' }, true), { code: 'bad-request', status: 400 })
+    assert.deepEqual(itemsRefusal({ ok: false, code: 'bad-request' }, fate({})), { code: 'bad-request', status: 400 })
   })
 })
 
 describe('goneRefusal: «сняты с продажи» в проверке промокода корзины (пачка 9б)', () => {
   it('422 unavailable — slug-и снятых позиций, а не «магазин не ответил»', () => {
-    const refusal = itemsRefusal({ ok: false, code: 'unknown', slugs: ['gone-lash'] }, true)
+    const refusal = itemsRefusal({ ok: false, code: 'unknown', slugs: ['gone-lash'] }, () => 'gone')
     // Тело — как у errJson ручки расчёта (lib/admik).
     assert.deepEqual(goneRefusal({ error: refusal.code, slugs: refusal.slugs }), ['gone-lash'])
   })

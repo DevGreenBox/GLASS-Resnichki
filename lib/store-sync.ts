@@ -91,7 +91,9 @@ const QTY_MAX = 99
  *   переводится на slug админки. Две строки, сошедшиеся на одном товаре и
  *   варианте, сливаются в одну: иначе в корзине две одинаковые строки с
  *   одним ключом. Каталога нет (админка не ответила) — сверять не с чем, и
- *   строки хранятся как есть.
+ *   строки хранятся как есть. Товары из `keep` — их карточки не прочитаны
+ *   (пачка 9а+): строки и избранное с этими slug-ами хранятся как есть, а не
+ *   выбрасываются как снятые.
  * - Промокод разбирает `promo` (`storedPromo`): своих правил у этого файла нет.
  *
  * Импорты здесь только типовые: списки и разбор промокода приходят
@@ -103,6 +105,8 @@ export function parseStore(
     currencies: readonly string[]
     countries: readonly string[]
     known: readonly KnownProduct[] | null
+    /** Slug-и товаров, чьи карточки не прочитаны: такие строки не сверяются. */
+    keep?: readonly string[]
     promo: (raw: unknown) => string | null
   },
 ): StoredState | null {
@@ -115,6 +119,7 @@ export function parseStore(
   if (!s || typeof s !== 'object' || Array.isArray(s)) return null
   const o = s as Record<string, unknown>
   const { known } = opts
+  const keep = opts.keep ?? []
 
   // Товар по ключу строки: slug админки или прежний ключ — артикул варианта.
   const find = (key: string) => known?.find((p) => p.id === key || p.variants.some((v) => v.sku === key))
@@ -127,7 +132,7 @@ export function parseStore(
     if (typeof id !== 'string' || !id || typeof variant !== 'string' || !variant) continue
     if (!Number.isInteger(n) || n <= 0) continue
     let line: StoredLine = { id, variant, qty: Math.min(QTY_MAX, n) }
-    if (known) {
+    if (known && !keep.includes(id)) {
       const p = find(id) ?? known.find((x) => x.variants.some((v) => v.sku === variant))
       if (!p || !p.variants.some((v) => v.sku === variant)) continue
       line = { ...line, id: p.id }
@@ -140,7 +145,7 @@ export function parseStore(
   const favorites: string[] = []
   for (const id of Array.isArray(o.favorites) ? o.favorites : []) {
     if (typeof id !== 'string' || !id) continue
-    const key = known ? find(id)?.id : id
+    const key = known && !keep.includes(id) ? find(id)?.id : id
     if (key && !favorites.includes(key)) favorites.push(key)
   }
 

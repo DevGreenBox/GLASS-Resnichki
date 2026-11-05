@@ -71,8 +71,9 @@ export function StoreProvider({ locale, children }: { locale: Locale; children: 
      нет — и чистить нечем: иначе первая же недоступность админки опустошила бы
      корзины всем посетителям. То же — когда каталог неполный: список пришёл, а
      карточку одного товара админка не отдала, и этот товар не снят, а не
-     дочитан (аудит E-05). Поэтому чистка — только по полному снимку
-     (`purgeAgainst`, lib/catalog-snapshot). */
+     дочитан (аудит E-05). Поэтому строки несчитанных товаров хранятся как
+     есть, а остальное чистится по прочитанному списку; список не прочитан —
+     не чистится ничего (`purgeAgainst`, lib/catalog-snapshot). */
   const catalog = useCatalog()
   /** Последняя строка хранилища, которую вкладка прочитала или записала. */
   const seen = useRef<string | null>(null)
@@ -113,10 +114,12 @@ export function StoreProvider({ locale, children }: { locale: Locale; children: 
        slug товара в админке. По артикулу варианта старые строки находятся и
        переводятся на slug (`parseStore`); через несколько месяцев таких
        строк в хранилищах не останется. */
+    const purge = purgeAgainst(catalog)
     const s = parseStore(raw, {
       currencies: CURRENCIES,
       countries: COUNTRY_CODES,
-      known: purgeAgainst(catalog),
+      known: purge?.products ?? null,
+      keep: purge?.keep,
       promo: storedPromo,
     })
     if (!s) return false

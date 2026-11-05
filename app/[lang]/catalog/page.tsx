@@ -3,7 +3,7 @@ import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { CONTENT } from '@/lib/content'
 import { isLocale } from '@/lib/i18n'
-import { getCatalog } from '@/lib/admik-catalog'
+import { getCatalog, shortenForGaps } from '@/lib/admik-catalog'
 import { Header } from '@/components/site/Header'
 import { Footer } from '@/components/site/Footer'
 import { CatalogHero } from '@/components/site/CatalogHero'
@@ -59,7 +59,10 @@ export async function generateMetadata({
 export default async function CatalogPage({ params }: { params: Promise<{ lang: string }> }) {
   const { lang } = await params
   if (!isLocale(lang)) notFound()
-  const { products, ok } = await getCatalog(lang)
+  const catalog = await getCatalog(lang)
+  const { products, ok } = catalog
+  // Дыра в каталоге — сетка без части товаров: срок страницы короче.
+  await shortenForGaps(catalog)
   return (
     <>
       <Header lang={lang} />

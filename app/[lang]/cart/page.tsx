@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation'
+import { getCatalog, shortenForGaps } from '@/lib/admik-catalog'
 import { CONTENT } from '@/lib/content'
 import { isLocale } from '@/lib/i18n'
 import { Header } from '@/components/site/Header'
@@ -20,6 +21,9 @@ export async function generateMetadata({ params }: { params: Promise<{ lang: str
 export default async function CartPage({ params }: { params: Promise<{ lang: string }> }) {
   const { lang } = await params
   if (!isLocale(lang)) notFound()
+  // Каталог — из макета (React `cache`: второго запроса нет). Дыра в нём
+  // видна здесь же — строки без товара: срок страницы короче (пачка 9а+).
+  await shortenForGaps(await getCatalog(lang))
   return (
     <>
       <Header lang={lang} />
