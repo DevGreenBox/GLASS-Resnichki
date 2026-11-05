@@ -183,9 +183,13 @@ export function CheckoutView({
       return { ...l, product, info }
     })
     .filter((l): l is NonNullable<typeof l> => l !== null)
-  // Каталог неполный, и части строк нечего показать: заказ ушёл бы без них, а
-  // после него корзина очистилась бы вместе с ними. Говорим над формой (E-05).
+  // Каталог неполный, и части строк нечего показать (E-05). Заказ ушёл бы без
+  // них, поэтому он не уходит, пока они не загрузятся (пачка 9а+): над формой
+  // и у кнопки — почему, рядом — «Обновить страницу». Неполный каталог сюда
+  // доезжает и при мягком переходе: макет со своим снимком не перерисовывается,
+  // а `router.refresh()` перерисует его вместе с каталогом.
   const gap = cartGap(cart.length, rows.length, complete)
+  const reload = () => router.refresh()
 
   /* ─── Поля ────────────────────────────────────────────────────────────── */
 
@@ -779,6 +783,12 @@ export function CheckoutView({
       document.getElementById('co-promo-drop')?.focus()
       return
     }
+    // Часть корзины не загрузилась — заказ ушёл бы без неё (пачка 9а+).
+    // Почему — у кнопки, фокус — на «Обновить страницу».
+    if (gap === 'unread') {
+      document.getElementById('co-reload')?.focus()
+      return
+    }
     // Нечего отправлять, пока сервер не подтвердил состав и суммы — именно
     // этого выбора, а не прежнего: на экране в это время «Считаем…».
     if (!fresh || !choice || blocked) return
@@ -834,7 +844,9 @@ export function CheckoutView({
       // страница заказа откроется на нём, а не на языке браузера.
       saveOrder(order.number, order.accessToken, country, lang)
       setPlaced(order.number)
-      clear()
+      // Из корзины уходит то, что ушло в заказ (пачка 9а+): строка, которой
+      // в заказе не было, осталась бы потерянной вместе с ним.
+      clear(rows.map((l) => ({ id: l.id, variant: l.variant })))
       // Повтор по прежнему ключу, а заказ с тех пор поправлен: админка вернула
       // заказ с прежними данными (A-21 Б). Не в банк и не на «заказ принят» —
       // на страницу заказа: там видно, что именно заказано, сказано, что
@@ -961,15 +973,17 @@ export function CheckoutView({
   // что делать (A-08); до нажатия причина стоит под полем промокода.
   const notice = sendError
     ? errorText(sendError, sendWait)
-    : quoteError
-      ? quoteText
-      : submitted && promoRefusedText
-        ? promoRefusedText
-        : deliveryUnknown
-          ? c.deliveryUnknown
-          : blocked
-            ? issueText
-            : ''
+    : submitted && gap === 'unread'
+      ? t.cart.partial
+      : quoteError
+        ? quoteText
+        : submitted && promoRefusedText
+          ? promoRefusedText
+          : deliveryUnknown
+            ? c.deliveryUnknown
+            : blocked
+              ? issueText
+              : ''
 
   // Вариант позиции словами: «11 мм · C». Тот же — в составе заказа и в письме
   // менеджеру. Неуказанного в админке в нём нет: «микс 8–14 мм», а не
@@ -1530,7 +1544,7 @@ export function CheckoutView({
                 type="submit"
                 className="btn mt-6 w-full"
                 disabled={sending}
-                aria-disabled={!sending && calculating ? true : undefined}
+                aria-disabled={!sending && (calculating || gap === 'unread') ? true : undefined}
               >
                 {sending
                   ? c.sending
@@ -1552,7 +1566,11 @@ export function CheckoutView({
             >
               {notice}
             </p>
-            {canRetry ? (
+            {gap === 'unread' ? (
+              <button id="co-reload" type="button" className="lnk tap t-label mt-2" onClick={reload}>
+                {t.cart.refresh}
+              </button>
+            ) : canRetry ? (
               <button type="button" className="lnk tap t-label mt-2" onClick={retryQuote}>
                 {c.status.retry}
               </button>

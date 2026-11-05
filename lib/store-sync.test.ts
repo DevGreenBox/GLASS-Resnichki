@@ -6,8 +6,9 @@
 
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { STORE_KEY, parseStore, rereadStore } from './store-sync.ts'
-import { COUNTRIES, CURRENCIES } from './i18n.ts'
+import { STORE_KEY, dropSent, parseStore, rereadStore } from './store-sync.ts'
+import { COUNTRIES, CURRENCIES, LOCALES } from './i18n.ts'
+import { CONTENT } from './content.ts'
 import { storedPromo } from './checkout-pay.ts'
 
 /** Корзина до оформления — её помнит страница, замороженная в bfcache. */
@@ -166,4 +167,35 @@ describe('parseStore: испорченное или старое хранили�
     assert.equal(parse({ regionAsked: 'нет' })?.regionAsked, true)
     assert.equal(parse({})?.regionAsked, true)
   })
+})
+
+describe('dropSent: после заказа уходит только отправленное (пачка 9а+)', () => {
+  const cart = [
+    { id: 'dune', variant: 'DUNE-1', qty: 1 },
+    { id: 'dune', variant: 'DUNE-2', qty: 2 },
+    { id: 'tulum', variant: 'TLM-11C', qty: 1 },
+  ]
+  it('несчитанная строка, которой в заказе не было, остаётся (раньше заказ уносил всю корзину)', () => {
+    assert.deepEqual(dropSent(cart, [{ id: 'dune', variant: 'DUNE-1' }, { id: 'dune', variant: 'DUNE-2' }]), [
+      { id: 'tulum', variant: 'TLM-11C', qty: 1 },
+    ])
+  })
+  it('вариант — отдельная строка: другой вариант того же товара остаётся', () => {
+    assert.deepEqual(
+      dropSent(cart, [{ id: 'dune', variant: 'DUNE-1' }]).map((l) => l.variant),
+      ['DUNE-2', 'TLM-11C'],
+    )
+  })
+  it('ушло всё — корзина пуста', () => {
+    assert.deepEqual(dropSent(cart, cart), [])
+  })
+})
+
+describe('тексты недогруженной корзины (пачка 9а+)', () => {
+  for (const lang of LOCALES) {
+    it(`${lang}: почему заказ ждёт и чем обновить`, () => {
+      assert.ok(CONTENT[lang].cart.partial.trim())
+      assert.ok(CONTENT[lang].cart.refresh.trim())
+    })
+  }
 })

@@ -351,9 +351,12 @@ type Dict = {
     /**
      * Каталог прочитан не целиком (аудит E-05), и части строк корзины нечего
      * показать: они не сняты и не пропали, а не загрузились — в корзине и на
-     * оформлении, над списком.
+     * оформлении. Оформление при этом заказ не отправляет: ушёл бы без них
+     * (пачка 9а+). Рядом — кнопка `refresh`.
      */
     partial: string
+    /** «Обновить страницу» — перечитать каталог, когда часть корзины не загрузилась. */
+    refresh: string
   }
   /**
    * Оформление заказа. Суммы в этом разделе приходят от сервера — витрина их
@@ -981,7 +984,9 @@ const ru: Dict = {
     country: 'Страна',
     shippingManual: 'Через менеджера',
     pricePending: 'Прайс витрины ещё не проставлен — итог здесь не считается. Цену и доставку посчитает магазин при оформлении.',
-    partial: 'Часть товаров корзины сейчас не загрузилась — они сохранены и вернутся. Обновите страницу через минуту, прежде чем оформлять.',
+    partial:
+      'Часть товаров корзины сейчас не загрузилась — они сохранены. Оформить заказ можно, когда загрузятся все: обновите страницу через минуту.',
+    refresh: 'Обновить страницу',
   },
   checkout: {
     title: 'Оформление заказа',
@@ -1503,7 +1508,9 @@ const en: Dict = {
     country: 'Country',
     shippingManual: 'Via our manager',
     pricePending: 'Storefront prices are not in yet, so the total is not shown here. The shop calculates price and shipping at checkout.',
-    partial: 'Some items in your cart did not load just now — they are saved and will be back. Refresh the page in a minute before placing the order.',
+    partial:
+      'Some items in your cart did not load just now — they are saved. You can place the order once they all load: refresh the page in a minute.',
+    refresh: 'Refresh the page',
   },
   checkout: {
     title: 'Checkout',
@@ -2031,7 +2038,8 @@ const ar: Dict = {
     country: 'الدولة',
     shippingManual: 'عبر مدير المتجر',
     pricePending: 'لم تُدرج أسعار الواجهة بعد، لذا لا يظهر الإجمالي هنا. يحسب المتجر السعر والشحن عند إتمام الطلب.',
-    partial: 'لم يُحمَّل بعض منتجات سلتكِ الآن — وهي محفوظة وستعود. حدِّثي الصفحة بعد دقيقة قبل إتمام الطلب.',
+    partial: 'لم يُحمَّل بعض منتجات سلتكِ الآن — وهي محفوظة. يمكنكِ إتمام الطلب عندما تُحمَّل كلها: حدِّثي الصفحة بعد دقيقة.',
+    refresh: 'حدِّثي الصفحة',
   },
   checkout: {
     title: 'إتمام الطلب',

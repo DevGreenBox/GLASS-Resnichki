@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { COUNTRIES, CURRENCIES, type Currency, type Locale, pickCountry, shownPrice } from '@/lib/i18n'
 import { useCatalog } from '@/components/CatalogProvider'
-import { STORE_KEY, parseStore, rereadStore, type StoreSignal } from '@/lib/store-sync'
+import { STORE_KEY, dropSent, parseStore, rereadStore, type StoreSignal } from '@/lib/store-sync'
 import { storedPromo } from '@/lib/checkout-pay'
 import { purgeAgainst } from '@/lib/catalog-snapshot'
 
@@ -40,8 +40,12 @@ type Store = {
   add: (id: string, variant: string, qty?: number) => void
   setQty: (id: string, variant: string, qty: number) => void
   remove: (id: string, variant: string) => void
-  /** Корзина опустошается после оформления заказа. */
-  clear: () => void
+  /**
+   * После заказа: `sent` — строки, ушедшие в заказ, — уходят из корзины, а
+   * остальные (несчитанные, которых в заказе не было) остаются; без `sent` —
+   * корзина целиком.
+   */
+  clear: (sent?: readonly { id: string; variant: string }[]) => void
   toggleFavorite: (id: string) => void
   setCurrency: (c: Currency) => void
   /** Регион подтверждён покупателем. */
@@ -248,9 +252,13 @@ export function StoreProvider({ locale, children }: { locale: Locale; children: 
    * Вместе с позициями снимается и промокод: он относится к той корзине,
    * которой больше нет, и в следующей оказался бы применён молча — покупатель
    * увидел бы скидку, которой не просил, а сервер бы её не подтвердил.
+   *
+   * Уходят только отправленные строки (`dropSent`, пачка 9а+): строка,
+   * которой в заказе не было (её карточка не прочиталась), остаётся в корзине,
+   * а не пропадает вместе с заказом.
    */
-  const clear = useCallback(() => {
-    setCart([])
+  const clear = useCallback((sent?: readonly { id: string; variant: string }[]) => {
+    setCart((c) => (sent ? dropSent(c, sent) : []))
     setPromo(null)
   }, [])
 

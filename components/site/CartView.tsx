@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import Image from 'next/image'
+import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { CONTENT } from '@/lib/content'
 import {
@@ -70,6 +71,7 @@ export function CartView({ lang }: { lang: Locale }) {
   // Тексты промокода общие с оформлением: причины отказа, «Считаем…», сбой.
   const co = t.checkout
   const { products, complete } = useCatalog()
+  const router = useRouter()
   const { cart, setQty, remove, add, promo, applyPromo, clearPromo, price, currency, country, setCountry, ready } =
     useStore()
   // Удаление обратимо: диалог подтверждения на каждый товар раздражает,
@@ -290,9 +292,14 @@ export function CartView({ lang }: { lang: Locale }) {
 
       {undoStrip}
       {gap === 'unread' ? (
-        <p className="t-label mt-6 max-w-xl" role="status">
-          {t.cart.partial}
-        </p>
+        <div className="mt-6 max-w-xl" role="status">
+          <p className="t-label">{t.cart.partial}</p>
+          {/* Перечитать каталог: макет со снимком при мягком переходе не
+              перерисовывается, а `router.refresh()` перерисует (пачка 9а+). */}
+          <button type="button" className="lnk tap t-label mt-2" onClick={() => router.refresh()}>
+            {t.cart.refresh}
+          </button>
+        </div>
       ) : null}
 
       {/* До lg — одна колонка `grid-cols-1`, то есть minmax(0, 1fr): иначе

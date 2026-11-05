@@ -69,6 +69,19 @@ export type StoredState = {
 /** Товар каталога — ровно то, по чему сверяются строки корзины и избранного. */
 type KnownProduct = { id: string; variants: readonly { sku: string }[] }
 
+/**
+ * Корзина после заказа: уходят только отправленные строки (товар и вариант),
+ * остальные остаются. Раньше заказ опустошал корзину целиком — вместе со
+ * строками, которых в заказе не было: их карточки не прочитались, и на
+ * экране их не было (пачка 9а+, E-05).
+ */
+export function dropSent<L extends { id: string; variant: string }>(
+  cart: readonly L[],
+  sent: readonly { id: string; variant: string }[],
+): L[] {
+  return cart.filter((l) => !sent.some((s) => s.id === l.id && s.variant === l.variant))
+}
+
 /** Больше 99 штук одной позиции корзина не держит — как «+» и `add`. */
 const QTY_MAX = 99
 
