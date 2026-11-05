@@ -1,31 +1,25 @@
 /**
  * Записи блога: откуда берутся.
  *
- * Источников два, и это не дублирование.
+ * Источник один — Storefront API админки Admik (`ADMIK_BLOG_URL`): туда клиент
+ * складывает записи вместе с товарами, в одном рабочем месте. Витрина ничего
+ * у себя не хранит.
  *
- * Основной — Storefront API админки Admik (`ADMIK_BLOG_URL`): туда клиент
- * складывает записи вместе с товарами, в одном рабочем месте. Витрина читает
- * их на каждый запрос и ничего у себя не хранит.
- *
- * Запасной — файл `blog.json` в `BLOG_DATA_DIR`. Он нужен ровно затем, чтобы
- * блог не исчезал, когда админка недоступна: её перезапуск или обновление не
- * должны ронять страницу до 500. Поэтому любая ошибка похода в Admik —
- * таймаут, 502, мусор в ответе — заканчивается чтением файла, а не
- * исключением.
- *
- * Писала файл встроенная админка витрины (`/[lang]/admin`). Она удалена
- * 04.11.2026 (аудит E-15): на проде её закрывал Caddy, а написанное ею сайт
- * показывал только при сбое Admik — записи давно ведутся в Admik. Файл
- * теперь только читается.
+ * Админка не ответила — лента пустая, и страница пишет «Пока пусто» (аудит
+ * E-14). Раньше на сбой (в том числе на холодном кэше после 2,5 с ожидания)
+ * лента молча бралась из файла `blog.json` прежней встроенной админки витрины
+ * (удалена 04.11.2026, E-15), а без файла — из трёх записей-заготовок с
+ * рамками «— ЗАГОЛОВОК ЗАПИСИ —»: покупатель видел либо старые записи, которые
+ * править некому, либо рамки. Прогретая лента от сбоя не пустеет: протухшую
+ * Next отдаёт сразу и обновляет в фоне, а неудачное обновление прежнюю не
+ * заменяет (в кэш данных кладётся только ответ 200).
  *
  * Все границы данных здесь обрезаны по длине и количеству. Записи приходят
- * из внешней системы и из файла: без ограничений один пост на сто тысяч
- * символов съедает память на каждый запрос страницы.
+ * из внешней системы: без ограничений один пост на сто тысяч символов съедает
+ * память на каждый запрос страницы.
  */
 
-import fs from 'node:fs'
-import path from 'node:path'
-import { EVENTS_POSTS, type Localized } from '@/lib/events'
+import type { Localized } from '@/lib/events'
 
 export type { Localized }
 
@@ -41,27 +35,11 @@ export type BlogBlock = { text: Localized; photos: BlogPhoto[] }
 
 export type BlogPost = {
   id: string
-  /** `YYYY-MM-DD` либо пусто. Пустую дату страница показывает прочерком. */
+  /** `YYYY-MM-DD` либо пусто. Без даты страница не рисует строку даты. */
   date: string
   title: Localized
   blocks: BlogBlock[]
 }
-
-/*
-  Каталог данных вне кода приложения: при выкатке `.next` и `server.js`
-  заменяются целиком, и всё, что лежало бы внутри, пропало бы вместе с ними.
-  На проде это `/opt/glass-data`, у разработчика — `.blog-data` в корне.
-*/
-const DATA_DIR = process.env.BLOG_DATA_DIR || path.join(process.cwd(), '.blog-data')
-const DATA_FILE = path.join(DATA_DIR, 'blog.json')
-
-/**
- * Кадры, которые загружала прежняя встроенная админка. На них ссылаются
- * записи файла, отдаёт их `/api/blog/media/[name]`.
- */
-export const UPLOAD_DIR = path.join(DATA_DIR, 'uploads')
-
-const EMPTY: Localized = { ru: '', en: '', ar: '' }
 
 /** Три языка и ничего больше: лишние ключи из входных данных отбрасываются. */
 function localized(value: unknown): Localized {
@@ -96,69 +74,6 @@ function photo(src: string, href: unknown, fit: unknown): BlogPhoto {
   return out
 }
 
-/**
- * Приведение того, что лежит в файле.
- *
- * Адреса кадров здесь ограничены своими каталогами (`/media` и
- * `/api/blog/media`): файл писала встроенная админка витрины, а она умела
- * загружать только туда. Ссылка на чужой хост в `src` означала бы, что файл
- * кто-то подменил, и такой кадр лучше не показывать вовсе.
- */
-function normalizePosts(value: unknown): BlogPost[] {
-  if (!Array.isArray(value)) return []
-  return value.slice(0, 200).map((item, index) => {
-    const raw = (item ?? {}) as Record<string, unknown>
-    const blocks = Array.isArray(raw.blocks) ? raw.blocks : []
-    return {
-      id: String(raw.id ?? `post-${index}-${Date.now().toString(36)}`).slice(0, 64),
-      date: String(raw.date ?? '').slice(0, 10),
-      title: localized(raw.title),
-      blocks: blocks.slice(0, 100).map((b) => {
-        const block = (b ?? {}) as Record<string, unknown>
-        const photos = Array.isArray(block.photos) ? block.photos : []
-        return {
-          text: localized(block.text ?? EMPTY),
-          photos: photos
-            .map((p) => {
-              const item = (p && typeof p === 'object' ? p : { src: p }) as Record<string, unknown>
-              return photo(String(item.src ?? ''), item.href, item.fit)
-            })
-            .filter((p) => /^\/(media|api\/blog\/media)\//.test(p.src))
-            .slice(0, 24),
-        }
-      }),
-    }
-  })
-}
-
-/**
- * Записи из файла. Если файла нет — заготовка из `lib/events.ts`.
- *
- * Пустой блог на боевом домене выглядит как недоделка, поэтому пока записей
- * не завели, страница показывает съёмки с рамками вместо текста.
- */
-export async function getPosts(): Promise<BlogPost[]> {
-  try {
-    const raw = await fs.promises.readFile(DATA_FILE, 'utf8')
-    return normalizePosts(JSON.parse(raw))
-  } catch {
-    return EVENTS_POSTS.map((p) => ({
-      id: p.id,
-      date: p.date,
-      title: { ...p.title },
-      blocks: [
-        {
-          text: { ...p.body },
-          photos: p.media.map((m) => ({
-            src: m.src,
-            ...(m.to ? { href: `/product/${m.to}` } : {}),
-          })),
-        },
-      ],
-    }))
-  }
-}
-
 const ADMIK_URL = process.env.ADMIK_BLOG_URL
 /*
   Admik пускает витрину только по ключу: вход по Origin закрыт 22.10.2026 —
@@ -176,12 +91,31 @@ const ADMIK_ORIGIN =
   рассылка со ссылкой на блог или обход ботом выжигали ключ у оформления
   заказа (аудит D-09). Блог меняется раз в дни — новая запись появится на
   сайте не позже чем через TTL. В кэш Next кладёт только ответ 200: отказ
-  админки запасные записи не закрепляет.
+  админки пустую ленту не закрепляет.
 */
 const BLOG_TTL = (() => {
   const raw = Number(process.env.ADMIK_CATALOG_TTL)
   return Number.isFinite(raw) && raw >= 0 ? Math.trunc(raw) : 300
 })()
+/*
+  Повтор после сбоя — как у каталога (lib/admik-catalog, `MISS_TTL`): сразу и
+  с коротким сроком. Срок здесь не ради неудачного ответа — его Next в кэш не
+  кладёт, — а ради двух других вещей. Next берёт срок страницы по самому
+  короткому `revalidate` среди её запросов: лента, пустая из-за сбоя, на
+  кэшируемой странице живёт секунды, а не пять минут (сама страница блога —
+  `force-dynamic` и не кэшируется вовсе). И ответ 200 без ленты (тело не JSON,
+  нет `data`) Next в кэш кладёт: с коротким сроком повтор считает его
+  протухшим уже через 15 с и перечитывает в фоне, а не держит TTL.
+*/
+const MISS_TTL = Math.min(BLOG_TTL, 15)
+/*
+  Ожидание ответа — не по скорости админки, а по терпению читателя: страница
+  рендерится на сервере, и пока ответа нет, в браузере пусто. Ждать приходится
+  только на холодном кэше (после перезапуска витрины): прогретая лента
+  отдаётся сразу, а протухшая — сразу же, с обновлением в фоне. С повтором
+  худший случай — 5 с, и только пока админка висит.
+*/
+const TIMEOUT_MS = 2500
 /*
   Admik отдаёт адреса кадров на своём домене, который смотрит в MinIO. Наружу
   MinIO не опубликован, поэтому путь переписывается на вход Caddy
@@ -198,10 +132,10 @@ function mediaUrl(url: string): string {
 /**
  * Запись в формате Storefront API → формат витрины.
  *
- * Фильтра по каталогу, как в `normalizePosts`, здесь нет и быть не может:
- * после подстановки `ADMIK_MEDIA_BASE` путь ведёт в `/admik-media`, а это
- * вход Caddy, а не наш каталог. Доверие тут основано на другом: адрес взят
- * из ответа Admik, к которому витрина ходит по петле на 127.0.0.1.
+ * Фильтра по своим каталогам у адреса кадра нет и быть не может: после
+ * подстановки `ADMIK_MEDIA_BASE` путь ведёт в `/admik-media`, а это вход
+ * Caddy, а не наш каталог. Доверие тут основано на другом: адрес взят из
+ * ответа Admik, к которому витрина ходит по петле на 127.0.0.1.
  */
 function fromAdmik(value: unknown): BlogPost {
   const raw = (value ?? {}) as Record<string, unknown>
@@ -229,34 +163,48 @@ function fromAdmik(value: unknown): BlogPost {
   }
 }
 
-/**
- * Записи для страницы блога: сначала Admik, при любой осечке — файл.
- *
- * Таймаут 2,5 секунды выбран не по скорости админки, а по терпению читателя:
- * страница рендерится на сервере, и пока ответа нет, в браузере пусто. Лучше
- * показать запасные записи через две секунды, чем настоящие через тридцать.
- * Ждать приходится только на холодном кэше: прогретая лента отдаётся сразу,
- * а протухшая — сразу же, с обновлением в фоне (`BLOG_TTL`).
- */
-export async function getBlogPosts(): Promise<BlogPost[]> {
-  if (!ADMIK_URL) return getPosts()
+/** Ответ админки: лента или почему её нет — для журнала. */
+type Feed = { ok: true; posts: BlogPost[] } | { ok: false; why: string }
+
+async function readFeed(url: string, revalidate: number): Promise<Feed> {
+  const abort = new AbortController()
+  // Ожидание — и на тело: зависшее посреди ответа тело страницу не держит.
+  const timer = setTimeout(() => abort.abort(), TIMEOUT_MS)
   try {
-    const abort = new AbortController()
-    const timer = setTimeout(() => abort.abort(), 2500)
-    const res = await fetch(ADMIK_URL, {
+    const res = await fetch(url, {
       headers: {
         Origin: ADMIK_ORIGIN,
         Accept: 'application/json',
         ...(ADMIK_KEY ? { 'X-Storefront-Key': ADMIK_KEY } : {}),
       },
-      next: { revalidate: BLOG_TTL, tags: ['blog'] },
+      next: { revalidate, tags: ['blog'] },
       signal: abort.signal,
     })
+    if (!res.ok) return { ok: false, why: `HTTP ${res.status}` }
+    const body = (await res.json()) as { data?: unknown } | null
+    // `data: []` — записей нет, это ответ; 200 без списка — сбой, а не «пусто».
+    if (!Array.isArray(body?.data)) return { ok: false, why: '200 без списка data' }
+    return { ok: true, posts: body.data.map(fromAdmik) }
+  } catch (err) {
+    return { ok: false, why: abort.signal.aborted ? `нет ответа за ${TIMEOUT_MS} мс` : String(err) }
+  } finally {
     clearTimeout(timer)
-    if (!res.ok) throw new Error(`admik blog ${res.status}`)
-    const body = (await res.json()) as { data?: unknown }
-    return (Array.isArray(body.data) ? body.data : []).map(fromAdmik)
-  } catch {
-    return getPosts()
   }
+}
+
+/**
+ * Записи для страницы блога. Админка не ответила и на повтор — пустой
+ * список: страница скажет «Пока пусто», а не покажет чужое (см. шапку файла).
+ * Без `ADMIK_BLOG_URL` (стенд, разработка) — тоже пусто.
+ */
+export async function getBlogPosts(): Promise<BlogPost[]> {
+  if (!ADMIK_URL) return []
+  const first = await readFeed(ADMIK_URL, BLOG_TTL)
+  if (first.ok) return first.posts
+  const again = await readFeed(ADMIK_URL, MISS_TTL)
+  if (again.ok) return again.posts
+  console.error(
+    `[blog] лента админки не прочитана (${first.why}; повтор: ${again.why}) — на странице «Пока пусто», следующий просмотр спросит снова`,
+  )
+  return []
 }

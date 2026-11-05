@@ -117,6 +117,8 @@ export default async function EventsPage({ params }: { params: Promise<{ lang: s
               <p className="t-body t-muted mt-4">{ui.lead}</p>
             </header>
 
+            {/* Пусто — и когда админка не ответила (lib/blog, аудит E-14):
+                «пока пусто» вместо старых записей из файла и рамок-заготовок. */}
             {posts.length === 0 ? (
               <p className="t-body t-muted mt-16">{ui.empty}</p>
             ) : (
