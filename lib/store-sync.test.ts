@@ -270,6 +270,11 @@ describe('молодые строки и отметки не чистятся (�
     assert.deepEqual(s?.favorites, ['new-lash'])
     assert.deepEqual(s?.favoritesAt, { 'new-lash': now - 60_000 })
   })
+  it('9а6: время добавления из будущего — не «молодая»: чистится, как без времени', () => {
+    const future = JSON.stringify({ cart: [{ id: 'gone-lash', variant: 'GL-1', qty: 1, at: now + 86_400_000 }] })
+    const s = parseStore(future, { ...opts, known: [LASH], keep: [], young })
+    assert.deepEqual(s?.cart, [])
+  })
   it('без young — как раньше: чистится всё, чего нет в прочитанном', () => {
     const s = parseStore(raw, { ...opts, known: [LASH], keep: [] })
     assert.deepEqual(s?.cart, [])

@@ -177,7 +177,13 @@ export function parseStore(
   const { known } = opts
   const keep = opts.keep ?? []
   // Положили недавно — список этого языка мог ещё не узнать товар (С-1).
-  const isYoung = (at: number | undefined) => Boolean(opts.young && at && opts.young.now - at < opts.young.ms)
+  // Время из будущего (часы браузера сдвинули назад, подложенное хранилище)
+  // молодой строку не делает: иначе она держалась бы сколько угодно (9а6).
+  const isYoung = (at: number | undefined) => {
+    if (!opts.young || !at) return false
+    const age = opts.young.now - at
+    return age >= 0 && age < opts.young.ms
+  }
 
   // Товар по ключу строки: slug админки или прежний ключ — артикул варианта.
   const find = (key: string) => known?.find((p) => p.id === key || p.variants.some((v) => v.sku === key))
