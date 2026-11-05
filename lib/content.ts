@@ -495,6 +495,12 @@ type Dict = {
      */
     errStockItems: string
     /**
+     * Позиции сняты с продажи (`inactive`, `product_not_found`,
+     * `variant_not_found` в расчёте; slug не из каталога, аудит A-11): уменьшение
+     * количества не поможет, только убрать. `{items}` — названия через запятую.
+     */
+    errGoneItems: string
+    /**
      * Почему не принят промокод (`promoReason`, docs/21 §2 админки) — вместо
      * общего `errPromo`, а следом `promoDrop`: оформить можно и без него.
      */
@@ -1041,6 +1047,7 @@ const ru: Dict = {
     errPromo: 'Промокод не подходит к этому заказу. Уберите его или проверьте условия акции.',
     errOff: 'Оформление заказа пока не подключено. Напишите нам — соберём заказ вручную.',
     errStockItems: 'Нет в наличии: {items}. Уберите позицию или уменьшите количество в корзине.',
+    errGoneItems: 'Сняты с продажи: {items}. Уберите их в корзине — остальное можно оформить.',
     promoReasons: {
       not_found: 'Такого промокода нет.',
       inactive: 'Такого промокода нет или он сейчас не действует.',
@@ -1556,6 +1563,7 @@ const en: Dict = {
     errPromo: 'The promo code does not apply to this order. Remove it or check the terms of the offer.',
     errOff: 'Checkout is not connected yet. Write to us and we will put the order together by hand.',
     errStockItems: 'Out of stock: {items}. Remove the item or lower the quantity in the cart.',
+    errGoneItems: 'No longer on sale: {items}. Remove them in the cart — the rest can still be ordered.',
     promoReasons: {
       not_found: 'There is no such promo code.',
       inactive: 'There is no such promo code, or it is not active right now.',
@@ -2070,6 +2078,7 @@ const ar: Dict = {
     errPromo: 'رمز الخصم لا ينطبق على هذا الطلب. احذفه أو تحقّق من شروط العرض.',
     errOff: 'إتمام الطلب غير موصول بعد. راسلنا وسنجمع الطلب يدوياً.',
     errStockItems: 'غير متوفر: {items}. احذف المنتج أو قلّل الكمية في السلة.',
+    errGoneItems: 'لم تعد معروضة للبيع: {items}. احذفيها من السلة — ويمكنكِ طلب الباقي.',
     promoReasons: {
       not_found: 'لا يوجد رمز خصم كهذا.',
       inactive: 'لا يوجد رمز خصم كهذا، أو أنه غير فعّال الآن.',

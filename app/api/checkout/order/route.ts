@@ -60,7 +60,6 @@ import {
   okJson,
   overLimit,
   parseDelivery,
-  parseItems,
   parseProvider,
   paymentMethod,
   readJson,
@@ -70,6 +69,7 @@ import {
 } from '@/lib/admik'
 import { getCatalog } from '@/lib/admik-catalog'
 import { getPaymentProviders } from '@/lib/admik-payments'
+import { itemsRefusal, parseItems } from '@/lib/checkout-items'
 import { validEmail, validName, validPhone, type OrderCreated } from '@/lib/checkout'
 import { orderPaymentMethod, orderRefusal, paymentUrl, refusalSlugs } from '@/lib/checkout-pay'
 import { servedOnline } from '@/lib/checkout-delivery'
@@ -95,12 +95,18 @@ export async function POST(request: Request): Promise<Response> {
 
   /* Позиции сверяем с тем же каталогом, который показан покупателю: он
      приходит из админки и лежит в кэше, поэтому проверка не стоит запроса.
-     Каталог не прочитан — оформлять нечего, и это не ошибка покупателя. */
-  const { products, ok } = await getCatalog(DEFAULT_LOCALE)
+     Каталог не прочитан — оформлять нечего, и это не ошибка покупателя.
+     Позиции, которой в каталоге нет, — 422 с её slug-ом (аудит A-11), как и в
+     расчёте (`itemsRefusal`). */
+  const { products, ok, complete } = await getCatalog(DEFAULT_LOCALE)
   if (!ok) return errJson('upstream', 502)
 
-  const items = parseItems(body.items, products)
-  if (!items) return errJson('bad-request', 400)
+  const parsed = parseItems(body.items, products)
+  if (!parsed.ok) {
+    const refusal = itemsRefusal(parsed, complete)
+    return errJson(refusal.code, refusal.status, refusal.slugs)
+  }
+  const items = parsed.items
 
   // Страна — до контактов и доставки: покупателю из неё нужен не разбор
   // полей, а «напишите менеджеру».

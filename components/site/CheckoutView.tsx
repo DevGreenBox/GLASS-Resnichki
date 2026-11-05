@@ -3,7 +3,7 @@
 import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { CONTENT, providerText, type Seller } from '@/lib/content'
 import {
@@ -61,6 +61,7 @@ import {
 } from '@/lib/checkout-pay'
 import { usePageRestore } from '@/lib/page-restore'
 import { cartGap } from '@/lib/catalog-snapshot'
+import { quoteIssues } from '@/lib/checkout-items'
 import {
   CITY_MIN,
   chargeOnButton,
@@ -538,6 +539,10 @@ export function CheckoutView({
   */
   const deliveryUnknown = line.kind === 'unknown'
   const blocked = fresh !== null && (!fresh.fulfillable || deliveryUnknown)
+  // Почему расчёт не даёт оформить — по позициям (`issues`, аудит A-11): нет
+  // остатка или снято с продажи, с названиями. Раньше на любую причину —
+  // «часть позиций разобрали, уменьшите количество».
+  const issues = fresh && !fresh.fulfillable ? quoteIssues(fresh.issues, items) : null
 
   /*
     Промокод под полем — по расчёту на этот же код (свежему или прежнему,
@@ -590,6 +595,29 @@ export function CheckoutView({
   /** «Слишком много запросов — повторите через N с» (429, аудит D-02). */
   const rateText = (sec: number) => c.errRate.replace('{wait}', waitFor(sec, c.wait))
 
+  /*
+    Шаблон с `{items}` → текст с названиями позиций. Каждое название — в
+    `<bdi>`: на арабской витрине оно бывает по-русски (перевода в админке
+    нет), и без изоляции соседние знаки строки переставлялись бы. Позиции нет
+    в каталоге браузера — её slug.
+  */
+  const withItems = (template: string, slugs: readonly string[]): React.ReactNode => {
+    const [before, after = ''] = template.split('{items}')
+    const sep = lang === 'ar' ? '، ' : ', '
+    return (
+      <>
+        {before}
+        {slugs.map((slug, i) => (
+          <Fragment key={slug}>
+            {i ? sep : ''}
+            <bdi>{products.find((p) => p.slug === slug)?.name[lang] ?? slug}</bdi>
+          </Fragment>
+        ))}
+        {after}
+      </>
+    )
+  }
+
   const fieldErrors: Record<string, string> = {
     name: validName(name) ? '' : c.badName,
     email: validEmail(email) ? '' : c.badEmail,
@@ -611,28 +639,21 @@ export function CheckoutView({
     (submitted && !quiet[field]) || touched[field] ? fieldErrors[field] : ''
   const blur = (field: string) => () => setTouched((prev) => ({ ...prev, [field]: true }))
 
-  const errorText = (code: ApiErrorCode | null, wait = 0): string => {
+  const errorText = (code: ApiErrorCode | null, wait = 0): React.ReactNode => {
     switch (code) {
       case null:
         return ''
       case 'rate':
         return rateText(wait || rateWait(null))
-      case 'no-stock': {
+      case 'no-stock':
         // Админка назвала позицию (`issues`, docs/21 §2) — называем и мы.
-        const names = badSlugs
-          .map((slug) => products.find((p) => p.slug === slug)?.name[lang] ?? slug)
-          .join(', ')
-        return names ? c.errStockItems.replace('{items}', names) : c.errStock
-      }
+        return badSlugs.length ? withItems(c.errStockItems, badSlugs) : c.errStock
       case 'invalid':
       case 'bad-request':
         return c.errInvalid
-      case 'unavailable': {
-        const names = badSlugs
-          .map((slug) => products.find((p) => p.slug === slug)?.name[lang] ?? slug)
-          .join(', ')
-        return names ? `${c.errUnavailable}: ${names}` : c.errUnavailable
-      }
+      case 'unavailable':
+        // Сняты с продажи: уменьшение не поможет — только убрать (A-11).
+        return badSlugs.length ? withItems(c.errGoneItems, badSlugs) : c.errUnavailable
       case 'not-configured':
         return c.errOff
       // Отказы ручки заказа по доставке: форма их не пропускает, сюда они
@@ -838,6 +859,19 @@ export function CheckoutView({
   // через менеджера сумму и способ оплаты называет он (`totalNote`).
   const note = totalNote(country, currency !== SHOP_CURRENCY)
 
+  // Расчёт не даёт оформить: нет остатка — «нет в наличии: …», снято —
+  // «сняты с продажи: …»; позиции не названы — общий текст.
+  const issueText: React.ReactNode =
+    issues && (issues.stock.length || issues.gone.length) ? (
+      <>
+        {issues.stock.length ? withItems(c.errStockItems, issues.stock) : null}
+        {issues.stock.length && issues.gone.length ? ' ' : null}
+        {issues.gone.length ? withItems(c.errGoneItems, issues.gone) : null}
+      </>
+    ) : (
+      c.errStock
+    )
+
   // Расчёт не пришёл — это не отказ заказа: `errNetwork` говорит о повторной
   // отправке заказа, которой здесь не было.
   const quoteText = quoteError === 'upstream' ? c.errQuote : errorText(quoteError, quoteWait)
@@ -852,7 +886,7 @@ export function CheckoutView({
         : deliveryUnknown
           ? c.deliveryUnknown
           : blocked
-            ? c.errStock
+            ? issueText
             : ''
 
   // Вариант позиции словами: «11 мм · C». Тот же — в составе заказа и в письме

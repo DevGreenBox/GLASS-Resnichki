@@ -578,25 +578,9 @@ export async function readJson(request: Request): Promise<Record<string, unknown
 }
 
 /* ─── Разбор того, что пришло из браузера ──────────────────────────────────
-   Браузеру не доверяем: позиции сверяем с каталогом витрины (чужой slug до
-   админки не доходит), количество зажимаем, строки обрезаем по длинам, на
-   которые рассчитаны схемы админки. */
-
-const MAX_ITEMS = 50
-
-export function parseItems(raw: unknown, catalog: Product[]): CheckoutItem[] | null {
-  if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_ITEMS) return null
-  const items: CheckoutItem[] = []
-  for (const r of raw) {
-    const slug = typeof (r as CheckoutItem)?.slug === 'string' ? (r as CheckoutItem).slug : ''
-    const sku = typeof (r as CheckoutItem)?.sku === 'string' ? (r as CheckoutItem).sku : ''
-    const qty = Math.trunc(Number((r as CheckoutItem)?.qty))
-    const known = catalog.find((p) => p.slug === slug)
-    if (!known || !Number.isFinite(qty) || qty < 1 || qty > 99) return null
-    items.push({ slug, sku, qty })
-  }
-  return items
-}
+   Браузеру не доверяем: строки обрезаем по длинам, на которые рассчитаны
+   схемы админки. Позиции разбирает lib/checkout-items (`parseItems`): там их
+   правило проверяется тестом. */
 
 export function str(raw: unknown, max: number): string | undefined {
   if (typeof raw !== 'string') return undefined

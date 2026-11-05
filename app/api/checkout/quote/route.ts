@@ -15,7 +15,6 @@ import {
   okJson,
   overLimit,
   parseDelivery,
-  parseItems,
   readJson,
   resolveFail,
   resolveItems,
@@ -23,6 +22,7 @@ import {
 } from '@/lib/admik'
 import { getCatalog } from '@/lib/admik-catalog'
 import type { Quote } from '@/lib/checkout'
+import { itemsRefusal, parseItems } from '@/lib/checkout-items'
 import { lineName } from '@/lib/catalog'
 import { DEFAULT_LOCALE } from '@/lib/i18n'
 
@@ -86,12 +86,19 @@ export async function POST(request: Request): Promise<Response> {
 
   /* Позиции сверяем с тем же каталогом, который показан покупателю: он
      приходит из админки и лежит в кэше, поэтому проверка не стоит запроса.
-     Каталог не прочитан — оформлять нечего, и это не ошибка покупателя. */
-  const { products, ok } = await getCatalog(DEFAULT_LOCALE)
+     Каталог не прочитан — оформлять нечего, и это не ошибка покупателя.
+     Позиции, которой в каталоге нет, — 422 с её slug-ом, а не 400: на
+     оформлении это «снято с продажи: <название>», а не «проверьте контакты»
+     (аудит A-11; при неполном каталоге — «магазин не ответил», `itemsRefusal`). */
+  const { products, ok, complete } = await getCatalog(DEFAULT_LOCALE)
   if (!ok) return errJson('upstream', 502)
 
-  const items = parseItems(body.items, products)
-  if (!items) return errJson('bad-request', 400)
+  const parsed = parseItems(body.items, products)
+  if (!parsed.ok) {
+    const refusal = itemsRefusal(parsed, complete)
+    return errJson(refusal.code, refusal.status, refusal.slugs)
+  }
+  const items = parsed.items
 
   const promoCode = str(body.promoCode, 64)
   const delivery = parseDelivery(body.delivery)
