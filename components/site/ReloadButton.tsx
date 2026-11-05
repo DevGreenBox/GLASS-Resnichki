@@ -11,10 +11,11 @@ import { useEffect, useState } from 'react'
  * срока — ещё протухшую, и только она запускает перерисовку. Поэтому:
  *
  * - `retryIn` — через сколько секунд от отрисовки истекает срок этой копии
- *   (не больше минуты, `pageRetryIn`): до него кнопка честно говорит
- *   «Обновить можно через N с» и не нажимается. Срок — относительный и
- *   считается по часам браузера от загрузки страницы: часы сервера и
- *   браузера расходятся (пачка 9а5);
+ *   (не больше минуты, `pageRetryIn`), `renderedAt` — когда копию отрисовали
+ *   (часы сервера): до конца срока кнопка честно говорит «Обновить можно
+ *   через N с» и не нажимается. Отсчёт — от отрисовки (пачка 9а6): копия уже
+ *   протухла — кнопка активна сразу. Часы сервера и браузера расходятся,
+ *   поэтому ждём не дольше `retryIn` от загрузки страницы (пачка 9а5);
  * - после — нажатие сначала обычным запросом страницы (не дольше 5 с)
  *   запускает её перерисовку (протухшую копию Next обновляет в фоне), и
  *   только потом перезагружает: обновлённая копия к этому времени уже готова.
@@ -30,12 +31,15 @@ export function ReloadButton({
   label,
   waitLabel,
   retryIn,
+  renderedAt,
   className = 'btn btn-ghost btn-wide',
 }: {
   label: string
   /** «Обновить можно через {n} с» — пока не истёк срок копии. */
   waitLabel?: string
   retryIn?: number
+  /** Когда отрисована эта копия страницы (мс, часы сервера). */
+  renderedAt?: number
   className?: string
 }) {
   // До монтирования отсчёта нет: сервер и первая отрисовка в браузере рисуют
@@ -45,7 +49,9 @@ export function ReloadButton({
 
   useEffect(() => {
     if (!retryIn) return
-    const until = Date.now() + retryIn * 1000
+    // От отрисовки копии, но не дольше срока от загрузки: часы расходятся.
+    const loaded = Date.now()
+    const until = Math.min(loaded, renderedAt ?? loaded) + retryIn * 1000
     const tick = () => {
       const sec = Math.max(0, Math.ceil((until - Date.now()) / 1000))
       setLeft(sec)
@@ -57,7 +63,7 @@ export function ReloadButton({
       clearTimeout(first)
       clearInterval(id)
     }
-  }, [retryIn])
+  }, [retryIn, renderedAt])
 
   const waiting = left > 0 && Boolean(waitLabel)
 
@@ -72,12 +78,29 @@ export function ReloadButton({
           window.location.reload()
           return
         }
-        setBusy(true)
         // Запрос страницы запускает перерисовку протухшей копии; перезагрузка —
-        // когда она, скорее всего, готова. Не ответил за 5 с — всё равно перезагружаем.
-        fetch(window.location.href, { cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(5000) })
+        // когда она, скорее всего, готова. Не ответил за 5 с — всё равно
+        // перезагружаем. `AbortController` с таймером, а не
+        // `AbortSignal.timeout`: того нет в Safari 15 (пачка 9а6), и кнопка
+        // навсегда оставалась «занята». Что-то не вышло ещё до запроса —
+        // просто перезагрузка.
+        let ctrl: AbortController
+        let timer: ReturnType<typeof setTimeout>
+        try {
+          ctrl = new AbortController()
+          timer = setTimeout(() => ctrl.abort(), 5000)
+        } catch {
+          window.location.reload()
+          return
+        }
+        setBusy(true)
+        fetch(window.location.href, { cache: 'no-store', credentials: 'same-origin', signal: ctrl.signal })
           .catch(() => {})
-          .finally(() => setTimeout(() => window.location.reload(), 800))
+          .finally(() => {
+            clearTimeout(timer)
+            setBusy(false)
+            setTimeout(() => window.location.reload(), 800)
+          })
       }}
     >
       {waiting && waitLabel ? waitLabel.replace('{n}', String(left)) : label}

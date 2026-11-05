@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation'
-import { getCatalog, pageRetryIn, shortenForGaps } from '@/lib/admik-catalog'
+import { getCatalog, pageRetry, shortenForGaps } from '@/lib/admik-catalog'
 import { CONTENT } from '@/lib/content'
 import { LOCALES, isLocale } from '@/lib/i18n'
 import { Header } from '@/components/site/Header'
@@ -34,7 +34,7 @@ export default async function FavoritesPage({ params }: { params: Promise<{ lang
       <main id="main" tabIndex={-1}>
         {/* Когда истекает срок этой копии — отсчёт на «Обновить» у отметок,
             чьи карточки не загрузились (9а4). */}
-        <FavoritesView lang={lang} retryIn={pageRetryIn(catalog)} />
+        <FavoritesView lang={lang} {...pageRetry(catalog)} />
       </main>
       <Footer lang={lang} />
     </>

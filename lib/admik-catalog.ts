@@ -535,6 +535,14 @@ export function pageRetryIn(snapshot: CatalogSnapshot): number {
   return Math.min(RETRY_WAIT_MAX, snapshot.ttl ?? TTL)
 }
 
+/**
+ * Срок «Обновить» и когда отрисована эта копия страницы (пачка 9а6): отсчёт
+ * идёт от отрисовки, и у протухшей копии кнопка активна сразу.
+ */
+export function pageRetry(snapshot: CatalogSnapshot): { retryIn: number; renderedAt: number } {
+  return { retryIn: pageRetryIn(snapshot), renderedAt: Date.now() }
+}
+
 export async function shortenForGaps(snapshot: CatalogSnapshot, slug?: string): Promise<void> {
   const ttl = snapshot.ttl
   if (!ttl) return
