@@ -71,18 +71,36 @@
  * Остальные страницы держат обычный срок: каталог у них только в подсказках
  * поиска и в провайдере, а одна сломанная карточка не должна держать весь сайт
  * на перерисовке раз в 15 с.
+ *
+ * ЗАПРОС ПОКУПАТЕЛЬНИЦЫ (пачка 9а8, Б-1, С-2). Кэш данных Next — только для
+ * сборки и перерисовки ISR: там протухшую запись Next перечитывает сам, в фоне
+ * для покупательницы. На запросе — динамические корзина, оформление, «заказ
+ * принят», «Мои заказы» (каталог им приходит через макет) и ручки расчёта и
+ * заказа — он отдавал протухшую запись и обновлял её без нашего таймаута,
+ * каждым просмотром, и держал ответ до конца обновления: одна зависшая
+ * карточка останавливала оформление у всех минут на пять, а обрыв соединения
+ * админкой в этот момент обрывал сам ответ («failed to pipe response», пачка
+ * 9а6 — тогда ручки читали из памяти, только пока копия молода). Теперь такие
+ * запросы берут каталог из памяти процесса (`ReadLog`, lib/catalog-snapshot,
+ * `readLive`): копия любого возраста — сразу, старше срока кэша — одно
+ * обновление адреса в фоне своим запросом мимо кэша данных, со своим
+ * таймаутом, склейкой и отрицательным кэшем; копии нет — обычное чтение.
+ * Какой это рендер, решает `liveRender` (lib/render-mode); не видно — как
+ * раньше, через кэш данных.
  */
 
 import { cache } from 'react'
 import { unstable_cache } from 'next/cache'
 import { admik, type AdmikResult } from './admik'
 import { processState } from './process-state'
+import { liveRender } from './render-mode'
 import {
   GONE_MS,
   ReadLog,
   listPageTtl,
   longerTtl,
   pageTtl,
+  readLive,
   readThrough,
   slugFate,
   snapshotState,
@@ -390,33 +408,40 @@ type ReadMiss = Miss & { persistent: boolean; cached?: true }
  * ожиданием и тем же сроком кэша; ответ 200 не того тела — коротким сроком
  * (`MISS_TTL`); лимит, отказ, таймаут и затянувшийся сбой — без повтора (см.
  * шапку). `valid` — годится ли тело ответа 200.
+ *
+ * `live` — запрос покупательницы (пачка 9а8, шапка): память процесса и
+ * обновление в фоне запросом мимо кэша данных (`readLive`). Копия моложе срока
+ * кэша свежа так же, как запись кэша данных (пачка 9а6); старше — копия.
+ * Раньше так читали только ручки расчёта и заказа, и только пока копия
+ * молода; дальше и они шли в кэш данных и висели вместе со страницами.
  */
 async function read<T>(
   path: string,
   valid?: (data: unknown) => boolean,
   list = false,
-  route = false,
+  live = false,
 ): Promise<{ res: AdmikResult<T>; miss: ReadMiss | null; copy?: { miss?: ReadMiss } }> {
-  // Ручки расчёта и заказа (`route`): копия моложе срока кэша свежа так же, как
-  // запись кэша данных Next, — берём её и в кэш данных не ходим (пачка 9а6).
-  // Иначе протухшая запись там запускает фоновое обновление, Next ждёт его
-  // перед концом ответа, и при обрыве соединения админкой («other side
-  // closed») ответ расчёта или заказа обрывается: «failed to pipe response».
-  if (route) {
-    const young = reads.young(path, Date.now(), TTL * 1000)
-    if (young) return { res: { ok: true, status: 200, data: young.data as T }, miss: null }
-  }
-  const got = await readThrough(
-    reads,
-    path,
-    (retry) =>
-      retry === null
-        ? admik<T>(path, { revalidate: TTL, tags: [TAG] })
-        : admik<T>(path, { revalidate: retry === 'short' ? MISS_TTL : TTL, tags: [TAG], timeoutMs: MISS_TIMEOUT_MS }),
-    // Старше срока кэша и минуты запаса — протухшая запись кэша данных:
-    // копия, а не свежее чтение (пачка 9а6). «Товара нет» помнится окно (9а8).
-    { valid, list, staleMs: (TTL + 60) * 1000, goneMs: GONE_TTL_MS },
-  )
+  // Старше срока кэша и минуты запаса — протухшая запись кэша данных:
+  // копия, а не свежее чтение (пачка 9а6). «Товара нет» помнится окно (9а8).
+  const opts = { valid, list, staleMs: (TTL + 60) * 1000, goneMs: GONE_TTL_MS }
+  const got = live
+    ? await readLive(
+        reads,
+        path,
+        // Без `revalidate` — `cache: 'no-store'`: мимо кэша данных, с нашим таймаутом.
+        (retry) => admik<T>(path, retry === null ? {} : { timeoutMs: MISS_TIMEOUT_MS }),
+        { ...opts, youngMs: TTL * 1000 },
+      )
+    : await readThrough(
+        reads,
+        path,
+        (retry) =>
+          retry === null
+            ? admik<T>(path, { revalidate: TTL, tags: [TAG] })
+            : admik<T>(path, { revalidate: retry === 'short' ? MISS_TTL : TTL, tags: [TAG], timeoutMs: MISS_TIMEOUT_MS }),
+        opts,
+      )
+  if (got.kind === 'young') return { res: { ok: true, status: 200, data: got.data as T }, miss: null }
   if (got.kind === 'fresh') return { res: got.res, miss: null }
   // Копия из памяти: показать можно, а судить по ней о составе каталога — нет
   // (`copy`, пачка 9а5); `copy.miss` — почему не спросили или не дождались.
@@ -432,7 +457,7 @@ async function read<T>(
  * только массив: ответ 200 без него — сбой, а не «товаров нет» (иначе такой
  * ответ вычистил бы все корзины).
  */
-async function listSlugs(lang: Locale, route = false): Promise<{
+async function listSlugs(lang: Locale, live = false): Promise<{
   slugs: string[]
   ok: boolean
   truncated: boolean
@@ -449,7 +474,7 @@ async function listSlugs(lang: Locale, route = false): Promise<{
       `/products?limit=${PAGE}&offset=${offset}&lang=${lang}`,
       Array.isArray,
       true,
-      route,
+      live,
     )
     if (miss || !res.ok || !Array.isArray(res.data)) {
       return { slugs, ok: false, truncated: false, fresh, miss: miss ?? { kind: 'refused', persistent: false } }
@@ -479,7 +504,7 @@ async function listSlugs(lang: Locale, route = false): Promise<{
 async function readCards(
   slugs: string[],
   lang: Locale,
-  route = false,
+  live = false,
 ): Promise<{ reads: (AdmikResult<AdmikDetail> | null)[]; misses: ReadMiss[] }> {
   const reads: (AdmikResult<AdmikDetail> | null)[] = []
   const found: ReadMiss[] = []
@@ -487,7 +512,7 @@ async function readCards(
     const batch = await Promise.all(
       slugs
         .slice(i, i + CONCURRENCY)
-        .map((slug) => read<AdmikDetail>(`/products/${encodeURIComponent(slug)}?lang=${lang}`, undefined, false, route)),
+        .map((slug) => read<AdmikDetail>(`/products/${encodeURIComponent(slug)}?lang=${lang}`, undefined, false, live)),
     )
     for (const { res, miss } of batch) {
       reads.push(miss ? null : res)
@@ -570,6 +595,25 @@ export function pageRetry(snapshot: CatalogSnapshot): { retryIn: number; rendere
   return { retryIn: pageRetryIn(snapshot), renderedAt: Date.now() }
 }
 
+/** Предупреждение «не видно, ISR это или запрос» уже было — одно на процесс. */
+const blind = processState('catalog.render-blind', () => ({ warned: false }))
+
+/**
+ * Страница или макет рисуется на запрос покупательницы (lib/render-mode,
+ * пачка 9а8)? Не видно — как раньше, через кэш данных, и один раз в журнал:
+ * значит, Next обновили и хука хранилища больше нет — Б-1 вернулся.
+ */
+function liveMode(): boolean {
+  const live = liveRender()
+  if (live === null && !blind.warned) {
+    blind.warned = true
+    console.warn(
+      '[admik-catalog] не видно, перерисовка ISR это или запрос покупательницы (нет fetch.__nextGetStaticStore) — каталог страниц читается через кэш данных Next, как до пачки 9а8',
+    )
+  }
+  return live === true
+}
+
 export async function shortenForGaps(snapshot: CatalogSnapshot, slug?: string): Promise<void> {
   const ttl = snapshot.ttl
   if (!ttl) return
@@ -583,11 +627,15 @@ export async function shortenForGaps(snapshot: CatalogSnapshot, slug?: string): 
  *
  * `cache` из React: страница зовёт функцию из нескольких мест (сетка,
  * заголовок со счётчиком, коллекции), а каталог собирается один раз на запрос.
+ *
+ * `from` — `route` у ручек расчёта и заказа: всегда запрос покупательницы.
+ * `page` — страницы и макет: запрос это или перерисовка ISR, решает
+ * `liveMode` (пачка 9а8).
  */
 export const getCatalog = cache(async (lang: Locale, from: 'page' | 'route' = 'page'): Promise<CatalogSnapshot> => {
-  // `route` — ручки расчёта и заказа: свежие копии из памяти (см. `read`).
-  const route = from === 'route'
-  const list = await listSlugs(lang, route)
+  // Запрос покупательницы — из памяти процесса, перерисовка ISR — через кэш данных (см. `read`).
+  const live = from === 'route' || liveMode()
+  const list = await listSlugs(lang, live)
   if (!list.ok && list.slugs.length === 0) {
     // Сбой списка «затянувшимся» срок не отменяет (`listPageTtl`).
     const ttl = list.miss ? listPageTtl(list.miss, LIMITS) : null
@@ -597,7 +645,7 @@ export const getCatalog = cache(async (lang: Locale, from: 'page' | 'route' = 'p
     return { products: [], ok: false, unread: null, complete: false, ttl, listTtl: TTL }
   }
 
-  const cards = await readCards(list.slugs, lang, route)
+  const cards = await readCards(list.slugs, lang, live)
 
   /* Не прочитанная карточка (`unread`) и карточка, из которой товара не
      выходит (404, нет slug или названия), — разное: первая — дыра в знании,

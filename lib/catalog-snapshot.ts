@@ -189,7 +189,7 @@ export class ReadLog {
 
   /**
    * Удачная копия, которую ещё можно показать (`GOOD_MAX_AGE_MS`), с временем
-   * её данных.
+   * её данных, — для чтения на запросе покупательницы (`readLive`, пачка 9а8).
    */
   copy(key: string, now: number): { at: number; data: unknown } | undefined {
     const g = this.fresh(key, now)
@@ -200,12 +200,16 @@ export class ReadLog {
    * Что отдать без запроса — или `null`, спрашивать. «Товара нет» моложе
    * `goneMs` — тот же ответ (`gone`, пачка 9а8). Пока идёт проверка адреса или
    * он в окне отрицательного кэша: удачный ответ, если был, иначе тот же
-   * сбой. Иначе адрес проверяют (`start`).
+   * сбой. Иначе адрес проверяют (`start`). `checkKey` — чья проверка в счёт:
+   * у чтений на запросе покупательницы своя (`readLive`, пачка 9а8), иначе их
+   * фоновое обновление, идущее раз в срок кэша по всем карточкам сразу,
+   * подсовывало бы совпавшей перерисовке ISR старую копию вместо её чтения.
    */
   before(
     key: string,
     now: number,
     goneMs = GONE_MS,
+    checkKey = key,
   ):
     | { gone: unknown }
     | { good: unknown; miss?: Miss & { persistent: boolean } }
@@ -213,7 +217,7 @@ export class ReadLog {
     | null {
     const gone = this.gone.get(key)
     if (gone && now - gone.started >= 0 && now - gone.started < goneMs) return { gone: gone.res }
-    const check = this.checking.get(key)
+    const check = this.checking.get(checkKey)
     const inCheck = check !== undefined && now - check < CHECK_MS
     const b = this.bad.get(key)
     const inWindow = b !== undefined && now - b.last < negativeWindow(b.miss)
@@ -225,9 +229,14 @@ export class ReadLog {
     return null
   }
 
-  /** Проверка адреса началась: остальным пока — прежний ответ (`before`). */
+  /** Проверка адреса (`checkKey`, см. `before`) началась: остальным пока — прежний ответ. */
   start(key: string, now: number): void {
     this.checking.set(key, now)
+  }
+
+  /** Проверка по `checkKey`, начатая в `started`, закончилась (более новую не трогаем). */
+  finish(checkKey: string, started: number): void {
+    this.done(checkKey, started)
   }
 
   /**
@@ -319,12 +328,13 @@ export type ReadResult<R> =
   | { kind: 'good'; data: unknown; miss?: Miss & { persistent: boolean } }
   | { kind: 'miss'; res: R | null; miss: Miss & { persistent: boolean; cached?: true } }
 
-/** Как читать адрес (`readThrough`). */
+/** Как читать адрес (`readThrough`, `readLive`). */
 export type ReadOpts = {
   valid?: (data: unknown) => boolean
   list?: boolean
   staleMs?: number
   goneMs?: number
+  flight?: string
   now?: () => number
 }
 
@@ -351,7 +361,9 @@ export type ReadOpts = {
  * говорят «снято» (`good`), а старше `GOOD_MAX_AGE_MS` — не показывают вовсе.
  *
  * `goneMs` — сколько помнится ответ «товара нет» (`GONE_MS`, пачка 9а8): в окне
- * он отдаётся как `fresh` без запроса.
+ * он отдаётся как `fresh` без запроса. `flight` — ключ склейки и пометки
+ * «проверка идёт», если он не совпадает с адресом: чтения на запросе
+ * покупательницы (`readLive`) склеиваются и ждут проверки только между собой.
  */
 export async function readThrough<R extends Answer>(
   log: ReadLog,
@@ -361,8 +373,9 @@ export async function readThrough<R extends Answer>(
 ): Promise<ReadResult<R>> {
   type Result = ReadResult<R>
   const now = opts.now ?? Date.now
+  const flightKey = opts.flight ?? key
   const started = now()
-  const early = log.before(key, started, opts.goneMs)
+  const early = log.before(key, started, opts.goneMs, flightKey)
   if (early && 'gone' in early) return { kind: 'fresh', res: early.gone as R }
   if (early && 'good' in early) return { kind: 'good', data: early.good, ...(early.miss ? { miss: early.miss } : {}) }
   if (early && 'miss' in early) return { kind: 'miss', res: null, miss: { ...early.miss, cached: true } }
@@ -373,7 +386,7 @@ export async function readThrough<R extends Answer>(
     каждый отправлял в неё свой запрос. Ожидание ограничено тем же сроком,
     что пометка проверки (`CHECK_MS`): дольше — как зависание.
   */
-  const flying = log.flight(key)
+  const flying = log.flight(flightKey)
   if (flying) {
     let timer: ReturnType<typeof setTimeout> | undefined
     const hung = new Promise<Result>((resolve) => {
@@ -389,14 +402,18 @@ export async function readThrough<R extends Answer>(
     }
   }
   const run = (async (): Promise<Result> => {
-    log.start(key, started)
-    return askAdmin()
+    log.start(flightKey, started)
+    try {
+      return await askAdmin()
+    } finally {
+      log.finish(flightKey, started)
+    }
   })()
-  log.fly(key, run)
+  log.fly(flightKey, run)
   try {
     return await run
   } finally {
-    log.land(key, run)
+    log.land(flightKey, run)
   }
 
   async function askAdmin(): Promise<Result> {
@@ -424,6 +441,63 @@ export async function readThrough<R extends Answer>(
     if (failed.good) return { kind: 'good', data: failed.good.data, miss: { ...miss, persistent: failed.persistent } }
     return { kind: 'miss', res, miss: { ...miss, persistent: failed.persistent } }
   }
+}
+
+/** Ключ склейки чтений на запросе покупательницы (`readLive`): свой, не общий с перерисовкой ISR. */
+export const LIVE_FLIGHT = 'live:'
+
+/**
+ * Чтение адреса каталога на запросе покупательницы: динамические страницы
+ * (корзина, оформление, «заказ принят», «Мои заказы» — каталог им приходит
+ * через макет) и ручки расчёта и заказа (пачка 9а8, Б-1, С-2). Кэш данных
+ * Next здесь не участвует вовсе.
+ *
+ * Почему. На динамическом рендере Next отдаёт протухшую запись кэша данных
+ * сразу и обновляет её в фоне — каждым просмотром, заставшим запись
+ * протухшей, и без нашего `signal` («don't pass through signal when
+ * revalidating»: таймаут 12 с на обновление не действует, оно висит до
+ * `headersTimeout` undici, 300 с), а перед концом ответа ждёт эти обновления
+ * (`pendingRevalidates`). Одна зависшая карточка держала корзину, оформление,
+ * расчёт и заказ у всех минут на пять, а 50 одновременных корзин после срока
+ * кэша слали в админку 2450 запросов мимо склейки и отрицательного кэша.
+ *
+ * Теперь каталог для таких запросов — память процесса (`ReadLog`):
+ * - копия моложе `youngMs` (срок кэша каталога) — `young`: свежа так же, как
+ *   запись кэша данных (пачка 9а6), по ней судят о составе;
+ * - копия старше — отдаётся сразу копией (`good`: показать можно, судить о
+ *   составе нельзя, пачка 9а5), а адрес обновляется одним запросом в фоне,
+ *   вне ответа, через `readThrough` — с той же склейкой, отрицательным кэшем
+ *   и памятью «товара нет»; пока адрес в окне сбоя или его проверяют,
+ *   обновления нет;
+ * - копии нет — обычное чтение (`readThrough`), его ответ ждём.
+ * `ask` — запрос мимо кэша данных, со своим таймаутом. Склейка — только с
+ * такими же чтениями (`LIVE_FLIGHT`): обновление записи кэша данных в
+ * перерисовке ISR идёт без нашего таймаута, и ждать его здесь незачем.
+ * `onRefresh` — фоновое обновление ушло (для тестов и журнала).
+ */
+export async function readLive<R extends Answer>(
+  log: ReadLog,
+  key: string,
+  ask: (retry: null | 'same' | 'short') => Promise<R>,
+  opts: ReadOpts & { youngMs: number; onRefresh?: (run: Promise<ReadResult<R>>) => void },
+): Promise<ReadResult<R> | { kind: 'young'; data: unknown }> {
+  const now = opts.now ?? Date.now
+  const through = { ...opts, flight: LIVE_FLIGHT + key }
+  const t = now()
+  const copy = log.copy(key, t)
+  if (!copy) return readThrough(log, key, ask, through)
+  if (log.young(key, t, opts.youngMs)) return { kind: 'young', data: copy.data }
+  const early = log.before(key, t, opts.goneMs, through.flight)
+  if (early && 'gone' in early) return { kind: 'fresh', res: early.gone as R }
+  if (!early && !log.flight(through.flight)) {
+    const run = readThrough(log, key, ask, through)
+    // Ответ его не ждёт. readThrough не бросает (admik тоже), но фоновое
+    // обещание без обработчика при исключении уронило бы процесс.
+    run.catch(() => {})
+    opts.onRefresh?.(run)
+  }
+  const miss = early && 'miss' in early ? early.miss : undefined
+  return { kind: 'good', data: copy.data, ...(miss ? { miss } : {}) }
 }
 
 /**

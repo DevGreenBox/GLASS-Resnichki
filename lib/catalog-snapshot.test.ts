@@ -10,6 +10,7 @@ import {
   CHECK_MS,
   GONE_MS,
   GOOD_MAX_AGE_MS,
+  LIVE_FLIGHT,
   NEGATIVE_MS,
   ReadLog,
   PERSIST_MS,
@@ -19,6 +20,7 @@ import {
   missOf,
   pageTtl,
   purgeAgainst,
+  readLive,
   readThrough,
   retryNow,
   slugFate,
@@ -332,6 +334,141 @@ describe('9а8, С-3: «товара нет» (404) помнится окно �
     log.answer('p', 0, card, 0)
     log.notFound('p', 1_000, gone)
     assert.equal(log.copy('p', 1_001), undefined)
+  })
+})
+
+describe('9а8, Б-1 и С-2: readLive — каталог на запросе покупательницы из памяти, обновление в фоне', () => {
+  const card = { slug: 'dune', name: 'DUNE' }
+  const newer = { slug: 'dune', name: 'DUNE 2' }
+  const down = { ok: false, code: 'upstream' }
+  const TTL_MS = 300_000
+  type A = { ok: boolean; code?: string; data?: unknown; timedOut?: boolean; fetchedAt?: number }
+
+  /** Память с удачной копией, чьим данным `age` мс к моменту `t`. */
+  const warm = (age: number, t = 1_000_000) => {
+    const log = new ReadLog()
+    log.answer('p', t - age, card, t - age)
+    return log
+  }
+
+  it('копия моложе срока кэша — свежа (young), админку не спрашиваем', async () => {
+    const log = warm(TTL_MS - 1)
+    let asked = 0
+    const got = await readLive(log, 'p', async () => (asked++, down), { now: () => 1_000_000, youngMs: TTL_MS })
+    assert.deepEqual(got, { kind: 'young', data: card })
+    assert.equal(asked, 0)
+  })
+
+  it('протухший адрес, админка висит: ответ сразу копией, обновление одно и в фоне — ответ его не ждёт', async () => {
+    const log = warm(TTL_MS + 1)
+    let asked = 0
+    const runs: Promise<unknown>[] = []
+    // Админка не отвечает вовсе: обещание не разрешается никогда.
+    const ask = () => {
+      asked += 1
+      return new Promise<A>(() => {})
+    }
+    const opts = { now: () => 1_000_000, youngMs: TTL_MS, onRefresh: (r: Promise<unknown>) => void runs.push(r) }
+    const started = Date.now()
+    const got = await Promise.all(Array.from({ length: 50 }, () => readLive(log, 'p', ask, opts)))
+    assert.ok(Date.now() - started < 1_000, 'ответ не ждёт обновления')
+    for (const r of got) assert.deepEqual(r, { kind: 'good', data: card })
+    // 50 одновременных чтений протухшего адреса — один запрос к админке.
+    assert.equal(asked, 1)
+    assert.equal(runs.length, 1)
+  })
+
+  it('протухший адрес: обновление пришло — следующее чтение свежее, и снова без запроса', async () => {
+    const log = warm(TTL_MS + 1)
+    let asked = 0
+    const runs: Promise<unknown>[] = []
+    const t = 1_000_000
+    const ask = async (): Promise<A> => {
+      asked += 1
+      return { ok: true, data: newer, fetchedAt: t }
+    }
+    const opts = { now: () => t, youngMs: TTL_MS, onRefresh: (r: Promise<unknown>) => void runs.push(r) }
+    assert.equal((await readLive(log, 'p', ask, opts)).kind, 'good')
+    await Promise.all(runs)
+    assert.deepEqual(await readLive(log, 'p', ask, opts), { kind: 'young', data: newer })
+    assert.equal(asked, 1)
+  })
+
+  it('прочитанная карточка отвечает 500: запросов не больше двух (с повтором) на окно отрицательного кэша, копия видна всё время', async () => {
+    let t = 1_000_000
+    const log = warm(TTL_MS + 1, t)
+    let asked = 0
+    const runs: Promise<unknown>[] = []
+    const ask = async (): Promise<A> => (asked++, down)
+    const opts = { now: () => t, youngMs: TTL_MS, onRefresh: (r: Promise<unknown>) => void runs.push(r) }
+    // Минута заходов: 10 в секунду (раньше каждый запускал своё обновление кэша данных — ~760 в минуту).
+    for (let i = 0; i < 600; i++) {
+      t = 1_000_000 + i * 100
+      const got = await readLive(log, 'p', ask, opts)
+      await Promise.all(runs)
+      // Отрицательный кэш не прячет удачную копию (aa1c2d1, 9а4).
+      assert.equal(got.kind, 'good')
+      assert.deepEqual((got as { data: unknown }).data, card)
+    }
+    const windows = Math.ceil(60_000 / NEGATIVE_MS)
+    assert.ok(asked <= 2 * windows, `спросили ${asked} раз за минуту`)
+  })
+
+  it('копия старше срока — не повод чистить корзины: список из неё — как непрочитанный (9а5)', async () => {
+    const log = warm(TTL_MS + 1)
+    const got = await readLive(log, 'p', () => new Promise<A>(() => {}), { now: () => 1_000_000, youngMs: TTL_MS })
+    // lib/admik-catalog: свежим список считается только по fresh и young.
+    const listFresh = got.kind === 'fresh' || got.kind === 'young'
+    assert.equal(got.kind, 'good')
+    const state = snapshotState({ listOk: true, listFresh, truncated: false, listed: 1, products: 1, unread: [] })
+    assert.equal(state.unread, null)
+    assert.equal(purgeAgainst({ products: [], unread: state.unread }), null)
+  })
+
+  it('копии нет: обычное чтение со своим таймаутом; параллельные склеиваются между собой, но не с перерисовкой ISR', async () => {
+    const log = new ReadLog()
+    let isrAsked = 0
+    // Перерисовка ISR: запрос через кэш данных повис (Next обновляет запись без нашего таймаута).
+    void readThrough(log, 'p', () => (isrAsked++, new Promise<A>(() => {})))
+    let asked = 0
+    let release: (v: A) => void = () => {}
+    const answer = new Promise<A>((r) => (release = r))
+    const ask = () => (asked++, answer)
+    const reads = Array.from({ length: 5 }, () => readLive(log, 'p', ask, { youngMs: TTL_MS }))
+    // Наш запрос «бросается» по таймауту — здесь сразу.
+    release({ ok: false, code: 'upstream', timedOut: true })
+    const got = await Promise.all(reads)
+    assert.equal(isrAsked, 1)
+    assert.equal(asked, 1)
+    for (const r of got) assert.equal(r.kind, 'miss')
+    // Ключ склейки — свой.
+    assert.equal(log.flight(LIVE_FLIGHT + 'p'), undefined)
+    assert.notEqual(log.flight('p'), undefined)
+  })
+
+  it('перерисовка ISR во время фонового обновления на запросе читает сама, а не берёт старую копию', async () => {
+    const t = 1_000_000
+    const log = warm(TTL_MS + 1, t)
+    // Обновление на запросе ушло и висит (раз в срок кэша — по всем карточкам сразу).
+    await readLive(log, 'p', () => new Promise<A>(() => {}), { now: () => t, youngMs: TTL_MS })
+    let isrAsked = 0
+    const fresh = { ok: true, data: newer, fetchedAt: t }
+    const got = await readThrough(log, 'p', async () => (isrAsked++, fresh), { now: () => t })
+    assert.equal(isrAsked, 1)
+    assert.deepEqual(got, { kind: 'fresh', res: fresh })
+  })
+
+  it('протухшая копия и снятый товар: 404 из фона — дальше «товара нет», копия не воскресает', async () => {
+    const t = 1_000_000
+    const log = warm(TTL_MS + 1, t)
+    const runs: Promise<unknown>[] = []
+    let asked = 0
+    const ask = async (): Promise<A> => (asked++, { ok: false, code: 'not-found' })
+    const opts = { now: () => t, youngMs: TTL_MS, onRefresh: (r: Promise<unknown>) => void runs.push(r) }
+    assert.equal((await readLive(log, 'p', ask, opts)).kind, 'good')
+    await Promise.all(runs)
+    assert.deepEqual(await readLive(log, 'p', ask, opts), { kind: 'fresh', res: { ok: false, code: 'not-found' } })
+    assert.equal(asked, 1)
   })
 })
 

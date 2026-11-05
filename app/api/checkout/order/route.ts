@@ -102,8 +102,8 @@ export async function POST(request: Request): Promise<Response> {
   // Каталог — языка страницы покупательницы (пачка 9а+), как и в расчёте:
   // по каталогу другого языка товар, заведённый минуты назад, вышел бы снятым.
   const lang = LOCALES.find((l) => l === body.lang) ?? DEFAULT_LOCALE
-  // Из памяти, если копия свежа: без фонового обновления кэша данных, которого
-  // Next ждёт перед концом ответа (пачка 9а6, lib/admik-catalog `read`).
+  // Из памяти процесса, мимо кэша данных Next: копия старше срока кэша
+  // обновляется в фоне, ответ её не ждёт (пачка 9а8, lib/admik-catalog `read`).
   const catalog = await getCatalog(lang, 'route')
   const { products, ok } = catalog
   if (!ok) return errJson('upstream', 502)
