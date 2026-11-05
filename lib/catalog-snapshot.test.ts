@@ -68,7 +68,9 @@ describe('retryNow: повтор сразу — только быстрый сб
 
 describe('ReadLog и readThrough: сбой, отрицательный кэш и последний удачный ответ (9а+++, 9а4)', () => {
   /** Админка по сценарию: шаги — ответы на запросы по порядку; `asked` — сколько раз спросили. */
-  const admin = (steps: { ok: boolean; code?: string; data?: unknown; timedOut?: boolean; retryAfter?: number }[]) => {
+  const admin = (
+    steps: { ok: boolean; code?: string; data?: unknown; timedOut?: boolean; retryAfter?: number; fetchedAt?: number }[],
+  ) => {
     const state = { asked: 0, retries: [] as (null | 'same' | 'short')[] }
     const ask = async (retry: null | 'same' | 'short') => {
       state.asked += 1
@@ -197,6 +199,24 @@ describe('ReadLog и readThrough: сбой, отрицательный кэш и
     const failed = log.fail('p', GOOD_MAX_AGE_MS, GOOD_MAX_AGE_MS + 10, { kind: 'upstream' })
     assert.equal(failed.good, undefined)
     assert.deepEqual(log.before('p', GOOD_MAX_AGE_MS + 20), { miss: { kind: 'upstream', persistent: false } })
+  })
+
+  it('9а6: протухшая запись кэша данных (Next отдаёт её сразу на динамических страницах) — копия, не свежее чтение', async () => {
+    let t = 1_000_000
+    const now = () => t
+    const staleMs = 360_000
+    // Данным 2 минуты — свежее чтение.
+    const a = await readThrough(new ReadLog(), 'p', admin([{ ok: true, data: card, fetchedAt: t - 120_000 }]).ask, { now, staleMs })
+    assert.equal(a.kind, 'fresh')
+    // Данным час — копия: показать можно, корзины по ней не чистятся.
+    assert.deepEqual(
+      await readThrough(new ReadLog(), 'p', admin([{ ok: true, data: card, fetchedAt: t - 3_600_000 }]).ask, { now, staleMs }),
+      { kind: 'good', data: card },
+    )
+    // Данным больше шести часов — как не загрузилось.
+    t = GOOD_MAX_AGE_MS + 10
+    const c = await readThrough(new ReadLog(), 'p', admin([{ ok: true, data: card, fetchedAt: 0 }]).ask, { now, staleMs })
+    assert.equal(c.kind, 'miss')
   })
 
   it('повтор: быстрый сбой — тем же сроком; ответ 200 не того тела — коротким', async () => {

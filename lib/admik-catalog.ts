@@ -390,7 +390,9 @@ async function read<T>(
       retry === null
         ? admik<T>(path, { revalidate: TTL, tags: [TAG] })
         : admik<T>(path, { revalidate: retry === 'short' ? MISS_TTL : TTL, tags: [TAG], timeoutMs: MISS_TIMEOUT_MS }),
-    { valid, list },
+    // Старше срока кэша и минуты запаса — протухшая запись кэша данных:
+    // копия, а не свежее чтение (пачка 9а6).
+    { valid, list, staleMs: (TTL + 60) * 1000 },
   )
   if (got.kind === 'fresh') return { res: got.res, miss: null }
   // Копия из памяти: показать можно, а судить по ней о составе каталога — нет

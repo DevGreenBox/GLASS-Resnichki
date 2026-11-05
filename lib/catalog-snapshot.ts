@@ -247,12 +247,18 @@ type Answer = { ok: boolean; code?: string; data?: unknown; timedOut?: boolean; 
  * `ask(retry)` — запрос в админку: `null` — первый, `'same'` — повтор с тем
  * же сроком кэша, `'short'` — с коротким (ответ 200 не того тела,
  * `retryNow`). Время — `now`, чтобы правило проверялось тестом.
+ *
+ * `staleMs` — старше этого (по времени данных `fetchedAt`) ответ — не свежее
+ * чтение, а копия (пачка 9а6): на динамических страницах и в ручках Next
+ * отдаёт протухшую запись кэша данных сразу, а при долгом сбое — любого
+ * возраста. Такой ответ показывают, но по нему не чистят корзины и не
+ * говорят «снято» (`good`), а старше `GOOD_MAX_AGE_MS` — не показывают вовсе.
  */
 export async function readThrough<R extends Answer>(
   log: ReadLog,
   key: string,
   ask: (retry: null | 'same' | 'short') => Promise<R>,
-  opts: { valid?: (data: unknown) => boolean; list?: boolean; now?: () => number } = {},
+  opts: { valid?: (data: unknown) => boolean; list?: boolean; staleMs?: number; now?: () => number } = {},
 ): Promise<
   | { kind: 'fresh'; res: R }
   | { kind: 'good'; data: unknown; miss?: Miss & { persistent: boolean } }
@@ -271,7 +277,16 @@ export async function readThrough<R extends Answer>(
     miss = missOf(res, opts.valid)
   }
   if (!miss) {
-    log.answer(key, started, res.ok ? res.data : undefined, res.fetchedAt ?? started)
+    const at = res.fetchedAt ?? started
+    log.answer(key, started, res.ok ? res.data : undefined, at)
+    const age = now() - at
+    if (res.ok && opts.staleMs !== undefined && age > opts.staleMs) {
+      // Протухшая запись кэша данных: показать — копией, судить по ней нельзя;
+      // старше шести часов — как не загрузилось (без записи в сбои: Next её
+      // уже обновляет в фоне).
+      if (age >= GOOD_MAX_AGE_MS) return { kind: 'miss', res, miss: { kind: 'upstream', persistent: false } }
+      return { kind: 'good', data: res.data }
+    }
     return { kind: 'fresh', res }
   }
   const failed = log.fail(key, started, now(), miss)
