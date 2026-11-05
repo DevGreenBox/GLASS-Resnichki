@@ -58,14 +58,17 @@ export function missOf(
 
 /**
  * Повторять сразу — только быстрый сбой связи, и только пока он не затянулся.
- * Ответ 200 не того тела (`badBody`) — всегда, и коротким сроком кэша (пачка
- * 9а++): Next кладёт в кэш любой 200, повтор с тем же ключом и тем же сроком
- * получил бы тот же мусор на пять минут, а с коротким Next сочтёт его
- * протухшим уже через 15 с (срок протухания — по `revalidate` вызова) и
- * перечитает.
+ * Ответ 200 не того тела (`badBody`) — коротким сроком кэша (пачка 9а++): Next
+ * кладёт в кэш любой 200, повтор с тем же ключом и тем же сроком получил бы
+ * тот же мусор на пять минут, а с коротким Next сочтёт его протухшим уже через
+ * 15 с (срок протухания — по `revalidate` вызова) и перечитает. У затянувшейся
+ * карточки — нет и его (пачка 9а+++): повтор с коротким сроком опускает срок
+ * ISR всех страниц до 15 с, и одна давно сломанная карточка держала бы так
+ * весь сайт. У списка (`list`) — всегда: без него каталога нет вовсе.
  */
-export function retryNow(miss: Miss, persistent: boolean): boolean {
-  return Boolean(miss.badBody) || (miss.kind === 'upstream' && !persistent)
+export function retryNow(miss: Miss, persistent: boolean, list = false): boolean {
+  if (miss.badBody) return list || !persistent
+  return miss.kind === 'upstream' && !persistent
 }
 
 /**
@@ -77,22 +80,45 @@ export function retryNow(miss: Miss, persistent: boolean): boolean {
  */
 export const PERSIST_MS = 10 * 60_000
 
+/**
+ * Отрицательный кэш (пачка 9а+++): адрес, упавший меньше `NEGATIVE_MS` назад,
+ * не перечитывается — отдаётся тот же сбой сразу, без запроса. Неудачный ответ
+ * Next в кэш данных не кладёт, и без этого одна сломанная карточка при
+ * большом трафике (корзина и оформление — динамические, каждый заход читает
+ * каталог) стоила бы тысячи запросов в минуту из ведра чтения ключа, а
+ * зависшая — по 12 с ожидания на каждый заход. Лимит ключа (429) — не раньше
+ * его `Retry-After`.
+ */
+export const NEGATIVE_MS = 15_000
+
+type MissEntry = { first: number; last: number; miss: Miss }
+
 export class MissLog {
-  private since = new Map<string, number>()
-  /** Сбой адреса `key` в `now`; затянулся ли он. */
-  note(key: string, now: number): boolean {
-    const first = this.since.get(key) ?? now
-    this.since.set(key, first)
+  private log = new Map<string, MissEntry>()
+  /** Сбой адреса `key` в `now`; затянулся ли он (с первого сбоя подряд). */
+  note(key: string, now: number, miss: Miss): boolean {
+    const first = this.log.get(key)?.first ?? now
+    this.log.set(key, { first, last: now, miss })
     return now - first >= PERSIST_MS
   }
   /** Сбой затянулся, если он сейчас повторится. */
   persistent(key: string, now: number): boolean {
-    const first = this.since.get(key)
+    const first = this.log.get(key)?.first
     return first !== undefined && now - first >= PERSIST_MS
+  }
+  /**
+   * Свежий сбой этого адреса (`NEGATIVE_MS`, у лимита — `Retry-After`) — тот
+   * же сбой, без запроса; иначе `null` — спрашивать.
+   */
+  recent(key: string, now: number): (Miss & { persistent: boolean }) | null {
+    const e = this.log.get(key)
+    if (!e) return null
+    const window = e.miss.kind === 'rate' ? Math.max(NEGATIVE_MS, (e.miss.retryAfter ?? 0) * 1000) : NEGATIVE_MS
+    return now - e.last < window ? { ...e.miss, persistent: now - e.first >= PERSIST_MS } : null
   }
   /** Адрес прочитан — счёт сбоев с нуля. */
   clear(key: string): void {
-    this.since.delete(key)
+    this.log.delete(key)
   }
 }
 

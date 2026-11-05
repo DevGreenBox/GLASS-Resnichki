@@ -8,6 +8,7 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   MissLog,
+  NEGATIVE_MS,
   PERSIST_MS,
   cartGap,
   listPageTtl,
@@ -52,21 +53,45 @@ describe('retryNow: повтор сразу — только быстрый сб
   it('лимит, таймаут, отказ — нет: второй 429 гарантирован, висящая админка повиснет снова', () => {
     for (const kind of ['rate', 'timeout', 'refused'] as const) assert.equal(retryNow({ kind }, false), false, kind)
   })
-  it('9а++: 200 не того тела — всегда, и затянувшийся тоже: мусор из кэша надо выгнать коротким сроком', () => {
-    assert.equal(retryNow({ kind: 'upstream', badBody: true }, true), true)
+  it('9а++: 200 не того тела — повтор коротким сроком: мусор из кэша надо выгнать', () => {
+    assert.equal(retryNow({ kind: 'upstream', badBody: true }, false), true)
+  })
+  it('9а+++: у затянувшейся карточки — без повтора (он опустил бы срок всех страниц), у списка — всегда', () => {
+    assert.equal(retryNow({ kind: 'upstream', badBody: true }, true), false)
+    assert.equal(retryNow({ kind: 'upstream', badBody: true }, true, true), true)
   })
 })
 
 describe('MissLog: сбой одного адреса подряд', () => {
+  const up = { kind: 'upstream' } as const
   it('затягивается через PERSIST_MS и сбрасывается чтением', () => {
     const log = new MissLog()
     assert.equal(log.persistent('a', 0), false)
-    assert.equal(log.note('a', 0), false)
-    assert.equal(log.note('a', PERSIST_MS - 1), false)
+    assert.equal(log.note('a', 0, up), false)
+    assert.equal(log.note('a', PERSIST_MS - 1, up), false)
     assert.equal(log.persistent('a', PERSIST_MS), true)
-    assert.equal(log.note('a', PERSIST_MS), true)
+    assert.equal(log.note('a', PERSIST_MS, up), true)
     log.clear('a')
     assert.equal(log.persistent('a', PERSIST_MS * 2), false)
+  })
+  it('9а+++: отрицательный кэш — упавший меньше 15 с назад адрес не перечитывается', () => {
+    const log = new MissLog()
+    assert.equal(log.recent('a', 0), null)
+    log.note('a', 1000, { kind: 'timeout' })
+    // Зависшая карточка: следующий заход — «не загрузилось» сразу, а не 12 с ожидания.
+    assert.deepEqual(log.recent('a', 1000 + NEGATIVE_MS - 1), { kind: 'timeout', persistent: false })
+    assert.equal(log.recent('a', 1000 + NEGATIVE_MS), null)
+    // Окно — от последнего сбоя, затянулся ли — от первого.
+    log.note('a', PERSIST_MS + 5000, { kind: 'upstream' })
+    assert.deepEqual(log.recent('a', PERSIST_MS + 6000), { kind: 'upstream', persistent: true })
+    log.clear('a')
+    assert.equal(log.recent('a', PERSIST_MS + 6000), null)
+  })
+  it('9а+++: лимит ключа — не раньше Retry-After', () => {
+    const log = new MissLog()
+    log.note('a', 0, { kind: 'rate', retryAfter: 90 })
+    assert.ok(log.recent('a', 60_000))
+    assert.equal(log.recent('a', 90_000), null)
   })
 })
 

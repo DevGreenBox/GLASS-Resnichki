@@ -351,8 +351,11 @@ function toProduct(detail: AdmikDetail): { product: Product; featured: boolean }
 
 /* ─── Запросы ──────────────────────────────────────────────────────────── */
 
-/** Сбой чтения и затянулся ли он (`MissLog`). */
-type ReadMiss = Miss & { persistent: boolean }
+/**
+ * Сбой чтения и затянулся ли он (`MissLog`). `cached` — свежий сбой из
+ * отрицательного кэша: запроса в этот раз не было (`MissLog.recent`).
+ */
+type ReadMiss = Miss & { persistent: boolean; cached?: true }
 
 /**
  * Запрос каталога под кэшем — и почему не прочитался (`missOf`). Быстрый сбой
@@ -363,10 +366,16 @@ type ReadMiss = Miss & { persistent: boolean }
 async function read<T>(
   path: string,
   valid?: (data: unknown) => boolean,
+  list = false,
 ): Promise<{ res: AdmikResult<T>; miss: ReadMiss | null }> {
+  // Упал меньше 15 с назад — тот же сбой без запроса (отрицательный кэш,
+  // пачка 9а+++): сломанная карточка не стоит запроса на каждый заход, а
+  // зависшая — 12 с ожидания.
+  const recent = misses.recent(path, Date.now())
+  if (recent) return { res: { ok: false, status: 502, code: 'upstream' }, miss: { ...recent, cached: true } }
   let res = await admik<T>(path, { revalidate: TTL, tags: [TAG] })
   let miss = missOf(res, valid)
-  if (miss && retryNow(miss, misses.persistent(path, Date.now()))) {
+  if (miss && retryNow(miss, misses.persistent(path, Date.now()), list)) {
     // 200 не того тела — коротким сроком: тот же мусор из кэша Next протухнет
     // через 15 с, а не через пять минут (`retryNow`).
     const revalidate = miss.badBody ? MISS_TTL : TTL
@@ -377,7 +386,7 @@ async function read<T>(
     misses.clear(path)
     return { res, miss: null }
   }
-  return { res, miss: { ...miss, persistent: misses.note(path, Date.now()) } }
+  return { res, miss: { ...miss, persistent: misses.note(path, Date.now(), miss) } }
 }
 
 /**
@@ -394,6 +403,7 @@ async function listSlugs(
     const { res, miss } = await read<AdmikListItem[]>(
       `/products?limit=${PAGE}&offset=${offset}&lang=${lang}`,
       Array.isArray,
+      true,
     )
     if (miss || !res.ok || !Array.isArray(res.data)) {
       return { slugs, ok: false, truncated: false, miss: miss ?? { kind: 'refused', persistent: false } }
@@ -412,7 +422,7 @@ async function listSlugs(
 
 /**
  * Карточки пачками по `CONCURRENCY`: лавина из сотни запросов админке не
- * нужна. Карточки пачки не ответили за время ожидания — админка висит, и
+ * нужна. Большая часть пачки не ответила за время ожидания — админка висит, и
  * следующие пачки не запрашиваются: их slug-и сразу несчитанные. Иначе
  * страница ждала бы по 12 с на каждую пачку.
  */
@@ -430,7 +440,11 @@ async function readCards(
       reads.push(miss ? null : res)
       if (miss) found.push(miss)
     }
-    if (batch.some((r) => r.miss?.kind === 'timeout')) {
+    // Админка висит — большая часть пачки не ответила за время ожидания (сбои
+    // из отрицательного кэша не в счёт: запроса не было). Одна зависшая
+    // карточка — не повод не читать остальные.
+    const hung = batch.filter((r) => r.miss?.kind === 'timeout' && !r.miss.cached).length
+    if (hung * 2 > batch.length) {
       while (reads.length < slugs.length) reads.push(null)
       break
     }
