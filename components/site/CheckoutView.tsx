@@ -47,6 +47,7 @@ import {
 import {
   PROMO_MAX,
   newIdempotencyKey,
+  orderFingerprint,
   paymentUrl,
   pickProvider,
   promoPending,
@@ -361,6 +362,38 @@ export function CheckoutView({
     form,
     cityName: city.name,
   })
+
+  /*
+    Отпечаток заказа, который ушёл бы сейчас: позиции, контакты, доставка с
+    адресом, промокод, комментарий, страна (lib/checkout-pay, `orderFingerprint`).
+
+    Отказ отправки — про тот заказ, что ушёл. Покупатель поправил расчёт или
+    контакты — отказ снимается сразу, а не при следующем нажатии (аудит A-08 Г):
+    раньше «нет в наличии» или «магазин не ответил» висели над уже
+    исправленным заказом. Отказ по промокоду — своё правило: он держится, пока
+    код тот же (см. выше), — тот же код админка отвергнет снова. Подстройка в
+    отрисовке, как у страны и промокода.
+  */
+  const orderDelivery = choice ? { ...choice, address: delivery === 'courier' ? address.trim() : undefined } : null
+  const orderPrint = orderFingerprint({
+    items,
+    customer: { name, email, phone },
+    delivery: orderDelivery,
+    promoCode: appliedPromo,
+    comment,
+    country,
+  })
+  /** Отпечаток заказа, отправка которого не удалась; `null` — снимать нечего. */
+  const [failedPrint, setFailedPrint] = useState<string | null>(null)
+  if (failedPrint !== null && failedPrint !== orderPrint) {
+    setFailedPrint(null)
+    if (sendError !== 'promo') {
+      setSendError(null)
+      setSendPromo(null)
+      setSendField(null)
+      setBadSlugs([])
+    }
+  }
 
   /**
    * Ключ идемпотентности живёт, пока заказ не создан или не отклонён.
@@ -767,10 +800,8 @@ export function CheckoutView({
         body: JSON.stringify({
           items,
           customer: { name, email, phone },
-          delivery: {
-            ...choice,
-            address: delivery === 'courier' ? address.trim() : undefined,
-          },
+          // То же, что в отпечатке (`orderDelivery`): что ушло, то и сверяется.
+          delivery: orderDelivery,
           ...(appliedPromo ? { promoCode: appliedPromo } : {}),
           ...(comment.trim() ? { comment: comment.trim() } : {}),
           ...(choosePay && provider ? { paymentProvider: provider } : {}),
@@ -789,6 +820,8 @@ export function CheckoutView({
         setSendPromo(isApiError(payload) ? (payload.promoReason ?? null) : null)
         const field = isApiError(payload) ? (payload.field ?? null) : null
         setSendField(field)
+        // Правка заказа снимет этот отказ (A-08 Г).
+        setFailedPrint(orderPrint)
         setSending(false)
         if (field) document.getElementById(`co-${field}`)?.focus()
         return
@@ -820,6 +853,7 @@ export function CheckoutView({
       router.push(`/${lang}/checkout/done?${done}`)
     } catch {
       setSendError('upstream')
+      setFailedPrint(orderPrint)
       setSending(false)
     }
   }

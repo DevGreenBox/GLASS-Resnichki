@@ -10,7 +10,7 @@
  * его же берут браузерные компоненты и серверные ручки.
  */
 
-import type { ApiErrorCode, CountryProviders, PaymentProviders, Quote } from './checkout'
+import type { ApiErrorCode, CheckoutItem, CountryProviders, DeliveryChoice, PaymentProviders, Quote } from './checkout'
 
 /* ─── Признак в адресе ─────────────────────────────────────────────────── */
 
@@ -915,6 +915,39 @@ type CryptoLike = {
 export function renewIdempotencyKey(status: number | null, payload: unknown): boolean {
   if (status !== 400 && status !== 409 && status !== 422) return false
   return typeof payload === 'object' && payload !== null && typeof (payload as { error?: unknown }).error === 'string'
+}
+
+/**
+ * Отпечаток заказа — то, из чего админка его соберёт: позиции, контакты, куда
+ * везти (с адресом и пунктом), промокод, комментарий и страна (по ней ручка
+ * выбирает способ оплаты заказа). Способ онлайн-оплаты и язык в него не
+ * входят: они уходят в выдачу ссылки, а её ручка заказа просит и на повтор.
+ * Строки — без пробелов по краям, как их обрежет ручка: лишний пробел в имени
+ * заказ не меняет. `delivery: null` — доставка ещё не выбрана.
+ *
+ * Нужен дважды. Отказ отправки снимается, когда отпечаток сменился —
+ * покупатель поправил расчёт или контакты (аудит A-08 Г). И отпечаток первой
+ * попытки под ключом сверяется с отправленным, когда ручка ответила повтором
+ * (`repeatChanged`, A-21 Б).
+ */
+export function orderFingerprint(order: {
+  items: readonly CheckoutItem[]
+  customer: { name: string; email: string; phone: string }
+  delivery: (DeliveryChoice & { address?: string }) | null
+  promoCode?: string
+  comment?: string
+  country: string
+}): string {
+  const d = order.delivery
+  const t = (v: string | undefined) => v?.trim() || null
+  return JSON.stringify([
+    order.items.map((i) => [i.slug, i.sku, i.qty]),
+    [t(order.customer.name), t(order.customer.email), t(order.customer.phone)],
+    d ? [d.type, d.cityCode ?? null, t(d.city), t(d.pvzCode), t(d.address)] : null,
+    t(order.promoCode),
+    t(order.comment),
+    t(order.country)?.toUpperCase() ?? null,
+  ])
 }
 
 /**
