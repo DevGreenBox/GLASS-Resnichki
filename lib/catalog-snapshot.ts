@@ -141,6 +141,31 @@ export class ReadLog {
   private good = new Map<string, { at: number; data: unknown }>()
   private bad = new Map<string, BadEntry>()
   private checking = new Map<string, number>()
+  /** Идущие запросы по адресу — к ним присоединяются параллельные (`readThrough`). */
+  private flights = new Map<string, Promise<unknown>>()
+
+  /** Идущий запрос по адресу, если он есть (склейка параллельных, пачка 9а6). */
+  flight(key: string): Promise<unknown> | undefined {
+    return this.flights.get(key)
+  }
+  /** Запрос по адресу ушёл / вернулся. */
+  fly(key: string, run: Promise<unknown>): void {
+    this.flights.set(key, run)
+  }
+  land(key: string, run: Promise<unknown>): void {
+    if (this.flights.get(key) === run) this.flights.delete(key)
+  }
+
+  /**
+   * Удачная копия, чьим данным меньше `ms` (по времени данных), — или
+   * `undefined`. Для ручек расчёта и заказа (пачка 9а6): такая копия свежа
+   * так же, как запись кэша данных Next, а запроса в кэш данных нет — и нет
+   * его фонового обновления, которого Next ждёт перед концом ответа.
+   */
+  young(key: string, now: number, ms: number): { data: unknown } | undefined {
+    const g = this.good.get(key)
+    return g && now - g.at >= 0 && now - g.at < ms ? { data: g.data } : undefined
+  }
 
   /**
    * Что отдать без запроса — или `null`, спрашивать. Пока идёт проверка
@@ -264,34 +289,72 @@ export async function readThrough<R extends Answer>(
   | { kind: 'good'; data: unknown; miss?: Miss & { persistent: boolean } }
   | { kind: 'miss'; res: R | null; miss: Miss & { persistent: boolean; cached?: true } }
 > {
+  type Result =
+    | { kind: 'fresh'; res: R }
+    | { kind: 'good'; data: unknown; miss?: Miss & { persistent: boolean } }
+    | { kind: 'miss'; res: R | null; miss: Miss & { persistent: boolean; cached?: true } }
   const now = opts.now ?? Date.now
   const started = now()
   const early = log.before(key, started)
   if (early && 'good' in early) return { kind: 'good', data: early.good, ...(early.miss ? { miss: early.miss } : {}) }
   if (early && 'miss' in early) return { kind: 'miss', res: null, miss: { ...early.miss, cached: true } }
-  log.start(key, started)
-  let res = await ask(null)
-  let miss = missOf(res, opts.valid)
-  if (miss && retryNow(miss, log.persistent(key, now()), opts.list)) {
-    res = await ask(miss.badBody ? 'short' : 'same')
-    miss = missOf(res, opts.valid)
-  }
-  if (!miss) {
-    const at = res.fetchedAt ?? started
-    log.answer(key, started, res.ok ? res.data : undefined, at)
-    const age = now() - at
-    if (res.ok && opts.staleMs !== undefined && age > opts.staleMs) {
-      // Протухшая запись кэша данных: показать — копией, судить по ней нельзя;
-      // старше шести часов — как не загрузилось (без записи в сбои: Next её
-      // уже обновляет в фоне).
-      if (age >= GOOD_MAX_AGE_MS) return { kind: 'miss', res, miss: { kind: 'upstream', persistent: false } }
-      return { kind: 'good', data: res.data }
+  /*
+    Склейка (пачка 9а6, Н-1): по этому адресу запрос уже идёт — ждём его и
+    берём его ответ, а не шлём свой. Раньше адрес, который процесс ещё ни
+    разу не прочитал, при зависшей админке ждал по 12 с каждым заходом, и
+    каждый отправлял в неё свой запрос. Ожидание ограничено тем же сроком,
+    что пометка проверки (`CHECK_MS`): дольше — как зависание.
+  */
+  const flying = log.flight(key)
+  if (flying) {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const hung = new Promise<Result>((resolve) => {
+      timer = setTimeout(
+        () => resolve({ kind: 'miss', res: null, miss: { kind: 'timeout', persistent: false, cached: true } }),
+        CHECK_MS,
+      )
+    })
+    try {
+      return await Promise.race([flying as Promise<Result>, hung])
+    } finally {
+      clearTimeout(timer)
     }
-    return { kind: 'fresh', res }
   }
-  const failed = log.fail(key, started, now(), miss)
-  if (failed.good) return { kind: 'good', data: failed.good.data, miss: { ...miss, persistent: failed.persistent } }
-  return { kind: 'miss', res, miss: { ...miss, persistent: failed.persistent } }
+  const run = (async (): Promise<Result> => {
+    log.start(key, started)
+    return askAdmin()
+  })()
+  log.fly(key, run)
+  try {
+    return await run
+  } finally {
+    log.land(key, run)
+  }
+
+  async function askAdmin(): Promise<Result> {
+    let res = await ask(null)
+    let miss = missOf(res, opts.valid)
+    if (miss && retryNow(miss, log.persistent(key, now()), opts.list)) {
+      res = await ask(miss.badBody ? 'short' : 'same')
+      miss = missOf(res, opts.valid)
+    }
+    if (!miss) {
+      const at = res.fetchedAt ?? started
+      log.answer(key, started, res.ok ? res.data : undefined, at)
+      const age = now() - at
+      if (res.ok && opts.staleMs !== undefined && age > opts.staleMs) {
+        // Протухшая запись кэша данных: показать — копией, судить по ней нельзя;
+        // старше шести часов — как не загрузилось (без записи в сбои: Next её
+        // уже обновляет в фоне).
+        if (age >= GOOD_MAX_AGE_MS) return { kind: 'miss', res, miss: { kind: 'upstream', persistent: false } }
+        return { kind: 'good', data: res.data }
+      }
+      return { kind: 'fresh', res }
+    }
+    const failed = log.fail(key, started, now(), miss)
+    if (failed.good) return { kind: 'good', data: failed.good.data, miss: { ...miss, persistent: failed.persistent } }
+    return { kind: 'miss', res, miss: { ...miss, persistent: failed.persistent } }
+  }
 }
 
 /**

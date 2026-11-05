@@ -219,6 +219,45 @@ describe('ReadLog и readThrough: сбой, отрицательный кэш и
     assert.equal(c.kind, 'miss')
   })
 
+  it('9а6: N параллельных чтений неизвестного адреса при зависшей админке — один запрос, один ответ на всех', async () => {
+    const log = new ReadLog()
+    let asked = 0
+    let release: (v: { ok: boolean; code?: string; timedOut?: boolean }) => void = () => {}
+    const hang = new Promise<{ ok: boolean; code?: string; timedOut?: boolean }>((r) => (release = r))
+    const ask = async () => {
+      asked += 1
+      return hang
+    }
+    const reads = Array.from({ length: 5 }, () => readThrough(log, 'p', ask))
+    // Админка «отвечает» таймаутом через свои 12 с — здесь сразу.
+    release({ ok: false, code: 'upstream', timedOut: true })
+    const got = await Promise.all(reads)
+    assert.equal(asked, 1)
+    for (const r of got) assert.equal(r.kind, 'miss')
+  })
+
+  it('9а6: склеенные чтения получают удачный ответ того же запроса', async () => {
+    const log = new ReadLog()
+    let asked = 0
+    const ask = async () => {
+      asked += 1
+      await new Promise((r) => setTimeout(r, 5))
+      return { ok: true, data: card }
+    }
+    const got = await Promise.all([readThrough(log, 'p', ask), readThrough(log, 'p', ask), readThrough(log, 'p', ask)])
+    assert.equal(asked, 1)
+    for (const r of got) assert.equal(r.kind, 'fresh')
+  })
+
+  it('9а6: свежая копия для ручек — моложе срока по времени данных; старше или из будущего — нет', () => {
+    const log = new ReadLog()
+    log.answer('p', 1000, card, 1000)
+    assert.deepEqual(log.young('p', 1000 + 299_000, 300_000), { data: card })
+    assert.equal(log.young('p', 1000 + 300_000, 300_000), undefined)
+    assert.equal(log.young('p', 0, 300_000), undefined)
+    assert.equal(log.young('q', 1000, 300_000), undefined)
+  })
+
   it('повтор: быстрый сбой — тем же сроком; ответ 200 не того тела — коротким', async () => {
     const a = admin([down, { ok: true, data: card }])
     await readThrough(new ReadLog(), 'p', a.ask)

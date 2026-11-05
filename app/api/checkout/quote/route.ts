@@ -102,7 +102,9 @@ export async function POST(request: Request): Promise<Response> {
   // срок кэша, и по русскому товар, заведённый минуты назад и уже видный на
   // /en, вышел бы «снятым с продажи». Старая вкладка без `lang` — русский.
   const lang = LOCALES.find((l) => l === body.lang) ?? DEFAULT_LOCALE
-  const catalog = await getCatalog(lang)
+  // Из памяти, если копия свежа: без фонового обновления кэша данных, которого
+  // Next ждёт перед концом ответа (пачка 9а6, lib/admik-catalog `read`).
+  const catalog = await getCatalog(lang, 'route')
   const { products, ok } = catalog
   if (!ok) return errJson('upstream', 502)
 

@@ -382,7 +382,17 @@ async function read<T>(
   path: string,
   valid?: (data: unknown) => boolean,
   list = false,
+  route = false,
 ): Promise<{ res: AdmikResult<T>; miss: ReadMiss | null; copy?: { miss?: ReadMiss } }> {
+  // Ручки расчёта и заказа (`route`): копия моложе срока кэша свежа так же, как
+  // запись кэша данных Next, — берём её и в кэш данных не ходим (пачка 9а6).
+  // Иначе протухшая запись там запускает фоновое обновление, Next ждёт его
+  // перед концом ответа, и при обрыве соединения админкой («other side
+  // closed») ответ расчёта или заказа обрывается: «failed to pipe response».
+  if (route) {
+    const young = reads.young(path, Date.now(), TTL * 1000)
+    if (young) return { res: { ok: true, status: 200, data: young.data as T }, miss: null }
+  }
   const got = await readThrough(
     reads,
     path,
@@ -409,7 +419,7 @@ async function read<T>(
  * только массив: ответ 200 без него — сбой, а не «товаров нет» (иначе такой
  * ответ вычистил бы все корзины).
  */
-async function listSlugs(lang: Locale): Promise<{
+async function listSlugs(lang: Locale, route = false): Promise<{
   slugs: string[]
   ok: boolean
   truncated: boolean
@@ -426,6 +436,7 @@ async function listSlugs(lang: Locale): Promise<{
       `/products?limit=${PAGE}&offset=${offset}&lang=${lang}`,
       Array.isArray,
       true,
+      route,
     )
     if (miss || !res.ok || !Array.isArray(res.data)) {
       return { slugs, ok: false, truncated: false, fresh, miss: miss ?? { kind: 'refused', persistent: false } }
@@ -455,12 +466,15 @@ async function listSlugs(lang: Locale): Promise<{
 async function readCards(
   slugs: string[],
   lang: Locale,
+  route = false,
 ): Promise<{ reads: (AdmikResult<AdmikDetail> | null)[]; misses: ReadMiss[] }> {
   const reads: (AdmikResult<AdmikDetail> | null)[] = []
   const found: ReadMiss[] = []
   for (let i = 0; i < slugs.length; i += CONCURRENCY) {
     const batch = await Promise.all(
-      slugs.slice(i, i + CONCURRENCY).map((slug) => read<AdmikDetail>(`/products/${encodeURIComponent(slug)}?lang=${lang}`)),
+      slugs
+        .slice(i, i + CONCURRENCY)
+        .map((slug) => read<AdmikDetail>(`/products/${encodeURIComponent(slug)}?lang=${lang}`, undefined, false, route)),
     )
     for (const { res, miss } of batch) {
       reads.push(miss ? null : res)
@@ -557,8 +571,10 @@ export async function shortenForGaps(snapshot: CatalogSnapshot, slug?: string): 
  * `cache` из React: страница зовёт функцию из нескольких мест (сетка,
  * заголовок со счётчиком, коллекции), а каталог собирается один раз на запрос.
  */
-export const getCatalog = cache(async (lang: Locale): Promise<CatalogSnapshot> => {
-  const list = await listSlugs(lang)
+export const getCatalog = cache(async (lang: Locale, from: 'page' | 'route' = 'page'): Promise<CatalogSnapshot> => {
+  // `route` — ручки расчёта и заказа: свежие копии из памяти (см. `read`).
+  const route = from === 'route'
+  const list = await listSlugs(lang, route)
   if (!list.ok && list.slugs.length === 0) {
     // Сбой списка «затянувшимся» срок не отменяет (`listPageTtl`).
     const ttl = list.miss ? listPageTtl(list.miss, LIMITS) : null
@@ -568,7 +584,7 @@ export const getCatalog = cache(async (lang: Locale): Promise<CatalogSnapshot> =
     return { products: [], ok: false, unread: null, complete: false, ttl, listTtl: TTL }
   }
 
-  const cards = await readCards(list.slugs, lang)
+  const cards = await readCards(list.slugs, lang, route)
 
   /* Не прочитанная карточка (`unread`) и карточка, из которой товара не
      выходит (404, нет slug или названия), — разное: первая — дыра в знании,
