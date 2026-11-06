@@ -15,6 +15,8 @@ import {
   managerNotice,
   managerReply,
   parseManagerOrder,
+  sentKey,
+  sentRecently,
   type ManagerOrderInput,
 } from './manager-order.ts'
 import { LOCALES } from './i18n.ts'
@@ -240,6 +242,41 @@ describe('Телефон не по правилу — подпись назыв�
   for (const lang of LOCALES) {
     it(`${lang}: от 10 до 15 цифр`, () => {
       assert.match(MANAGER_ORDER_UI[lang].bad.phone, /10.*15/)
+    })
+  }
+})
+
+describe('Заявка: таймаут — «не знаем, дошла ли», а не «попробуйте ещё раз» (ревью сдачи, М-6)', () => {
+  it('504 ручки — unsure; текст — не отправлять сразу повторно', () => {
+    assert.deepEqual(managerReply(504, { error: 'upstream' }), { ok: false, code: 'unsure' })
+    for (const lang of LOCALES) {
+      const text = managerNotice({ ok: false, code: 'unsure' }, MANAGER_ORDER_UI[lang])
+      assert.equal(text, MANAGER_ORDER_UI[lang].unsure)
+      assert.doesNotMatch(text, /Попробуйте ещё раз|Try again|حاولي مرة أخرى/)
+    }
+  })
+  it('принятая заявка запоминается по составу корзины и стране: та же корзина после перезагрузки — «уже отправлена»', () => {
+    const lines = [
+      { slug: 'b', sku: 'B-1', name: 'B', variant: '', qty: 1 },
+      { slug: 'a', sku: 'A-2', name: 'A', variant: '11 мм', qty: 2 },
+    ]
+    const sig = sentKey('AE', lines)
+    assert.equal(sig, sentKey('AE', [...lines].reverse()))
+    assert.notEqual(sig, sentKey('TR', lines))
+    assert.notEqual(sig, sentKey('AE', [{ ...lines[0], qty: 2 }, lines[1]]))
+    const now = Date.parse('2026-11-07T10:00:00Z')
+    assert.equal(sentRecently(JSON.stringify({ key: sig, at: now - 3_600_000 }), sig, now), true)
+    assert.equal(sentRecently(JSON.stringify({ key: sig, at: now - 25 * 3_600_000 }), sig, now), false)
+    assert.equal(sentRecently(JSON.stringify({ key: 'другая', at: now }), sig, now), false)
+    assert.equal(sentRecently('мусор', sig, now), false)
+    assert.equal(sentRecently(null, sig, now), false)
+  })
+})
+
+describe('Под оплатой: «Нет карты российского банка?» — только там, где других карт нет (ревью сдачи, М-10)', () => {
+  for (const lang of LOCALES) {
+    it(`${lang}: есть нейтральный вопрос без «российского банка»`, () => {
+      assert.doesNotMatch(MANAGER_ORDER_UI[lang].offerOther, /российск|Russian|روسي/)
     })
   }
 })

@@ -6,10 +6,13 @@ import { CONTENT } from '@/lib/content'
 import { OTHER_COUNTRY, type Locale } from '@/lib/i18n'
 import {
   MANAGER_ORDER_UI,
+  SENT_STORAGE_KEY,
   managerInput,
   managerNotice,
   parseManagerOrder,
   sendManagerOrder,
+  sentKey,
+  sentRecently,
   type ManagerField,
   type ManagerLine,
   type ManagerResult,
@@ -86,6 +89,17 @@ export function ManagerOrderForm({
   /** Поле, которое не прошло проверку (в браузере или в ручке). */
   const [bad, setBad] = useState<ManagerField | null>(null)
   const inflight = useRef<AbortController | null>(null)
+  // Та же корзина уже уходила заявкой (М-6): после перезагрузки — «уже
+  // отправили», а не пустая форма и вторая такая же заявка. Блок рисуется
+  // только в браузере (оформление ждёт чтения хранилища), localStorage здесь есть.
+  const key = sentKey(country, lines)
+  const [sentBefore, setSentBefore] = useState<string | null>(() => {
+    try {
+      return sentRecently(window.localStorage.getItem(SENT_STORAGE_KEY), key, Date.now()) ? key : null
+    } catch {
+      return null
+    }
+  })
   /** «Заявка принята» — в фокус: кнопка, на которой он был, исчезает вместе с формой. */
   const okRef = useRef<HTMLParagraphElement | null>(null)
   useEffect(() => {
@@ -112,10 +126,34 @@ export function ManagerOrderForm({
     if (ctrl.signal.aborted) return
     setSending(false)
     setResult(res)
+    if (res.ok) {
+      try {
+        window.localStorage.setItem(SENT_STORAGE_KEY, JSON.stringify({ key, at: Date.now() }))
+      } catch {
+        // Хранилище недоступно — «уже отправили» после перезагрузки не будет, и только.
+      }
+    }
     if (!res.ok && res.code === 'invalid' && res.field) {
       setBad(res.field)
       focusField(res.field)
     }
+  }
+
+  // Та же корзина уже ушла заявкой — не форма, а «уже отправили»; отправить
+  // ещё раз можно явно: первая могла потеряться.
+  if (!result && sentBefore === key) {
+    return (
+      <div className="mt-8 max-w-xl">
+        <p className="t-h3" role="status">
+          {t.sentBefore}
+        </p>
+        <p className="t-label t-muted mt-6">{t.okDirect}</p>
+        <SellerContacts lang={lang} contacts={contacts} subject={subject} className="mt-4" />
+        <button type="button" className="lnk tap t-label mt-8 inline-block" onClick={() => setSentBefore(null)}>
+          {t.again}
+        </button>
+      </div>
+    )
   }
 
   // Заявка принята — формы больше нет: повторная отправка дала бы менеджеру
@@ -146,8 +184,14 @@ export function ManagerOrderForm({
   const notice = result ? managerNotice(result, t) : bad === 'items' ? t.bad.items : ''
   // Заявка не ушла и сейчас не уйдёт — письмо с корзиной (и при 429: общий
   // потолок заявок может держать минуту).
+  // 422 админки без поля (М-5) — тоже: покупательнице нечего исправить.
   const failed =
-    result !== null && !result.ok && (result.code === 'upstream' || result.code === 'not-configured' || result.code === 'rate')
+    result !== null &&
+    !result.ok &&
+    (result.code === 'upstream' ||
+      result.code === 'not-configured' ||
+      result.code === 'rate' ||
+      (result.code === 'invalid' && !result.field))
 
   return (
     <div className="mt-8 max-w-xl" role="group" aria-labelledby="mo-title">

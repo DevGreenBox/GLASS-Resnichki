@@ -84,6 +84,17 @@ export type ManagerOrderCopy = {
   back: string
   /** Над контактами после принятой заявки. */
   okDirect: string
+  /** Под оплатой, когда рядом уже есть иностранные карты или оплата при получении: без «российского банка» (М-10). */
+  offerOther: string
+  /**
+   * Админка не ответила за время ожидания (504 ручки, М-6): заявка могла
+   * записаться. Не «попробуйте ещё раз» — это вторая такая же заявка.
+   */
+  unsure: string
+  /** Та же корзина после перезагрузки: заявка по ней уже принята (М-6). */
+  sentBefore: string
+  /** Под `sentBefore`: всё же отправить ещё раз (первая могла потеряться). */
+  again: string
 }
 
 export const MANAGER_ORDER_UI: Record<Locale, ManagerOrderCopy> = {
@@ -122,6 +133,11 @@ export const MANAGER_ORDER_UI: Record<Locale, ManagerOrderCopy> = {
     offerButton: 'Оформить через менеджера',
     back: 'Вернуться к оформлению на сайте',
     okDirect: 'Если удобнее, напишите менеджеру сами:',
+    offerOther: 'Удобнее договориться об оплате и доставке с менеджером?',
+    unsure:
+      'Магазин долго отвечал, и мы не знаем, дошла ли заявка. Не отправляйте её сразу ещё раз: если менеджер не свяжется в течение дня — напишите ему напрямую:',
+    sentBefore: 'Заявку с этой корзиной вы уже отправили — менеджер свяжется с вами.',
+    again: 'Отправить заявку ещё раз',
   },
   en: {
     title: 'Order to {country} — through our manager',
@@ -158,6 +174,11 @@ export const MANAGER_ORDER_UI: Record<Locale, ManagerOrderCopy> = {
     offerButton: 'Order through our manager',
     back: 'Back to ordering on the website',
     okDirect: 'If you prefer, message our manager yourself:',
+    offerOther: 'Would you rather arrange payment and delivery with our manager?',
+    unsure:
+      'The shop took too long to answer, so we can’t tell whether your request arrived. Please don’t resend it right away: if our manager doesn’t contact you within a day, message them directly:',
+    sentBefore: 'You have already sent a request with this cart — our manager will contact you.',
+    again: 'Send the request again',
   },
   ar: {
     title: 'الطلب إلى {country} — عبر مدير المتجر',
@@ -194,6 +215,11 @@ export const MANAGER_ORDER_UI: Record<Locale, ManagerOrderCopy> = {
     offerButton: 'اطلبي عبر مدير المتجر',
     back: 'العودة إلى الطلب على الموقع',
     okDirect: 'إن كان ذلك أنسب لكِ، راسلي المدير بنفسكِ:',
+    offerOther: 'تفضّلين الاتفاق على الدفع والتوصيل مع المدير؟',
+    unsure:
+      'تأخّر المتجر في الرد، ولا نعرف إن كان طلبكِ قد وصل. لا تعيدي إرساله فوراً: إن لم يتواصل معكِ المدير خلال يوم، راسلي المدير مباشرة:',
+    sentBefore: 'لقد أرسلتِ طلباً بهذه السلة من قبل — سيتواصل معكِ المدير.',
+    again: 'أرسلي الطلب مرة أخرى',
   },
 }
 
@@ -384,6 +410,38 @@ export function managerNotice(result: ManagerResult, t: ManagerOrderCopy): strin
       return t.off
     case 'upstream':
       return t.fail
+    case 'unsure':
+      return t.unsure
+  }
+}
+
+/* ─── Принятая заявка помнится (М-6) ───────────────────────────────────── */
+
+/** Ключ в localStorage: какая корзина уже ушла заявкой и когда. */
+export const SENT_STORAGE_KEY = 'glass.manager-order.sent'
+/** Сутки: дольше заявка «уже отправлена» не считается — менеджер мог не ответить. */
+const SENT_FOR_MS = 24 * 3_600_000
+
+/**
+ * Подпись корзины для «уже отправлена»: страна и состав (артикул и
+ * количество), без порядка строк. Корзина изменилась — это другая заявка.
+ */
+export function sentKey(country: string, lines: readonly ManagerLine[]): string {
+  const items = lines
+    .filter((l) => l.slug)
+    .map((l) => `${l.slug}|${l.sku}|${l.qty}`)
+    .sort()
+  return `${country.toUpperCase()}#${items.join(',')}`
+}
+
+/** Та же корзина уходила заявкой меньше суток назад? `stored` — строка из localStorage. */
+export function sentRecently(stored: string | null, key: string, now: number): boolean {
+  if (!stored) return false
+  try {
+    const v = JSON.parse(stored) as { key?: unknown; at?: unknown }
+    return v.key === key && typeof v.at === 'number' && now - v.at >= 0 && now - v.at < SENT_FOR_MS
+  } catch {
+    return false
   }
 }
 
@@ -394,7 +452,7 @@ export type ManagerResult =
   | { ok: true }
   | { ok: false; code: 'invalid'; field?: ManagerField }
   | { ok: false; code: 'rate'; wait: number }
-  | { ok: false; code: 'not-configured' | 'upstream' }
+  | { ok: false; code: 'not-configured' | 'upstream' | 'unsure' }
 
 /** Срок по умолчанию, если 429 пришёл без срока. */
 const RATE_WAIT_DEFAULT = 60
@@ -417,6 +475,8 @@ export function managerReply(status: number, payload: unknown): ManagerResult {
     return { ok: false, code: 'invalid', ...(field ? { field } : {}) }
   }
   if (status === 501) return { ok: false, code: 'not-configured' }
+  // 504 — админка не ответила за время ожидания: заявка могла записаться (М-6).
+  if (status === 504) return { ok: false, code: 'unsure' }
   return { ok: false, code: 'upstream' }
 }
 

@@ -1579,7 +1579,14 @@ export function CheckoutView({
                   банка, а иностранной оплаты магазин не включил, — или просто
                   удобнее договориться. Заявка вместо заказа, корзина та же. */}
               <div className="mt-8 border-t border-[var(--color-rule)] pt-6">
-                <p className="t-label t-muted max-w-xl">{MANAGER_ORDER_UI[lang].offer}</p>
+                {/* «Нет карты российского банка?» — только где других карт нет:
+                    рядом с иностранными картами и при оплате на месте — общий
+                    вопрос (ревью сдачи, М-10). */}
+                <p className="t-label t-muted max-w-xl">
+                  {online && !noOnline && !choiceShown(optList)
+                    ? MANAGER_ORDER_UI[lang].offer
+                    : MANAGER_ORDER_UI[lang].offerOther}
+                </p>
                 <button
                   type="button"
                   className="btn btn-ghost mt-4"

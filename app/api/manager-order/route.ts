@@ -55,6 +55,9 @@ export async function POST(request: Request): Promise<Response> {
   if (res.ok) return Response.json({ ok: true })
   if (res.code === 'rate') return errJson('rate', 429, undefined, res.retryAfter)
   if (res.code === 'not-configured') return errJson('not-configured', 501)
+  // Не дождались (8 с): заявка могла записаться — 504, и форма скажет «не знаем,
+  // дошла ли», а не «попробуйте ещё раз» (М-6: иначе вторая такая же заявка).
+  if (res.timedOut) return errJson('upstream', 504)
   if (res.status === 422 || res.status === 400) {
     console.error(`[manager-order] админка не приняла заявку: ${res.status} ${res.detail?.message ?? '—'}`)
     return errJson('invalid', 422)
