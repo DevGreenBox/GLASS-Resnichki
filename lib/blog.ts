@@ -10,9 +10,22 @@
  * лента молча бралась из файла `blog.json` прежней встроенной админки витрины
  * (удалена 04.11.2026, E-15), а без файла — из трёх записей-заготовок с
  * рамками «— ЗАГОЛОВОК ЗАПИСИ —»: покупатель видел либо старые записи, которые
- * править некому, либо рамки. Прогретая лента от сбоя не пустеет: протухшую
- * Next отдаёт сразу и обновляет в фоне, а неудачное обновление прежнюю не
- * заменяет (в кэш данных кладётся только ответ 200).
+ * править некому, либо рамки. Прогретая лента от сбоя не пустеет: последний
+ * удачный ответ хранится в памяти процесса и показывается, пока админка не
+ * ответит снова (не дольше шести часов).
+ *
+ * ПАМЯТЬ ПРОЦЕССА (пачка 9а8 после ревью). Страница «Событий» динамическая,
+ * и через кэш данных Next каждый её просмотр при протухшей записи запускал
+ * своё фоновое обновление ленты — без нашего таймаута (Next не передаёт
+ * `signal`, обновляя протухшую запись), до `headersTimeout` undici, 300 с:
+ * при висящей админке каждый просмотр (и бот, обходящий блог) оставлял к ней
+ * повисший запрос. Теперь лента читается как каталог на запросе покупательницы
+ * (lib/catalog-snapshot, `readOnRequest`): копия моложе срока — без запроса,
+ * старше — сразу, а обновляется одним запросом в фоне мимо кэша данных, со
+ * своим таймаутом и общими местами фоновых обновлений (`Lanes`); копии нет —
+ * обычное чтение, склеенное для одновременных просмотров; сбой — окно
+ * отрицательного кэша (15 с), без запроса. Перерисовка ISR (если страница ею
+ * станет) читает через кэш данных, как раньше.
  *
  * Все границы данных здесь обрезаны по длине и количеству. Записи приходят
  * из внешней системы: без ограничений один пост на сто тысяч символов съедает
@@ -20,7 +33,11 @@
  */
 
 import type { Localized } from '@/lib/events'
+import { Lanes, ReadLog, catalogTtl, readOnRequest, readThrough, type ReadResult } from './catalog-snapshot.ts'
 import { withDeadline } from './deadline.ts'
+import { LogGate, skippedNote } from './log-gate.ts'
+import { processState } from './process-state.ts'
+import { liveRender } from './render-mode.ts'
 
 export type { Localized }
 
@@ -86,18 +103,16 @@ const ADMIK_KEY = process.env.ADMIK_API_KEY?.trim() || null
 const ADMIK_ORIGIN =
   process.env.ADMIK_ORIGIN || process.env.NEXT_PUBLIC_SITE_URL || 'https://glassowm.com'
 /*
-  Сколько секунд лента живёт в кэше данных Next — столько же, сколько каталог
-  (`ADMIK_CATALOG_TTL`, по умолчанию 5 минут). Раньше запрос шёл с
+  Сколько секунд лента свежа — в памяти процесса на запросе и в кэше данных
+  Next в перерисовке ISR — столько же, сколько каталог (`ADMIK_CATALOG_TTL`,
+  по умолчанию 5 минут). Раньше запрос шёл с
   `no-store`, и каждый просмотр «Событий» тратил запрос общего ключа витрины:
   рассылка со ссылкой на блог или обход ботом выжигали ключ у оформления
   заказа (аудит D-09). Блог меняется раз в дни — новая запись появится на
   сайте не позже чем через TTL. В кэш Next кладёт только ответ 200: отказ
   админки пустую ленту не закрепляет.
 */
-const BLOG_TTL = (() => {
-  const raw = Number(process.env.ADMIK_CATALOG_TTL)
-  return Number.isFinite(raw) && raw >= 0 ? Math.trunc(raw) : 300
-})()
+const BLOG_TTL = catalogTtl(process.env.ADMIK_CATALOG_TTL)
 /*
   Повтор после сбоя — сразу и с коротким сроком, но только на быстрый сбой
   (пачка 9а+, как у каталога, lib/catalog-snapshot `retryNow`): сброшенное
@@ -169,64 +184,137 @@ function fromAdmik(value: unknown): BlogPost {
 }
 
 /**
- * Ответ админки: лента или почему её нет — для журнала, и стоит ли повторить
- * сразу (`retry`: быстрый сбой, см. `MISS_TTL`).
+ * Ответ админки о ленте — в том виде, в каком его разбирает чтение через
+ * память (lib/catalog-snapshot, `missOf`): 5xx, сброшенное соединение и тело не
+ * JSON — быстрый сбой `upstream` (повтор сразу); таймаут — `upstream` с
+ * `timedOut` (без повтора); 429 — `rate`; остальные отказы (401/403/400/404) —
+ * `refused` (без повтора). 200 без списка `data` — сбой «не того тела» (повтор).
+ * `why` — для журнала.
  */
-type Feed = { ok: true; posts: BlogPost[] } | { ok: false; why: string; retry: boolean }
+type FeedAnswer = {
+  ok: boolean
+  code?: string
+  data?: unknown
+  timedOut?: true
+  retryAfter?: number
+  fetchedAt?: number
+  why: string
+}
 
-async function readFeed(url: string, revalidate: number): Promise<Feed> {
+/**
+ * Один запрос ленты. `revalidate` — срок кэша данных Next (перерисовка ISR);
+ * без него — мимо кэша (`no-store`): запрос покупательницы, где лента живёт в
+ * памяти процесса (см. шапку).
+ */
+async function askFeed(url: string, revalidate?: number): Promise<FeedAnswer> {
   const abort = new AbortController()
   // Ожидание — и на тело: зависшее посреди ответа тело страницу не держит.
   const timer = setTimeout(() => abort.abort(), TIMEOUT_MS)
-  const work = (async (): Promise<Feed> => {
+  const work = (async (): Promise<FeedAnswer> => {
     const res = await fetch(url, {
       headers: {
         Origin: ADMIK_ORIGIN,
         Accept: 'application/json',
         ...(ADMIK_KEY ? { 'X-Storefront-Key': ADMIK_KEY } : {}),
       },
-      next: { revalidate, tags: ['blog'] },
+      ...(revalidate === undefined ? { cache: 'no-store' as const } : { next: { revalidate, tags: ['blog'] } }),
       signal: abort.signal,
     })
     // 5xx — быстрый сбой, повторить; 429 и прочие 4xx — нет (см. `MISS_TTL`).
-    if (!res.ok) return { ok: false, why: `HTTP ${res.status}`, retry: res.status >= 500 }
+    if (!res.ok) {
+      const retryAfter = Number(res.headers.get('retry-after'))
+      return {
+        ok: false,
+        code: res.status >= 500 ? 'upstream' : res.status === 429 ? 'rate' : 'refused',
+        why: `HTTP ${res.status}`,
+        ...(res.status === 429 && retryAfter > 0 ? { retryAfter } : {}),
+      }
+    }
     const body = (await res.json()) as { data?: unknown } | null
-    // `data: []` — записей нет, это ответ; 200 без списка — сбой, а не «пусто».
-    if (!Array.isArray(body?.data)) return { ok: false, why: '200 без списка data', retry: true }
-    return { ok: true, posts: body.data.map(fromAdmik) }
+    const dated = Date.parse(res.headers.get('date') ?? '')
+    // `data: []` — записей нет, это ответ; 200 без списка — сбой, а не «пусто» (проверяет `valid`).
+    return {
+      ok: true,
+      data: body?.data,
+      fetchedAt: Number.isFinite(dated) ? dated : Date.now(),
+      why: Array.isArray(body?.data) ? 'ok' : '200 без списка data',
+    }
   })()
   try {
     /* Своё ожидание и поверх `fetch` (пачка 9а8 после ревью, риск 4, как у
        lib/admik): обновляя протухшую запись кэша данных, Next наш `signal` не
        передаёт, и там, где отрисовка ждёт такое обновление (перерисовка ISR),
-       висящая лента держала бы её до `headersTimeout` undici — 300 с. Сейчас
-       `/events` динамическая, и её ответ фоновое обновление не держит; это
-       страховка того же ожидания, а не новое. */
+       висящая лента держала бы её до `headersTimeout` undici — 300 с. */
     return await withDeadline(work, TIMEOUT_MS)
   } catch (err) {
     // Таймаут — админка висит: не повторяем. Сброшенное соединение, тело не
     // JSON — повторяем.
     const late = abort.signal.aborted || (err as { name?: unknown } | null)?.name === 'TimeoutError'
     if (late) abort.abort()
-    return late ? { ok: false, why: `нет ответа за ${TIMEOUT_MS} мс`, retry: false } : { ok: false, why: String(err), retry: true }
+    return late
+      ? { ok: false, code: 'upstream', timedOut: true, why: `нет ответа за ${TIMEOUT_MS} мс` }
+      : { ok: false, code: 'upstream', why: String(err) }
   } finally {
     clearTimeout(timer)
   }
 }
 
+/** Адрес ленты в памяти процесса. */
+const FEED = '/blog'
+
+/*
+  Память ленты, места фоновых обновлений (общие с каталогом, реквизитами и
+  соответствиями slug → uuid) и журнал — одни на процесс (lib/process-state).
+  Берутся при каждом чтении, а не при загрузке модуля: так их сбрасывает тест.
+*/
+const reads = () => processState('blog.reads', () => new ReadLog())
+const lanes = () => processState('admik.refresh-lanes', () => new Lanes())
+const quiet = () => processState('blog.log-gate', () => new LogGate())
+
+/** Чтение ленты → записи; лента не прочитана и копии нет — `null`. */
+function postsOf(got: ReadResult<FeedAnswer> | { kind: 'young'; data: unknown }): BlogPost[] | null {
+  const data = got.kind === 'young' || got.kind === 'good' ? got.data : got.kind === 'fresh' ? got.res.data : null
+  return Array.isArray(data) ? data.map(fromAdmik) : null
+}
+
 /**
- * Записи для страницы блога. Админка не ответила и на повтор — пустой
- * список: страница скажет «Пока пусто», а не покажет чужое (см. шапку файла).
- * Без `ADMIK_BLOG_URL` (стенд, разработка) — тоже пусто.
+ * Записи для страницы блога. Админка не ответила, а удачной копии нет —
+ * пустой список: страница скажет «Пока пусто», а не покажет чужое (см. шапку
+ * файла). Без `ADMIK_BLOG_URL` (стенд, разработка) — тоже пусто.
+ *
+ * Запрос покупательницы — через память процесса (`readOnRequest`), перерисовка
+ * ISR (`liveRender` — ложь) — через кэш данных, как раньше: первый запрос со
+ * сроком `BLOG_TTL`, повтор — `MISS_TTL`. Не видно, что это, — как запрос:
+ * страница «Событий» динамическая.
  */
 export async function getBlogPosts(): Promise<BlogPost[]> {
   if (!ADMIK_URL) return []
-  const first = await readFeed(ADMIK_URL, BLOG_TTL)
-  if (first.ok) return first.posts
-  const again = first.retry ? await readFeed(ADMIK_URL, MISS_TTL) : null
-  if (again?.ok) return again.posts
-  console.error(
-    `[blog] лента админки не прочитана (${first.why}; ${again ? `повтор: ${again.why}` : 'без повтора'}) — на странице «Пока пусто», следующий просмотр спросит снова`,
-  )
+  const url = ADMIK_URL
+  const live = liveRender() !== false
+  const tried: string[] = []
+  const ask = async (retry: null | 'same' | 'short') => {
+    const answer = await askFeed(url, live ? undefined : retry === null ? BLOG_TTL : MISS_TTL)
+    tried.push(answer.why)
+    return answer
+  }
+  const opts = { valid: Array.isArray, list: true, staleMs: (BLOG_TTL + 60) * 1000 }
+  const got = live
+    ? await readOnRequest(reads(), FEED, ask, { ...opts, youngMs: BLOG_TTL * 1000, lanes: lanes() })
+    : await readThrough(reads(), FEED, ask, opts)
+  const posts = postsOf(got)
+  if (posts) return posts
+  // Одна строка в минуту (как М-1; адрес у ленты один): при висящей админке «Пока пусто» видят все, кто зашёл.
+  const why =
+    tried.length > 0
+      ? `${tried[0]}; ${tried[1] ? `повтор: ${tried[1]}` : 'без повтора'}`
+      : got.kind === 'miss' && got.res
+        ? `${got.res.why}; ответ общего запроса`
+        : `${got.kind === 'miss' ? got.miss.kind : 'сбой'}; окно сбоя, без запроса`
+  const gate = quiet().pass('blog')
+  if (gate) {
+    console.error(
+      `[blog] лента админки не прочитана (${why}) — на странице «Пока пусто», админку спросим снова после окна сбоя${skippedNote(gate, quiet().windowMs)}`,
+    )
+  }
   return []
 }
