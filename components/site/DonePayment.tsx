@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { CONTENT, type Seller } from '@/lib/content'
 import { chargeAmounts, type Locale } from '@/lib/i18n'
 import { useStore } from '@/components/StoreProvider'
-import { orderCountry, orderToken } from '@/lib/orders-store'
+import { orderCountry, orderOption, orderToken } from '@/lib/orders-store'
 import { NO_COUNTRY_PROVIDERS, isPayable, type CountryProviders, type OrderState } from '@/lib/checkout'
 import {
   FAST_POLLS,
@@ -17,6 +17,8 @@ import {
   type PaymentFlag,
 } from '@/lib/checkout-pay'
 import { usePageRestore } from '@/lib/page-restore'
+import { NO_COUNTRY_OPTIONS, choiceShown, optionOfCurrency, optionsFor, type CountryOptions } from '@/lib/pay-options'
+import { paymentLine } from '@/components/site/PayOptionChoice'
 import { OrderCancelled } from '@/components/site/OrderCancelled'
 import { PayButton } from '@/components/site/PayButton'
 
@@ -75,6 +77,7 @@ export function DonePayment({
   lang,
   number,
   providers = NO_COUNTRY_PROVIDERS,
+  options = NO_COUNTRY_OPTIONS,
   flag = null,
   contacts,
   children,
@@ -83,6 +86,8 @@ export function DonePayment({
   number: string
   /** Способы онлайн-оплаты магазина по странам — для выбора у кнопки «Оплатить». */
   providers?: CountryProviders
+  /** Варианты оплаты в рублях и валюте по странам (пачка 11) — для выбора у кнопки «Оплатить». */
+  options?: CountryOptions
   /** Признак `payment=` в адресе: `error` — оформление не получило ссылку. */
   flag?: PaymentFlag
   /** Телефон и почта магазина — когда оплату сверяет магазин. */
@@ -132,6 +137,10 @@ export function DonePayment({
   // Страну читаем, когда заказ уже загружен: это происходит только в
   // браузере, и разметка сервера с первой отрисовкой не разойдётся.
   const pay = order ? providersFor(providers, orderCountry(number)) : null
+  // Варианты оплаты той же страны (пачка 11). Оплату начинали — вариант её
+  // валюты; нет — выбранный на оформлении (lib/orders-store).
+  const optList = order ? optionsFor(options, orderCountry(number)) : []
+  const currentOption = order?.paymentProvider ? optionOfCurrency(optList, order.payment?.currency) : null
   // Заказ «счётом» (онлайн-оплаты у страны не было) — магазин свяжется сам.
   const contact = order ? shopContacts(order) : false
   // Сначала часто, с нарастающей паузой (2, 3, 5, 8, 13 с), потом раз в 30 с
@@ -160,7 +169,12 @@ export function DonePayment({
   const cancelled = order ? cancelKind(order) : null
   // Сумма заказа без пересчёта; справочная — только пока заказ ждёт оплаты.
   const total = order ? chargeAmounts(order.grandTotal, order.currency, currency, lang) : null
-  const approx = order && isPayable(order) ? (total?.approx ?? null) : null
+  // Оплата в валюте (пачка 11) — своей строкой. Тогда, как и при выборе
+  // варианта у кнопки (суммы — под вариантами), «≈ в валюте витрины» и «банк
+  // спишет рубли» не к месту.
+  const paidLine = order?.payment ? paymentLine(lang, order.payment, order) : null
+  const approx =
+    order && isPayable(order) && !order.payment && !choiceShown(optList) ? (total?.approx ?? null) : null
 
   // Вкладка — как заголовок: у отменённого «Заказ отменён», а не «Заказ
   // принят» (П3). Её пишет сервер по шаблону «%s — GLASS», а статус знает
@@ -216,6 +230,11 @@ export function DonePayment({
             onError={setButtonSays}
             label={view.text === 'notOpened' ? CONTENT[lang].checkout.status.retry : undefined}
             amount={approx && total ? total.charge : undefined}
+            options={optList}
+            currentOption={currentOption}
+            savedOption={orderOption(number)}
+            rubTotal={order.currency === 'RUB' ? order.grandTotal : undefined}
+            payment={order.payment}
             onConflict={() => {
               setPolls(0)
               setReload((n) => n + 1)
@@ -243,6 +262,7 @@ export function DonePayment({
             <span className="t-label t-muted block">{d.sum}</span>
             <span className="t-h3 block pt-1">{total.charge}</span>
           </p>
+          {paidLine ? <p className="t-label pt-2 max-w-xl">{paidLine}</p> : null}
           {approx ? (
             <>
               <p className="t-label t-muted pt-2">{CONTENT[lang].checkout.approx.replace('{sum}', approx)}</p>

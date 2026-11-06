@@ -21,12 +21,21 @@ import { useStore } from '@/components/StoreProvider'
 import { Choice } from '@/components/site/Choice'
 import { ItemsText } from '@/components/site/ItemsText'
 import { PaymentChoice } from '@/components/site/PaymentChoice'
+import { PayOptionChoice, rateCaption } from '@/components/site/PayOptionChoice'
 import { PhotoBlank } from '@/components/site/PhotoBlank'
 import { PvzList } from '@/components/site/PvzList'
 import { RecentOrders, useRecentOrders } from '@/components/site/RecentOrders'
 import { Select } from '@/components/site/Select'
 import { SellerContacts } from '@/components/site/SellerContacts'
 import { saveOrder } from '@/lib/orders-store'
+import {
+  NO_COUNTRY_OPTIONS,
+  choiceShown,
+  optionCharge,
+  optionsFor,
+  pickOption,
+  type CountryOptions,
+} from '@/lib/pay-options'
 import {
   NO_COUNTRY_PROVIDERS,
   NO_PROVIDERS,
@@ -141,12 +150,15 @@ export function CheckoutView({
   lang,
   online = false,
   providers = NO_COUNTRY_PROVIDERS,
+  options = NO_COUNTRY_OPTIONS,
   contacts = { phone: null, email: null },
 }: {
   lang: Locale
   online?: boolean
   /** Способы онлайн-оплаты из админки по странам; читаются, только когда `online`. */
   providers?: CountryProviders
+  /** Варианты оплаты (в рублях, в долларах, в евро) по странам — пачка 11; только когда `online`. */
+  options?: CountryOptions
   /** Телефон и почта продавца из админки — для стран, где заказ принимает менеджер. */
   contacts?: Pick<Seller, 'phone' | 'email'>
 }) {
@@ -317,6 +329,17 @@ export function CheckoutView({
   const provider = pickProvider(payList, picked)
   const onlyPay =
     online && payList.providers.length === 1 ? providerText(lang, payList.providers[0]) : null
+
+  // Вариант оплаты — в рублях картой российского банка или СБП, в долларах
+  // или евро иностранной картой (пачка 11): чем платить, решает покупательница,
+  // а не страна доставки. Блок «Как будете платить» заменяет выбор способа,
+  // только когда админка прислала иностранный вариант (`choiceShown`); иначе
+  // витрина выглядит, как раньше. Онлайн-оплаты у страны нет — не показывается.
+  const optList = online ? optionsFor(options, country) : []
+  const chooseOption = online && !noOnline && choiceShown(optList)
+  const [pickedOption, setOption] = useState('')
+  const optionId = chooseOption ? pickOption(optList, pickedOption) : ''
+  const option = chooseOption ? (optList.find((o) => o.id === optionId) ?? null) : null
 
   /* ─── Серверный расчёт ────────────────────────────────────────────────── */
 
@@ -598,6 +621,12 @@ export function CheckoutView({
   const money = (value: number) => formatAmount(value, quote?.currency ?? SHOP_CURRENCY, lang)
   // Итог на текущий выбор — сумма списания и справочная в валюте витрины.
   const totalLine = fresh ? chargeAmounts(fresh.grandTotal, fresh.currency, currency, lang) : null
+  // Выбран вариант в валюте — банк спишет её, а не рубли: сумма из расчёта
+  // (`totals.foreign`), её нет — по курсу варианта тем же правилом, что у
+  // админки. Тогда «≈ в валюте витрины» и «банк спишет рубли» не к месту.
+  const inCurrency =
+    option && option.currency !== SHOP_CURRENCY && fresh ? optionCharge(option, fresh.grandTotal, fresh.foreign) : null
+  const inCurrencyText = inCurrency ? formatAmount(inCurrency.amount, inCurrency.currency, lang) : null
   // Заказ отверг код — скидку прежнего расчёта (с кодом) не показываем, пока
   // не пришёл расчёт без него (`quotePromo`).
   const discountQuote = sendError === 'promo' ? fresh : quote
@@ -836,7 +865,12 @@ export function CheckoutView({
           delivery: orderDelivery,
           ...(appliedPromo ? { promoCode: appliedPromo } : {}),
           ...(comment.trim() ? { comment: comment.trim() } : {}),
-          ...(choosePay && provider ? { paymentProvider: provider } : {}),
+          // Вариант оплаты (пачка 11) — вместо способа: провайдера решает админка.
+          ...(chooseOption && optionId
+            ? { paymentOption: optionId }
+            : choosePay && provider
+              ? { paymentProvider: provider }
+              : {}),
           lang,
           country,
         }),
@@ -870,7 +904,8 @@ export function CheckoutView({
       // Страна — рядом: «Оплатить» на странице заказа возьмёт способы той же
       // страны, что предлагались здесь. Язык — тоже: по ссылке из письма
       // страница заказа откроется на нём, а не на языке браузера.
-      saveOrder(order.number, order.accessToken, country, lang)
+      // Вариант оплаты — тоже: «Оплатить заново» начнёт с него, если ссылку не выдали.
+      saveOrder(order.number, order.accessToken, country, lang, chooseOption ? optionId : undefined)
       setPlaced(order.number)
       // Из корзины уходит то, что ушло в заказ (пачка 9а+): строка, которой
       // в заказе не было, осталась бы потерянной вместе с ним.
@@ -1008,8 +1043,15 @@ export function CheckoutView({
   // Цены на витрине не в рублях — кнопка называет сумму списания: на ней
   // покупатель и соглашается платить (аудит B-03). Только с посчитанной
   // доставкой: до выбора города итог без неё — не та сумма (`chargeOnButton`).
+  // Вариант в валюте — сумма в ней: её и спишет банк (пачка 11).
   const withCharge = (text: string) =>
-    totalLine?.approx && chargeOnButton(line) ? `${text} · ${totalLine.charge}` : text
+    !chargeOnButton(line)
+      ? text
+      : inCurrencyText
+        ? `${text} · ${inCurrencyText}`
+        : totalLine?.approx
+          ? `${text} · ${totalLine.charge}`
+          : text
   // Под итогом: «банк спишет рубли» — только где оплата на сайте; в страну
   // через менеджера сумму и способ оплаты называет он (`totalNote`).
   const note = totalNote(country, currency !== SHOP_CURRENCY)
@@ -1423,7 +1465,7 @@ export function CheckoutView({
           {/* ─── Оплата ─── */}
           {served ? (
             <fieldset className="mt-12 border-t border-[var(--color-rule)] pt-8">
-              <legend className="t-h3">{c.payment}</legend>
+              <legend className="t-h3">{chooseOption ? c.payHow : c.payment}</legend>
               {/* Онлайн или при получении — решает магазин настройкой. Чем платить
                   онлайн, выбирает покупатель, но только когда есть из чего:
                   радиокнопка из одного пункта обещала бы выбор, которого нет, —
@@ -1436,6 +1478,23 @@ export function CheckoutView({
                 <>
                   <p className="t-nav mt-4">{c.paymentNone}</p>
                   <p className="t-label t-muted mt-2 max-w-xl">{c.paymentNoneNote}</p>
+                </>
+              ) : chooseOption ? (
+                // Как будете платить: рубли или валюта (пачка 11). Сумма в
+                // валюте — под каждым вариантом, до перехода к оплате.
+                <>
+                  <PayOptionChoice
+                    lang={lang}
+                    name="co-pay"
+                    options={optList}
+                    value={optionId}
+                    onChange={setOption}
+                    rubTotal={fresh ? fresh.grandTotal : null}
+                    foreign={fresh?.foreign}
+                    className="mt-6"
+                    disabled={sending}
+                  />
+                  <p className="t-label t-muted mt-4 max-w-xl">{c.payOptionsNote}</p>
                 </>
               ) : choosePay ? (
                 <>
@@ -1600,7 +1659,7 @@ export function CheckoutView({
               <span className="t-h3">
                 {!totalHasDelivery(line)
                   ? t.cart.totalNoShipping
-                  : currency !== SHOP_CURRENCY
+                  : currency !== SHOP_CURRENCY && !inCurrency
                     ? c.toPay
                     : t.cart.total}
               </span>
@@ -1612,12 +1671,30 @@ export function CheckoutView({
             {unreadLines.length ? (
               <p className="t-label t-muted pt-2 text-end">{t.cart.partialTotal}</p>
             ) : null}
-            {totalLine?.approx ? (
+            {/* Вариант в валюте (пачка 11): «К оплате» — в ней, с подписью курса.
+                До выбора города итог без доставки — и строки нет: сумма под
+                вариантом в блоке оплаты подписана тем же итогом. */}
+            {inCurrency && inCurrencyText && chargeOnButton(line) ? (
+              <>
+                <div className="flex items-baseline justify-between gap-4 pt-3">
+                  <span className="t-h3">{c.toPay}</span>
+                  <span className="t-h3">
+                    <bdi>{inCurrencyText}</bdi>
+                  </span>
+                </div>
+                {inCurrency.rate ? (
+                  <p className="t-label t-muted pt-2 text-end">
+                    {rateCaption(lang, inCurrency.currency, inCurrency.rate)}
+                  </p>
+                ) : null}
+              </>
+            ) : null}
+            {totalLine?.approx && !inCurrency ? (
               <p className="t-label t-muted pt-2 text-end">{c.approx.replace('{sum}', totalLine.approx)}</p>
             ) : null}
             {note === 'manager' ? (
               <p className="t-label t-muted pt-2">{c.managerNote}</p>
-            ) : note === 'bank' ? (
+            ) : note === 'bank' && !inCurrency ? (
               <p className="t-label t-muted pt-2">{c.currencyNote.replace('{cur}', currency)}</p>
             ) : null}
 

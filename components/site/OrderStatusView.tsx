@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react'
 import { CONTENT, type Seller } from '@/lib/content'
 import { INTL_LOCALE, chargeAmounts, formatAmount, type Locale } from '@/lib/i18n'
 import { useStore } from '@/components/StoreProvider'
-import { orderCountry, orderLang, orderToken, saveOrder } from '@/lib/orders-store'
+import { orderCountry, orderLang, orderOption, orderToken, saveOrder } from '@/lib/orders-store'
 import type { ApiErrorCode, CountryProviders, OrderState } from '@/lib/checkout'
 import { NO_COUNTRY_PROVIDERS, isApiError, isPayable } from '@/lib/checkout'
 import {
@@ -23,6 +23,8 @@ import {
   waitFor,
 } from '@/lib/checkout-pay'
 import { usePageRestore } from '@/lib/page-restore'
+import { NO_COUNTRY_OPTIONS, choiceShown, optionOfCurrency, optionsFor, type CountryOptions } from '@/lib/pay-options'
+import { paymentLine } from '@/components/site/PayOptionChoice'
 import { OrderCancelled } from '@/components/site/OrderCancelled'
 import { PayButton } from '@/components/site/PayButton'
 import { SellerContacts } from '@/components/site/SellerContacts'
@@ -102,12 +104,15 @@ export function OrderStatusView({
   lang,
   number,
   providers = NO_COUNTRY_PROVIDERS,
+  options = NO_COUNTRY_OPTIONS,
   contacts,
 }: {
   lang: Locale
   number: string
   /** Способы онлайн-оплаты магазина по странам — для выбора у кнопки «Оплатить». */
   providers?: CountryProviders
+  /** Варианты оплаты в рублях и валюте по странам (пачка 11) — для выбора у кнопки «Оплатить». */
+  options?: CountryOptions
   /** Телефон и почта магазина — когда оплату сверяет магазин. */
   contacts?: Pick<Seller, 'phone' | 'email'>
 }) {
@@ -188,6 +193,11 @@ export function OrderStatusView({
   // письма на другом устройстве — без страны (lib/checkout-pay, `providersFor`).
   // Читаем, когда заказ уже загружен: это бывает только в браузере.
   const pay = state.kind === 'ok' ? providersFor(providers, orderCountry(number)) : null
+  // Варианты оплаты той же страны (пачка 11). Оплату начинали — вариант её
+  // валюты; нет — выбранный на оформлении в этом браузере (lib/orders-store).
+  const optList = state.kind === 'ok' ? optionsFor(options, orderCountry(number)) : []
+  const currentOption =
+    state.kind === 'ok' && state.order.paymentProvider ? optionOfCurrency(optList, state.order.payment?.currency) : null
   // Заказ «счётом» — онлайн-оплаты у него нет, магазин свяжется сам.
   const contact = state.kind === 'ok' && shopContacts(state.order)
   // Тихо перечитываем заказ, когда оплату начинали: уведомление банка приходит
@@ -244,7 +254,14 @@ export function OrderStatusView({
   const total = state.kind === 'ok' ? chargeAmounts(state.order.grandTotal, state.order.currency, currency, lang) : null
   // Справочная сумма — только у заказа, который ждёт оплаты: у оплаченного
   // она лишь «менялась» бы вместе с валютой в шапке.
-  const approx = state.kind === 'ok' && isPayable(state.order) ? (total?.approx ?? null) : null
+  // Оплата в валюте (пачка 11) — своей строкой: «Оплачено: 25,37 $ (2 300 ₽ по
+  // курсу …)». Тогда, как и при выборе варианта у кнопки (суммы — под
+  // вариантами), «≈ в валюте витрины» и «банк спишет рубли» не к месту.
+  const paidLine = state.kind === 'ok' && state.order.payment ? paymentLine(lang, state.order.payment, state.order) : null
+  const approx =
+    state.kind === 'ok' && isPayable(state.order) && !state.order.payment && !choiceShown(optList)
+      ? (total?.approx ?? null)
+      : null
 
   return (
     <section className="wrap sec">
@@ -375,6 +392,11 @@ export function OrderStatusView({
                     contacts={contacts}
                     // Цены на витрине не в рублях — кнопка называет сумму списания.
                     amount={approx && total ? total.charge : undefined}
+                    options={optList}
+                    currentOption={currentOption}
+                    savedOption={orderOption(number)}
+                    rubTotal={state.order.currency === 'RUB' ? state.order.grandTotal : undefined}
+                    payment={state.order.payment}
                     onError={setButtonSays}
                     onConflict={() => {
                       // Заказ перечитываем и ждём банк заново — с частого опроса.
@@ -442,6 +464,7 @@ export function OrderStatusView({
                 <span className="t-h3">{s.sum}</span>
                 <span className="t-h3">{total?.charge}</span>
               </div>
+              {paidLine ? <p className="t-label pt-2 text-end">{paidLine}</p> : null}
               {/* Заказ ждёт оплаты, а цены на витрине не в рублях — та же сумма
                   справочно и кто пересчитает рубли. */}
               {approx ? (

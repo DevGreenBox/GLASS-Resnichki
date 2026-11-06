@@ -7,9 +7,10 @@ import { Header } from '@/components/site/Header'
 import { Footer } from '@/components/site/Footer'
 import { OrderStatusView } from '@/components/site/OrderStatusView'
 import { isOnlinePayment, paymentMethod } from '@/lib/admik'
-import { getCountryProviders } from '@/lib/admik-payments'
+import { getCountryOptions, getCountryProviders } from '@/lib/admik-payments'
 import { getSeller } from '@/lib/admik-seller'
 import { NO_COUNTRY_PROVIDERS } from '@/lib/checkout'
+import { NO_COUNTRY_OPTIONS } from '@/lib/pay-options'
 
 /**
  * Статус заказа: `/<язык>/orders/<номер>`.
@@ -53,7 +54,10 @@ export default async function OrderPage({
   const { lang, number } = await params
   if (!isLocale(lang)) notFound()
   const online = isOnlinePayment(paymentMethod())
-  const providers = online ? await getCountryProviders() : NO_COUNTRY_PROVIDERS
+  // Варианты оплаты в рублях и валюте (пачка 11) — для «Оплатить заново».
+  const [providers, options] = online
+    ? await Promise.all([getCountryProviders(), getCountryOptions()])
+    : [NO_COUNTRY_PROVIDERS, NO_COUNTRY_OPTIONS]
   // Телефон и почта продавца — для «оплата проверяется, свяжитесь с магазином»
   // у кнопки «Оплатить». Подвал зовёт тот же `getSeller` (React `cache`).
   const seller = online ? await getSeller() : null
@@ -69,6 +73,7 @@ export default async function OrderPage({
             lang={lang}
             number={number}
             providers={providers}
+            options={options}
             contacts={seller ? { phone: seller.phone, email: seller.email } : undefined}
           />
         </Suspense>
