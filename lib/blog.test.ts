@@ -112,6 +112,25 @@ describe('getBlogPosts: сбой админки — пустая лента, а 
     }
   })
 
+  it('9а8, риск 4: запрос, который наш signal не слышит (Next обновляет протухшую запись без него), — тоже не дольше 2,5 с', async () => {
+    const hang = globalThis.fetch
+    // Как фоновое обновление Next: signal не передан, ответа нет никогда.
+    globalThis.fetch = ((_url: unknown, init?: { next?: { revalidate?: number } }) => {
+      asked.push(init?.next?.revalidate ?? -1)
+      return new Promise(() => {})
+    }) as typeof fetch
+    try {
+      const started = Date.now()
+      assert.deepEqual(await getBlogPosts(), [])
+      const took = Date.now() - started
+      assert.ok(took >= 2_400 && took < 4_000, `ждали ${took} мс`)
+      assert.deepEqual(asked, [300])
+      assert.match(logged[0], /нет ответа за 2500 мс; без повтора/)
+    } finally {
+      globalThis.fetch = hang
+    }
+  })
+
   it('200 без ленты (не JSON, нет `data`) — сбой: повтор коротким сроком, затем пусто', async () => {
     steps = [new Response('<html>maintenance</html>', { status: 200 }), ok({ error: 'x' })]
     assert.deepEqual(await getBlogPosts(), [])

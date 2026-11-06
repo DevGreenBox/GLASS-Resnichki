@@ -20,6 +20,7 @@
  */
 
 import type { Localized } from '@/lib/events'
+import { withDeadline } from './deadline.ts'
 
 export type { Localized }
 
@@ -177,7 +178,7 @@ async function readFeed(url: string, revalidate: number): Promise<Feed> {
   const abort = new AbortController()
   // Ожидание — и на тело: зависшее посреди ответа тело страницу не держит.
   const timer = setTimeout(() => abort.abort(), TIMEOUT_MS)
-  try {
+  const work = (async (): Promise<Feed> => {
     const res = await fetch(url, {
       headers: {
         Origin: ADMIK_ORIGIN,
@@ -193,12 +194,21 @@ async function readFeed(url: string, revalidate: number): Promise<Feed> {
     // `data: []` — записей нет, это ответ; 200 без списка — сбой, а не «пусто».
     if (!Array.isArray(body?.data)) return { ok: false, why: '200 без списка data', retry: true }
     return { ok: true, posts: body.data.map(fromAdmik) }
+  })()
+  try {
+    /* Своё ожидание и поверх `fetch` (пачка 9а8 после ревью, риск 4, как у
+       lib/admik): обновляя протухшую запись кэша данных, Next наш `signal` не
+       передаёт, и там, где отрисовка ждёт такое обновление (перерисовка ISR),
+       висящая лента держала бы её до `headersTimeout` undici — 300 с. Сейчас
+       `/events` динамическая, и её ответ фоновое обновление не держит; это
+       страховка того же ожидания, а не новое. */
+    return await withDeadline(work, TIMEOUT_MS)
   } catch (err) {
     // Таймаут — админка висит: не повторяем. Сброшенное соединение, тело не
     // JSON — повторяем.
-    return abort.signal.aborted
-      ? { ok: false, why: `нет ответа за ${TIMEOUT_MS} мс`, retry: false }
-      : { ok: false, why: String(err), retry: true }
+    const late = abort.signal.aborted || (err as { name?: unknown } | null)?.name === 'TimeoutError'
+    if (late) abort.abort()
+    return late ? { ok: false, why: `нет ответа за ${TIMEOUT_MS} мс`, retry: false } : { ok: false, why: String(err), retry: true }
   } finally {
     clearTimeout(timer)
   }
