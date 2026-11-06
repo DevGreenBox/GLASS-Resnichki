@@ -76,3 +76,25 @@ describe('CONTENT: заглушек и пометок для заказчика 
     }
   })
 })
+
+describe('тексты без пустых обещаний (пачка 10г, Н3, Н7, Н9, Н11)', () => {
+  const again = { ru: /не платите повторно/, en: /do not pay again/, ar: /لا تدفعي مرة أخرى/ }
+  for (const lang of LOCALES) {
+    it(`${lang}: подписка — «адрес подписан», а не «проверьте почту»: писем подтверждения нет (Н3)`, () => {
+      assert.doesNotMatch(CONTENT[lang].footer.subscribeOk, /почт|inbox|بريد/i)
+    })
+    it(`${lang}: долго ждём банк — у «Оплатить» сказано «не платите повторно» (Н9)`, () => {
+      const p = CONTENT[lang].checkout.pay
+      for (const text of [p.pendingLong, p.returned, p.stale]) assert.match(text, again[lang])
+    })
+    it(`${lang}: возврат — «тем же способом», а не «на карту»: платят и по СБП (Н11)`, () => {
+      const p = CONTENT[lang].checkout.pay
+      for (const text of [p.cancelledRefund, p.returnRefund, p.lateRefund]) {
+        assert.doesNotMatch(text, /на карту|to your card|إلى بطاقتكِ/)
+      }
+    })
+    it(`${lang}: города нет у СДЭК — подсказка, что делать: ближайший город (Н7)`, () => {
+      assert.match(CONTENT[lang].checkout.cityEmpty, /ближайш|nearest|أقرب/)
+    })
+  }
+})
