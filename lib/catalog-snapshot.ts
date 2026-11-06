@@ -677,6 +677,73 @@ export async function readFresh<R extends Answer>(
   }
 }
 
+/* ─── Чтение глазами сборки каталога ──────────────────────────────────── */
+
+/**
+ * Адрес каталога, как его видит сборка каталога (lib/admik-catalog, `read`):
+ * `res` — ответ (у копии и молодой копии — как удачный 200), `miss` — не
+ * прочитан и почему, `copy` — это копия из памяти (`good`): показать можно, а
+ * судить по ней о составе — нет (пачка 9а5); `copy.miss` — почему не спросили
+ * или не дождались. Молодая копия (`young`, моложе срока кэша) — свежая (9а6).
+ */
+export type Outcome = {
+  res: { ok: boolean; status?: number; code?: string; data?: unknown }
+  miss: (Miss & { persistent: boolean; cached?: true }) | null
+  copy?: { miss?: Miss & { persistent: boolean } }
+}
+
+export function outcomeOf<R extends Answer & { status?: number }>(
+  got: ReadResult<R> | { kind: 'young'; data: unknown },
+): Outcome {
+  if (got.kind === 'young') return { res: { ok: true, status: 200, data: got.data }, miss: null }
+  if (got.kind === 'fresh') return { res: got.res, miss: null }
+  if (got.kind === 'good') {
+    return { res: { ok: true, status: 200, data: got.data }, miss: null, copy: got.miss ? { miss: got.miss } : {} }
+  }
+  return { res: got.res ?? { ok: false, status: 502, code: 'upstream' }, miss: got.miss }
+}
+
+/**
+ * Страницы списка товаров (по `pageSize`, не больше `max` товаров) → список
+ * slug-ов в порядке админки. `done` — читать дальше нечего: страница короче
+ * полной, сбой или потолок (`truncated`: хвоста витрина не видела). Страница
+ * списка — только массив: ответ 200 без него — сбой, а не «товаров нет».
+ * `fresh` — все страницы — ответы админки, а не копия (`snapshotState`,
+ * `listFresh`, пачка 9а5); `miss` — сбой или почему страница из копии.
+ */
+export function listOf(
+  pages: readonly Outcome[],
+  pageSize: number,
+  max: number,
+): {
+  done: boolean
+  slugs: string[]
+  ok: boolean
+  truncated: boolean
+  fresh: boolean
+  miss: (Miss & { persistent: boolean; cached?: true }) | null
+} {
+  const slugs: string[] = []
+  let fresh = true
+  let copyMiss: (Miss & { persistent: boolean }) | null = null
+  for (const { res, miss, copy } of pages) {
+    if (miss || !res.ok || !Array.isArray(res.data)) {
+      return { done: true, slugs, ok: false, truncated: false, fresh, miss: miss ?? { kind: 'refused', persistent: false } }
+    }
+    if (copy) {
+      fresh = false
+      copyMiss = copy.miss ?? copyMiss
+    }
+    for (const row of res.data as { slug?: unknown }[]) {
+      const slug = typeof row?.slug === 'string' ? row.slug.trim() : ''
+      if (slug) slugs.push(slug)
+    }
+    if (res.data.length < pageSize) return { done: true, slugs, ok: true, truncated: false, fresh, miss: copyMiss }
+  }
+  const truncated = pages.length * pageSize >= max
+  return { done: truncated, slugs, ok: true, truncated, fresh, miss: copyMiss }
+}
+
 /**
  * Срок ISR страницы, на которой видна дыра в каталоге, в секундах; `null` —
  * срок не трогать (как у каталога, `ttl`).

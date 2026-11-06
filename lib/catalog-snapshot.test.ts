@@ -16,6 +16,8 @@ import {
   asAnswer,
   catalogTtl,
   goneWindow,
+  listOf,
+  outcomeOf,
   readOnRequest,
   NEGATIVE_MS,
   ReadLog,
@@ -420,15 +422,22 @@ describe('9а8, Б-1 и С-2: readLive — каталог на запросе п
     assert.ok(asked <= 2 * windows, `спросили ${asked} раз за минуту`)
   })
 
-  it('копия старше срока — не повод чистить корзины: список из неё — как непрочитанный (9а5)', async () => {
-    const log = warm(TTL_MS + 1)
-    const got = await readLive(log, 'p', () => new Promise<A>(() => {}), { now: () => 1_000_000, youngMs: TTL_MS })
-    // lib/admik-catalog: свежим список считается только по fresh и young.
-    const listFresh = got.kind === 'fresh' || got.kind === 'young'
-    assert.equal(got.kind, 'good')
-    const state = snapshotState({ listOk: true, listFresh, truncated: false, listed: 1, products: 1, unread: [] })
-    assert.equal(state.unread, null)
-    assert.equal(purgeAgainst({ products: [], unread: state.unread }), null)
+  it('копия списка старше срока — не повод чистить корзины: снимок по ней «список не прочитан» (9а5)', async () => {
+    // Тот же путь, что у сборки каталога: readLive → outcomeOf → listOf → snapshotState → purgeAgainst.
+    const page = [{ slug: 'dune' }]
+    const read = async (age: number) => {
+      const log = new ReadLog()
+      log.answer('l', 1_000_000 - age, page, 1_000_000 - age)
+      const got = await readLive(log, 'l', () => new Promise<A>(() => {}), { now: () => 1_000_000, youngMs: TTL_MS, list: true })
+      const list = listOf([outcomeOf(got)], 100, 200)
+      return snapshotState({ listOk: list.ok, listFresh: list.fresh, truncated: list.truncated, listed: list.slugs.length, products: 1, unread: [] })
+    }
+    const old = await read(TTL_MS + 1)
+    assert.equal(old.unread, null)
+    assert.equal(purgeAgainst({ products: [], unread: old.unread }), null)
+    // Молодая копия — свежая (9а6): по ней чистят.
+    const young = await read(TTL_MS - 1)
+    assert.deepEqual(young, { ok: true, unread: [], complete: true })
   })
 
   it('копии нет: обычное чтение со своим таймаутом; параллельные склеиваются между собой, но не с перерисовкой ISR', async () => {
@@ -632,6 +641,29 @@ describe('9а8 после ревью: правила памяти (мелочи 
     const got = await readOnRequest(log, '/settings', () => new Promise<A>(() => {}), { youngMs: 300_000, now: () => 400_000 })
     assert.ok(Date.now() - started < 1_000)
     assert.deepEqual(asAnswer(got), { ok: true, status: 200, data: { contacts: { phone: '1' } } })
+  })
+})
+
+describe('listOf: страницы списка → slug-и (сборка каталога, lib/admik-catalog)', () => {
+  const page = (n: number, from = 0) => Array.from({ length: n }, (_, i) => ({ slug: ` s${from + i} ` }))
+  const ok = (data: unknown) => ({ res: { ok: true, status: 200, data }, miss: null })
+  it('короткая страница — конец; slug-и обрезаны, пустые пропущены', () => {
+    const got = listOf([ok([...page(2), { slug: '' }, {}])], 100, 200)
+    assert.deepEqual(got, { done: true, slugs: ['s0', 's1'], ok: true, truncated: false, fresh: true, miss: null })
+  })
+  it('полная страница — читать дальше; потолок — обрезано, хвоста не видели', () => {
+    assert.equal(listOf([ok(page(100))], 100, 200).done, false)
+    const got = listOf([ok(page(100)), ok(page(100, 100))], 100, 200)
+    assert.equal(got.truncated, true)
+    assert.equal(got.slugs.length, 200)
+  })
+  it('страница не массивом или сбой — список не прочитан; из копии — не свежий, с причиной', () => {
+    assert.equal(listOf([ok({ items: [] })], 100, 200).ok, false)
+    const miss = { kind: 'timeout' as const, persistent: false }
+    assert.deepEqual(listOf([{ res: { ok: false, code: 'upstream' }, miss }], 100, 200).miss, miss)
+    const copy = listOf([{ ...ok(page(1)), copy: { miss } }], 100, 200)
+    assert.equal(copy.fresh, false)
+    assert.deepEqual(copy.miss, miss)
   })
 })
 

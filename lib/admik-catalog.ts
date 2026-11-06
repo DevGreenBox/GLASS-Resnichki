@@ -100,14 +100,17 @@ import {
   ReadLog,
   catalogTtl,
   goneWindow,
+  listOf,
   listPageTtl,
   longerTtl,
+  outcomeOf,
   pageTtl,
   readOnRequest,
   readThrough,
   slugFate,
   snapshotState,
   type Miss,
+  type Outcome,
 } from './catalog-snapshot'
 import {
   CATEGORIES,
@@ -452,14 +455,9 @@ async function read<T>(
       )
     : // Запрос покупательницы — память процесса; при сроке кэша 0 — каждое чтение к админке (`readOnRequest`).
       await readOnRequest(reads, path, direct, { ...opts, youngMs: TTL * 1000, lanes })
-  if (got.kind === 'young') return { res: { ok: true, status: 200, data: got.data as T }, miss: null }
-  if (got.kind === 'fresh') return { res: got.res, miss: null }
   // Копия из памяти: показать можно, а судить по ней о составе каталога — нет
-  // (`copy`, пачка 9а5); `copy.miss` — почему не спросили или не дождались.
-  if (got.kind === 'good') {
-    return { res: { ok: true, status: 200, data: got.data as T }, miss: null, copy: got.miss ? { miss: got.miss } : {} }
-  }
-  return { res: got.res ?? { ok: false, status: 502, code: 'upstream' }, miss: got.miss }
+  // (`copy`, пачка 9а5); молодая копия — свежая (9а6). Правило — `outcomeOf`.
+  return outcomeOf(got) as { res: AdmikResult<T>; miss: ReadMiss | null; copy?: { miss?: ReadMiss } }
 }
 
 /**
@@ -476,34 +474,17 @@ async function listSlugs(lang: Locale, live = false): Promise<{
   fresh: boolean
   miss: ReadMiss | null
 }> {
-  const slugs: string[] = []
-  let fresh = true
-  // Страница списка из копии — почему: по этой причине срок страниц короче.
-  let copyMiss: ReadMiss | null = null
-  for (let offset = 0; offset < CATALOG_MAX; offset += PAGE) {
-    const { res, miss, copy } = await read<AdmikListItem[]>(
-      `/products?limit=${PAGE}&offset=${offset}&lang=${lang}`,
-      Array.isArray,
-      true,
-      live,
-    )
-    if (miss || !res.ok || !Array.isArray(res.data)) {
-      return { slugs, ok: false, truncated: false, fresh, miss: miss ?? { kind: 'refused', persistent: false } }
+  // Склейка страниц — `listOf` (lib/catalog-snapshot): её и проверяет тест.
+  const pages: Outcome[] = []
+  for (let offset = 0; ; offset += PAGE) {
+    pages.push(await read<AdmikListItem[]>(`/products?limit=${PAGE}&offset=${offset}&lang=${lang}`, Array.isArray, true, live))
+    const list = listOf(pages, PAGE, CATALOG_MAX)
+    if (!list.done) continue
+    if (list.truncated) {
+      console.warn(`[admik-catalog] в админке больше ${CATALOG_MAX} товаров — витрина показывает первые ${CATALOG_MAX}`)
     }
-    if (copy) {
-      fresh = false
-      copyMiss = copy.miss ?? copyMiss
-    }
-    for (const row of res.data) {
-      const slug = text(row?.slug)
-      if (slug) slugs.push(slug)
-    }
-    if (res.data.length < PAGE) return { slugs, ok: true, truncated: false, fresh, miss: copyMiss }
+    return list
   }
-  console.warn(
-    `[admik-catalog] в админке больше ${CATALOG_MAX} товаров — витрина показывает первые ${CATALOG_MAX}`,
-  )
-  return { slugs, ok: true, truncated: true, fresh, miss: copyMiss }
 }
 
 /**
