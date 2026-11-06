@@ -37,6 +37,7 @@ import { isProviderCode, type ApiErrorCode, type CheckoutItem, type DeliveryChoi
 import { paymentInitRequest, readRefusal, refusalRetryAfter, type PromoReason, type RefusalDetail } from './checkout-pay'
 import { BUDGETS, SHARED_KEY, clientIp, limiter, sharedLimiter, type LimitRoute, type SharedRoute } from './rate-limit'
 import { ReadLog, readLive } from './catalog-snapshot'
+import { withDeadline } from './deadline'
 import { loggedPath } from './log-path'
 import { LogGate, skippedNote } from './log-gate'
 import { processState } from './process-state'
@@ -304,23 +305,33 @@ export async function admik<T>(
   }
   if (init?.body !== undefined) headers['content-type'] = 'application/json'
 
+  const timeoutMs = init?.timeoutMs ?? TIMEOUT_MS
   let res: Response
+  let payload: Envelope | null
   try {
-    res = await fetch(`${cfg.base}${path}`, {
-      method: init?.method ?? 'GET',
-      headers,
-      body: init?.body === undefined ? undefined : JSON.stringify(init.body),
-      // Расчёт корзины и статус заказа кэшировать нельзя: остаток и статус
-      // меняются, а ответ на чужую корзину в кэше — это чужие данные. Каталог
-      // наоборот: он общий и просит кэша — тогда и только тогда приходит
-      // `revalidate`.
-      ...(init?.revalidate === undefined
-        ? { cache: 'no-store' as const }
-        : { next: { revalidate: init.revalidate, tags: init.tags } }),
-      signal: init?.signal
-        ? AbortSignal.any([init.signal, AbortSignal.timeout(init.timeoutMs ?? TIMEOUT_MS)])
-        : AbortSignal.timeout(init?.timeoutMs ?? TIMEOUT_MS),
-    })
+    const work = (async () => {
+      const r = await fetch(`${cfg.base}${path}`, {
+        method: init?.method ?? 'GET',
+        headers,
+        body: init?.body === undefined ? undefined : JSON.stringify(init.body),
+        // Расчёт корзины и статус заказа кэшировать нельзя: остаток и статус
+        // меняются, а ответ на чужую корзину в кэше — это чужие данные. Каталог
+        // наоборот: он общий и просит кэша — тогда и только тогда приходит
+        // `revalidate`.
+        ...(init?.revalidate === undefined
+          ? { cache: 'no-store' as const }
+          : { next: { revalidate: init.revalidate, tags: init.tags } }),
+        signal: init?.signal
+          ? AbortSignal.any([init.signal, AbortSignal.timeout(timeoutMs)])
+          : AbortSignal.timeout(timeoutMs),
+      })
+      return { r, payload: (await r.json().catch(() => null)) as Envelope | null }
+    })()
+    // Через кэш данных Next — своё ожидание поверх `fetch` (lib/deadline, пачка
+    // 9а8 после ревью, Р-2): обновляя протухшую запись, Next наш `signal` не
+    // передаёт, и в перерисовке ISR запрос к зависшей админке держал отрисовку
+    // до 300 с. Мимо кэша (`no-store`) `signal` доходит и так.
+    ;({ r: res, payload } = init?.revalidate === undefined ? await work : await withDeadline(work, timeoutMs))
   } catch (e) {
     // Покупатель ушёл сам — это не сбой админки, и в журнал ему не место.
     // Ответ всё равно никто не прочтёт; 499 — «клиент закрыл запрос».
@@ -333,8 +344,6 @@ export async function admik<T>(
     const timedOut = (e as { name?: unknown } | null)?.name === 'TimeoutError'
     return { ok: false, status: 502, code: 'upstream', ...(timedOut ? { timedOut: true as const } : {}) }
   }
-
-  const payload = (await res.json().catch(() => null)) as Envelope | null
 
   if (!res.ok) {
     const retryAfter = refusalRetryAfter(res.status, res.headers.get('retry-after'))
