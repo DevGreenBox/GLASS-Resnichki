@@ -191,9 +191,10 @@ export function DonePayment({
   const payOnline = order ? order.paymentMethod === 'card' || order.paymentMethod === 'sbp' : false
   // Отменён — у любого способа оплаты: заголовок и блок отмены вместо оплаты.
   const cancelled = situation?.kind === 'closed' ? situation.closed : null
-  // Сумма заказа без пересчёта; справочная — только пока заказ ждёт оплаты.
+  // Сумма заказа без пересчёта; справочная — только пока заказ ждёт оплаты
+  // (у проверяемого деньги уже пришли: пересчитывать нечего).
   const total = order ? chargeAmounts(order.grandTotal, order.currency, currency, lang) : null
-  const approx = order && isPayable(order) ? (total?.approx ?? null) : null
+  const approx = order && situation?.kind === 'open' && isPayable(order) ? (total?.approx ?? null) : null
 
   // Вкладка — как заголовок: у отменённого «Заказ отменён», а не «Заказ
   // принят» (П3). Её пишет сервер по шаблону «%s — GLASS», а статус знает

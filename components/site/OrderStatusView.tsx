@@ -272,8 +272,10 @@ export function OrderStatusView({
   const money = (value: number, orderCurrency: string) => formatAmount(value, orderCurrency, lang)
   const total = state.kind === 'ok' ? chargeAmounts(state.order.grandTotal, state.order.currency, currency, lang) : null
   // Справочная сумма — только у заказа, который ждёт оплаты: у оплаченного
-  // она лишь «менялась» бы вместе с валютой в шапке.
-  const approx = state.kind === 'ok' && isPayable(state.order) ? (total?.approx ?? null) : null
+  // она лишь «менялась» бы вместе с валютой в шапке, у проверяемого деньги
+  // уже пришли.
+  const approx =
+    state.kind === 'ok' && situation?.kind === 'open' && isPayable(state.order) ? (total?.approx ?? null) : null
 
   return (
     <section className="wrap sec">
