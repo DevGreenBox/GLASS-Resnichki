@@ -97,6 +97,7 @@ import { processState } from './process-state'
 import { liveRender } from './render-mode'
 import {
   GONE_MS,
+  Lanes,
   ReadLog,
   listPageTtl,
   longerTtl,
@@ -154,6 +155,13 @@ const GONE_TTL_MS = Math.min(TTL * 1000, GONE_MS)
  * ручек, а склейка работала бы только внутри копии.
  */
 const reads = processState('catalog.reads', () => new ReadLog())
+
+/**
+ * Места фоновых обновлений — одни на процесс для каталога, реквизитов и
+ * соответствий slug → uuid (lib/catalog-snapshot, `Lanes`, пачка 9а8 после
+ * ревью): не больше 8 обновлений к админке одновременно.
+ */
+const lanes = processState('admik.refresh-lanes', () => new Lanes())
 
 /**
  * «Не прочитан» и «не прочитаны» — одна строка вида в минуту, со счётчиком
@@ -438,7 +446,7 @@ async function read<T>(
         path,
         // Без `revalidate` — `cache: 'no-store'`: мимо кэша данных, с нашим таймаутом.
         (retry) => admik<T>(path, retry === null ? {} : { timeoutMs: MISS_TIMEOUT_MS }),
-        { ...opts, youngMs: TTL * 1000 },
+        { ...opts, youngMs: TTL * 1000, lanes },
       )
     : await readThrough(
         reads,

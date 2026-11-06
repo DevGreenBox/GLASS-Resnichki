@@ -446,6 +446,76 @@ export async function readThrough<R extends Answer>(
 /** Ключ склейки чтений на запросе покупательницы (`readLive`): свой, не общий с перерисовкой ISR. */
 export const LIVE_FLIGHT = 'live:'
 
+/** Сколько фоновых обновлений (`readLive`) идут к админке одновременно — на процесс, как `CONCURRENCY` каталога. */
+export const REFRESH_LANES = 8
+
+/**
+ * Места для фоновых обновлений (пачка 9а8 после ревью, мелочь 1). Копии одного
+ * языка протухают вместе, и без мест первый же заход после срока кэша запускал
+ * обновления всех карточек разом — 49 запросов на язык при 47 товарах, ~600 при
+ * потолке каталога на трёх языках, а против зависшей админки — столько же
+ * сокетов на 12 с в каждом окне. Теперь их не больше `max` одновременно;
+ * остальные ждут места в очереди, а ждущее дольше `waitMs` просто пропускается:
+ * фоновое обновление не обязательно, копию уже отдали, следующий заход
+ * попросит снова. `has` — адрес уже ждёт места или обновляется: второго в
+ * очередь не ставим.
+ *
+ * Одна на процесс — у вызывающего на `processState`.
+ */
+export class Lanes {
+  private busy = 0
+  private queue: { go: () => void }[] = []
+  private keys = new Set<string>()
+  private readonly max: number
+  private readonly waitMs: number
+
+  constructor(max = REFRESH_LANES, waitMs = CHECK_MS) {
+    this.max = max
+    this.waitMs = waitMs
+  }
+
+  has(key: string): boolean {
+    return this.keys.has(key)
+  }
+
+  /** Сейчас идут / ждут места — для тестов и журнала. */
+  load(): { busy: number; queued: number } {
+    return { busy: this.busy, queued: this.queue.length }
+  }
+
+  /** `fn`, когда освободится место; ждать дольше `waitMs` не будет — тогда `undefined`, без запуска. */
+  run<T>(key: string, fn: () => Promise<T>): Promise<T | undefined> {
+    this.keys.add(key)
+    return new Promise((resolve) => {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const go = () => {
+        clearTimeout(timer)
+        this.busy += 1
+        Promise.resolve()
+          .then(fn)
+          .then(resolve, () => resolve(undefined))
+          .finally(() => {
+            this.busy -= 1
+            this.keys.delete(key)
+            this.queue.shift()?.go()
+          })
+      }
+      if (this.busy < this.max) return go()
+      const entry = { go }
+      this.queue.push(entry)
+      timer = setTimeout(() => {
+        const i = this.queue.indexOf(entry)
+        if (i === -1) return
+        this.queue.splice(i, 1)
+        this.keys.delete(key)
+        resolve(undefined)
+      }, this.waitMs)
+      // Ожидание места не держит процесс (и `node --test`) живым.
+      ;(timer as { unref?: () => void }).unref?.()
+    })
+  }
+}
+
 /**
  * Чтение адреса каталога на запросе покупательницы: динамические страницы
  * (корзина, оформление, «заказ принят», «Мои заказы» — каталог им приходит
@@ -479,7 +549,12 @@ export async function readLive<R extends Answer>(
   log: ReadLog,
   key: string,
   ask: (retry: null | 'same' | 'short') => Promise<R>,
-  opts: ReadOpts & { youngMs: number; onRefresh?: (run: Promise<ReadResult<R>>) => void },
+  opts: ReadOpts & {
+    youngMs: number
+    /** Места фоновых обновлений (`Lanes`): без них обновление уходит сразу. */
+    lanes?: Lanes
+    onRefresh?: (run: Promise<ReadResult<R> | undefined>) => void
+  },
 ): Promise<ReadResult<R> | { kind: 'young'; data: unknown }> {
   const now = opts.now ?? Date.now
   const through = { ...opts, flight: LIVE_FLIGHT + key }
@@ -489,8 +564,11 @@ export async function readLive<R extends Answer>(
   if (log.young(key, t, opts.youngMs)) return { kind: 'young', data: copy.data }
   const early = log.before(key, t, opts.goneMs, through.flight)
   if (early && 'gone' in early) return { kind: 'fresh', res: early.gone as R }
-  if (!early && !log.flight(through.flight)) {
-    const run = readThrough(log, key, ask, through)
+  if (!early && !log.flight(through.flight) && !opts.lanes?.has(through.flight)) {
+    // Пока ждали места, адрес мог обновить другой — тогда спрашивать незачем.
+    const refresh = () =>
+      log.young(key, now(), opts.youngMs) ? Promise.resolve(undefined) : readThrough(log, key, ask, through)
+    const run = opts.lanes ? opts.lanes.run(through.flight, refresh) : refresh()
     // Ответ его не ждёт. readThrough не бросает (admik тоже), но фоновое
     // обещание без обработчика при исключении уронило бы процесс.
     run.catch(() => {})

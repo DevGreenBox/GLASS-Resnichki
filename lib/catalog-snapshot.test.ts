@@ -11,6 +11,8 @@ import {
   GONE_MS,
   GOOD_MAX_AGE_MS,
   LIVE_FLIGHT,
+  Lanes,
+  REFRESH_LANES,
   NEGATIVE_MS,
   ReadLog,
   PERSIST_MS,
@@ -469,6 +471,79 @@ describe('9а8, Б-1 и С-2: readLive — каталог на запросе п
     await Promise.all(runs)
     assert.deepEqual(await readLive(log, 'p', ask, opts), { kind: 'fresh', res: { ok: false, code: 'not-found' } })
     assert.equal(asked, 1)
+  })
+})
+
+describe('9а8 после ревью, мелочь 1: фоновые обновления — не больше 8 одновременно', () => {
+  const card = { slug: 'dune', name: 'DUNE' }
+  type A = { ok: boolean; code?: string; data?: unknown; fetchedAt?: number }
+  const TTL_MS = 300_000
+  const t = 1_000_000
+
+  it('47 протухших карточек: к админке не больше 8 сразу, обновлены все, каждая один раз', async () => {
+    const log = new ReadLog()
+    const keys = Array.from({ length: 47 }, (_, i) => `/products/c${i}`)
+    for (const k of keys) log.answer(k, t - TTL_MS - 1, card, t - TTL_MS - 1)
+    const lanes = new Lanes(REFRESH_LANES, 5_000)
+    let inflight = 0
+    let peak = 0
+    const asked = new Map<string, number>()
+    const runs: Promise<unknown>[] = []
+    const ask = (k: string) => async (): Promise<A> => {
+      asked.set(k, (asked.get(k) ?? 0) + 1)
+      inflight += 1
+      peak = Math.max(peak, inflight)
+      await new Promise((r) => setTimeout(r, 5))
+      inflight -= 1
+      return { ok: true, data: card, fetchedAt: t }
+    }
+    // Два захода подряд: второй адресов в очередь второй раз не ставит.
+    for (let pass = 0; pass < 2; pass++) {
+      for (const k of keys) {
+        const got = await readLive(log, k, ask(k), { now: () => t, youngMs: TTL_MS, lanes, onRefresh: (r) => void runs.push(r) })
+        assert.equal(got.kind, 'good')
+      }
+    }
+    await Promise.all(runs)
+    assert.ok(peak <= REFRESH_LANES, `одновременно ${peak}`)
+    assert.equal(asked.size, 47)
+    assert.ok([...asked.values()].every((n) => n === 1))
+    assert.deepEqual(lanes.load(), { busy: 0, queued: 0 })
+  })
+
+  it('ждущее места дольше срока пропускается: без запроса, адрес снова можно поставить', async () => {
+    const lanes = new Lanes(1, 20)
+    let release: () => void = () => {}
+    const first = lanes.run('a', () => new Promise<string>((r) => (release = () => r('a'))))
+    let ran = false
+    const second = await lanes.run('b', async () => ((ran = true), 'b'))
+    assert.equal(second, undefined)
+    assert.equal(ran, false)
+    assert.equal(lanes.has('b'), false)
+    release()
+    assert.equal(await first, 'a')
+    assert.equal(await lanes.run('b', async () => 'b'), 'b')
+  })
+
+  it('пока ждали места, адрес обновил другой — запроса нет', async () => {
+    const log = new ReadLog()
+    log.answer('p', t - TTL_MS - 1, card, t - TTL_MS - 1)
+    const lanes = new Lanes(1, 5_000)
+    let release: () => void = () => {}
+    void lanes.run('busy', () => new Promise<void>((r) => (release = r)))
+    let asked = 0
+    const runs: Promise<unknown>[] = []
+    await readLive(log, 'p', async (): Promise<A> => (asked++, { ok: true, data: card, fetchedAt: t }), {
+      now: () => t,
+      youngMs: TTL_MS,
+      lanes,
+      onRefresh: (r) => void runs.push(r),
+    })
+    // Свежий ответ пришёл другим путём (перерисовка ISR), потом освободилось место.
+    log.answer('p', t, card, t)
+    release()
+    await Promise.all(runs)
+    assert.equal(asked, 0)
   })
 })
 

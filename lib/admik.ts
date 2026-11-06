@@ -36,7 +36,7 @@ import type { Product } from './catalog'
 import { isProviderCode, type ApiErrorCode, type CheckoutItem, type DeliveryChoice } from './checkout'
 import { paymentInitRequest, readRefusal, refusalRetryAfter, type PromoReason, type RefusalDetail } from './checkout-pay'
 import { BUDGETS, SHARED_KEY, clientIp, limiter, sharedLimiter, type LimitRoute, type SharedRoute } from './rate-limit'
-import { ReadLog, readFresh, readLive } from './catalog-snapshot'
+import { Lanes, ReadLog, readFresh, readLive } from './catalog-snapshot'
 import { withDeadline } from './deadline'
 import { REF_WAIT_MS, refOf, resolveWith, type AdmikLine, type RefGot } from './item-refs'
 import { loggedPath } from './log-path'
@@ -455,6 +455,13 @@ const REF_RETRY_TIMEOUT_MS = 4_000
 const refs = processState('admik.ref-reads', () => new ReadLog())
 
 /**
+ * Места фоновых обновлений — одни на процесс для каталога, реквизитов и
+ * соответствий slug → uuid (lib/catalog-snapshot, `Lanes`, пачка 9а8 после
+ * ревью): не больше 8 обновлений к админке одновременно.
+ */
+const lanes = processState('admik.refresh-lanes', () => new Lanes())
+
+/**
  * Соответствие slug → uuid. `fresh` — только свежее: копия старше срока ждёт
  * обновления не дольше `REF_WAIT_MS` (`readFresh`), иначе отказ `upstream`.
  * Без `fresh` копия годится — с пометкой `stale` (lib/item-refs, `refOf`).
@@ -469,7 +476,7 @@ async function productRef(slug: string, fresh: boolean): Promise<RefGot> {
     admik<unknown>(path, retry === null ? {} : { timeoutMs: REF_RETRY_TIMEOUT_MS })
   const got = fresh
     ? await readFresh(refs, path, ask, { youngMs: REF_TTL_MS, waitMs: REF_WAIT_MS })
-    : await readLive(refs, path, ask, { youngMs: REF_TTL_MS })
+    : await readLive(refs, path, ask, { youngMs: REF_TTL_MS, lanes })
   return refOf(got, fresh)
 }
 

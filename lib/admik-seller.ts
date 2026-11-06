@@ -32,7 +32,7 @@
 
 import { cache } from 'react'
 import { admik, type AdmikResult } from './admik'
-import { ReadLog, readLive } from './catalog-snapshot'
+import { Lanes, ReadLog, readLive } from './catalog-snapshot'
 import { SELLER, type Seller } from './content'
 import { processState } from './process-state'
 import { liveRender } from './render-mode'
@@ -67,6 +67,13 @@ type AdmikSettings = {
  */
 const reads = processState('settings.reads', () => new ReadLog())
 
+/**
+ * Места фоновых обновлений — одни на процесс для каталога, реквизитов и
+ * соответствий slug → uuid (lib/catalog-snapshot, `Lanes`, пачка 9а8 после
+ * ревью): не больше 8 обновлений к админке одновременно.
+ */
+const lanes = processState('admik.refresh-lanes', () => new Lanes())
+
 /** Повтор после быстрого сбоя — с коротким ожиданием, как у каталога. */
 const RETRY_TIMEOUT_MS = 4_000
 
@@ -82,7 +89,7 @@ const getSettings = cache(async (): Promise<AdmikResult<AdmikSettings>> => {
     reads,
     '/settings',
     (retry) => admik<AdmikSettings>('/settings', retry === null ? {} : { timeoutMs: RETRY_TIMEOUT_MS }),
-    { youngMs: TTL * 1000 },
+    { youngMs: TTL * 1000, lanes },
   )
   if (got.kind === 'fresh') return got.res
   if (got.kind === 'miss') return got.res ?? { ok: false, status: 502, code: 'upstream' }
