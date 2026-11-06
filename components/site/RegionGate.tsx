@@ -3,6 +3,7 @@
 import { useEffect, useRef } from 'react'
 import { CONTENT } from '@/lib/content'
 import { COUNTRIES, countryLabel, type Locale } from '@/lib/i18n'
+import { servedOnline } from '@/lib/checkout-delivery'
 import { useStore } from '@/components/StoreProvider'
 import { Select } from '@/components/site/Select'
 
@@ -14,6 +15,10 @@ import { Select } from '@/components/site/Select'
  *
  * Панель нижняя, а не по центру: на телефоне она оказывается под большим
  * пальцем, а на десктопе не закрывает первый экран.
+ *
+ * В списке есть «Другая страна» (пачка 10г, Т3) — для тех, чьей страны в нём
+ * нет. Выбрана страна, куда заказ оформляет менеджер, — это сказано сразу,
+ * под выбором, а не на оформлении.
  */
 export function RegionGate({ lang }: { lang: Locale }) {
   const t = CONTENT[lang]
@@ -48,6 +53,11 @@ export function RegionGate({ lang }: { lang: Locale }) {
         <div>
           <h2 className="t-h3">{t.region.title}</h2>
           <p className="t-label t-muted pt-2">{t.region.note}</p>
+          {servedOnline(country) ? null : (
+            <p className="t-label pt-2" role="status">
+              {t.region.manager}
+            </p>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-3">

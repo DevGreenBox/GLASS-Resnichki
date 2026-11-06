@@ -762,7 +762,12 @@ type Dict = {
     emptyHint: string
   }
   badges: { hit: string; new: string; sale: string }
-  region: { title: string; note: string; confirm: string }
+  /**
+   * `manager` — под выбором страны, когда заказ туда оформляет менеджер
+   * (`servedOnline` — нет, и «Другая страна», Т3): чтобы это не стало
+   * новостью только на оформлении.
+   */
+  region: { title: string; note: string; manager: string; confirm: string }
   actions: { quickAdd: string; undo: string; removed: string }
   footer: {
     lang: string
@@ -1333,6 +1338,7 @@ const ru: Dict = {
   region: {
     title: 'Регион доставки',
     note: 'От него зависят валюта и способ доставки.',
+    manager: 'Заказ в эту страну оформляет менеджер: он предложит способ оплаты и доставки.',
     confirm: 'Подтвердить',
   },
   actions: { quickAdd: 'В корзину', undo: 'Вернуть', removed: 'Убрали из корзины' },
@@ -1894,6 +1900,7 @@ const en: Dict = {
   region: {
     title: 'Delivery region',
     note: 'It sets the currency and the shipping method.',
+    manager: 'Orders to this country are arranged by our manager: they will suggest how to pay and ship.',
     confirm: 'Confirm',
   },
   actions: { quickAdd: 'Add to cart', undo: 'Undo', removed: 'Removed from cart' },
@@ -2457,6 +2464,7 @@ const ar: Dict = {
   region: {
     title: 'منطقة الشحن',
     note: 'تحدّد العملة وطريقة الشحن.',
+    manager: 'الطلب إلى هذا البلد يرتّبه مدير المتجر: سيقترح عليكِ طريقة الدفع والتوصيل.',
     confirm: 'تأكيد',
   },
   actions: { quickAdd: 'أضيفي إلى السلة', undo: 'تراجع', removed: 'أُزيل من السلة' },

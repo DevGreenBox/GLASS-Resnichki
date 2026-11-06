@@ -161,6 +161,8 @@ describe('servedOnline — оформляем ли заказ в стране н
 
   it('страны вне СДЭК — нет: почтового способа у магазина нет', () => {
     for (const code of ['ES', 'TR', 'AE']) assert.equal(servedOnline(code), false, code)
+    // «Другая страна» (пачка 10г, Т3) — только через менеджера.
+    assert.equal(servedOnline('OTHER'), false)
   })
 
   it('пустой, чужой и написанный строчными код — нет', () => {

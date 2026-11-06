@@ -7,8 +7,10 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  COUNTRIES,
   CURRENCIES,
   LANG_COOKIE,
+  OTHER_COUNTRY,
   SHOP_CURRENCY,
   chargeAmounts,
   fallbackLocale,
@@ -18,6 +20,9 @@ import {
   langCookie,
   langHref,
   langPath,
+  countryLabel,
+  countryTo,
+  pickCountry,
   pageHref,
   preferredLocale,
   shownPrice,
@@ -190,5 +195,41 @@ describe('fallbackLocale: текст без перевода — на языке
   })
   it('текста нет ни на одном — язык страницы', () => {
     assert.equal(fallbackLocale('en', () => false), 'en')
+  })
+})
+
+describe('«Другая страна» в выборе страны (пачка 10г, Т3)', () => {
+  const other = COUNTRIES.find((c) => c.code === OTHER_COUNTRY)
+
+  it('есть, последней, с названием на трёх языках и валютой прайса для зарубежья', () => {
+    assert.ok(other)
+    assert.equal(COUNTRIES.at(-1)?.code, OTHER_COUNTRY)
+    assert.equal(other.currency, 'USD')
+    assert.ok((CURRENCIES as readonly string[]).includes(other.currency))
+    assert.equal(other.name.ru, 'Другая страна')
+    assert.equal(other.name.en, 'Other country')
+    assert.equal(other.name.ar, 'بلد آخر')
+    assert.equal(countryLabel(other, 'ru'), 'Другая страна · USD')
+  })
+
+  it('после предлога — «в другую страну», «to another country»: «Доставку в {country} оформляем через менеджера»', () => {
+    assert.ok(other)
+    assert.equal(countryTo(other, 'ru'), 'другую страну')
+    assert.equal(countryTo(other, 'en'), 'another country')
+    assert.equal(countryTo(other, 'ar'), 'بلد آخر')
+  })
+
+  it('коды стран — разные; «Другая страна» не выдаёт себя за код ISO', () => {
+    const codes = COUNTRIES.map((c) => c.code)
+    assert.equal(new Set(codes).size, codes.length)
+    assert.doesNotMatch(OTHER_COUNTRY, /^[A-Z]{2}$/)
+  })
+
+  it('догадка по заголовку браузера её не выбирает: страну без списка покупательница выбирает сама', () => {
+    for (const lang of ['ru', 'en', 'ar'] as const) {
+      assert.notEqual(pickCountry('ka-GE,ka;q=0.9', lang), OTHER_COUNTRY)
+      assert.notEqual(pickCountry('he-IL', lang), OTHER_COUNTRY)
+      assert.notEqual(pickCountry('de-OTHER', lang), OTHER_COUNTRY)
+    }
   })
 })

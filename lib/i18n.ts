@@ -180,6 +180,14 @@ export type Country = {
  * решают не по `shipping`, а по `servedOnline` из lib/checkout-delivery: в
  * остальные страны заказ пока принимает менеджер.
  *
+ * Последней — «Другая страна» (`OTHER_COUNTRY`, пачка 10г, Т3): Грузия,
+ * Израиль, Германия, Саудовская Аравия и все, кого нет в списке. Раньше им
+ * приходилось выбирать чужую страну — и читать про её доставку и валюту.
+ * Заказ туда принимает менеджер (`servedOnline` — нет): он свяжется и
+ * предложит способ оплаты и доставки; страну покупательница называет сама.
+ * Считается в долларах — валюте прайса для зарубежья. Это не код ISO: в
+ * заявку менеджеру (lib/manager-order) уходит страна, которую она назвала.
+ *
  * Валюта берётся из четырёх, названных клиентом (рубль, доллар, евро, тенге),
  * плюс дирхам для витрины ОАЭ и белорусский рубль: Беларусь — вторая страна
  * продаж после России, и российский ценник там читался ошибкой витрины.
@@ -188,6 +196,9 @@ export type Country = {
  * валюте прайса для зарубежья. Заменить на манат, драм и прочее можно в одной
  * строке каждой: добавить код в CURRENCIES и курс в RATES.
  */
+/** Код пункта «Другая страна» — не ISO, страны с таким кодом нет. */
+export const OTHER_COUNTRY = 'OTHER'
+
 export const COUNTRIES: Country[] = [
   {
     code: 'RU',
@@ -259,6 +270,13 @@ export const COUNTRIES: Country[] = [
     currency: 'AED',
     shipping: 'post',
     to: { en: 'the United Arab Emirates' },
+  },
+  {
+    code: OTHER_COUNTRY,
+    name: { ru: 'Другая страна', en: 'Other country', ar: 'بلد آخر' },
+    currency: 'USD',
+    shipping: 'post',
+    to: { ru: 'другую страну', en: 'another country' },
   },
 ]
 
@@ -452,7 +470,8 @@ export function langHref(next: Locale, pathname: string, search: string, hash: s
  * а подмена. Без `lang` поведение прежнее.
  */
 export function pickCountry(acceptLanguage: string | null, lang?: Locale): string {
-  const known = new Set(COUNTRIES.map((c) => c.code))
+  // «Другая страна» — не регион: её покупательница выбирает сама.
+  const known = new Set(COUNTRIES.map((c) => c.code).filter((code) => code !== OTHER_COUNTRY))
   // Английская витрина — это Европа: США в списке стран нет, и подставлять
   // страну, куда мы не возим, значит соврать про доставку на первом же экране.
   const byLocale: Record<Locale, string> = { ru: 'RU', en: 'ES', ar: 'AE' }
