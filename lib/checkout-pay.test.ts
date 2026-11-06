@@ -336,13 +336,13 @@ describe('pickProvider: отмеченный способ после смены 
 
 describe('payFailure: отказ выдать ссылку → что сказать у кнопки', () => {
   it('409 busy со сроком — ждать минут, не предлагать другой способ', () => {
-    assert.deepEqual(payFailure(409, { error: 'busy', retryAfter: 1800 }, true), { kind: 'busy', minutes: 30 })
+    assert.deepEqual(payFailure(409, { error: 'busy', retryAfter: 1800 }, true), { kind: 'busy', minutes: 30, seconds: 1800 })
   })
   it('busy без срока — «около часа»: 60 минут', () => {
-    assert.deepEqual(payFailure(409, { error: 'busy' }, true), { kind: 'busy', minutes: 60 })
+    assert.deepEqual(payFailure(409, { error: 'busy' }, true), { kind: 'busy', minutes: 60, seconds: 3600 })
   })
   it('busy со сроком больше суток — не дольше суток', () => {
-    assert.deepEqual(payFailure(409, { error: 'busy', retryAfter: 10 ** 9 }, true), { kind: 'busy', minutes: 1440 })
+    assert.deepEqual(payFailure(409, { error: 'busy', retryAfter: 10 ** 9 }, true), { kind: 'busy', minutes: 1440, seconds: 86400 })
   })
   it('прочий 409 — уже оплачен или оплата идёт', () => {
     assert.deepEqual(payFailure(409, { error: 'conflict' }, true), { kind: 'conflict' })
@@ -362,10 +362,11 @@ describe('payFailure: отказ выдать ссылку → что сказа
     assert.deepEqual(payFailure(409, { error: 'busy', retryAfter: 1800 }, true, true, 'prodamus'), {
       kind: 'busy',
       minutes: 30,
+      seconds: 1800,
     })
   })
   it('busy важнее закрепления: срок всё равно называем', () => {
-    assert.deepEqual(payFailure(409, { error: 'busy', retryAfter: 600 }, false, true), { kind: 'busy', minutes: 10 })
+    assert.deepEqual(payFailure(409, { error: 'busy', retryAfter: 600 }, false, true), { kind: 'busy', minutes: 10, seconds: 600 })
   })
   it('422 — другой способ, только если есть из чего выбрать', () => {
     assert.deepEqual(payFailure(422, { error: 'invalid' }, true), { kind: 'method' })

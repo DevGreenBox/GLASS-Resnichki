@@ -1,12 +1,20 @@
 'use client'
 
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { CONTENT, type Seller } from '@/lib/content'
 import { formatAmount, type Locale } from '@/lib/i18n'
 import { orderToken } from '@/lib/orders-store'
 import { NO_PROVIDERS, canChooseProvider, type PaymentProviders } from '@/lib/checkout'
 import { payFailure, payStartProvider, paymentUrl, waitFor } from '@/lib/checkout-pay'
-import { choiceShown, optionCharge, pickOption, startOption, type OrderPayment, type PayOption } from '@/lib/pay-options'
+import {
+  choiceShown,
+  optionCharge,
+  optionLocked,
+  pickOption,
+  startOption,
+  type OrderPayment,
+  type PayOption,
+} from '@/lib/pay-options'
 import { usePageRestore } from '@/lib/page-restore'
 import { PaymentChoice } from '@/components/site/PaymentChoice'
 import { PayOptionChoice } from '@/components/site/PayOptionChoice'
@@ -70,10 +78,14 @@ import { SellerContacts } from '@/components/site/SellerContacts'
  * вместо выбора способа, и ссылка просится выбранным вариантом (`option`),
  * а провайдера решает админка. Отмечен вариант начатой оплаты (`currentOption`
  * — по валюте оплаты заказа), иначе выбранный на оформлении (`savedOption`),
- * иначе первый; сменить можно. Закрепление то же, что у способа: оплату
- * начинали и банк не отказал (`lock`) или админка ответила `busy` — тем же
- * вариантом, без выбора. Кнопка называет сумму в валюте варианта: начатой
- * оплаты (`payment`) — её, иначе пересчёт `rubTotal` по курсу варианта.
+ * иначе первый; сменить можно. Закрепляет вариант только ответ админки
+ * `busy` (жива ссылка в другой валюте) — и только до его срока: через
+ * `retryAfter` выбор возвращается сам, и «сменить можно через N мин»
+ * сбывается (ревью сдачи, С-1, `optionLocked`). Начатая оплата (`lock`) вариант
+ * не закрепляет: у Продамуса отказ банка статус не меняет, и закрепление было
+ * бы вечным. Кнопка называет сумму в валюте варианта: вариант в валюте
+ * начатой оплаты (`payment`) — её сумму (откроется та же ссылка), иначе
+ * пересчёт `rubTotal` по курсу варианта.
  * Без иностранных вариантов кнопка прежняя.
  */
 export function PayButton({
@@ -134,13 +146,17 @@ export function PayButton({
   const p = CONTENT[lang].checkout.pay
   // Прежний способ — если магазин его ещё предлагает: иначе закреплять нечего.
   const previous = current && providers.providers.includes(current) ? current : null
-  /** Админка отказала в смене способа (`busy`) — закрепляем, пока страница жива. */
+  /**
+   * Админка отказала в смене способа (`busy`) — закрепляем до срока её ответа
+   * (`heldFor`, секунды): потом выбор снова виден, а сообщение уходит.
+   */
   const [held, setHeld] = useState(false)
+  const [heldFor, setHeldFor] = useState(0)
   const locked = (lock || held) && previous !== null
   // Варианты в рублях и валюте (пачка 11) — вместо способов, когда есть иностранный.
   const optMode = choiceShown(options)
   const prevOption = currentOption && options.some((o) => o.id === currentOption) ? currentOption : null
-  const optLocked = optMode && (lock || held) && prevOption !== null
+  const optLocked = optionLocked(optMode, held, prevOption)
   const chooseOpt = optMode && !optLocked
   const [pickedOption, setOption] = useState(() => startOption(options, currentOption, savedOption))
   const optionId = optLocked && prevOption ? prevOption : pickOption(options, pickedOption)
@@ -152,7 +168,7 @@ export function PayButton({
   const opt = optMode ? (options.find((o) => o.id === optionId) ?? null) : null
   const optSum =
     opt && opt.currency !== 'RUB'
-      ? optLocked && payment?.currency === opt.currency
+      ? payment?.currency === opt.currency
         ? formatAmount(payment.amount, payment.currency, lang)
         : chargeText(opt, rubTotal, lang)
       : null
@@ -162,6 +178,23 @@ export function PayButton({
   const [error, setError] = useState<string | null>(null)
   /** Оплату сверяет магазин (409 без срока по Продамусу): платить снова нельзя. */
   const [review, setReview] = useState(false)
+  // Срок `busy` истёк — выбор снова виден, сообщение уходит. Родитель может
+  // передать новую функцию на каждой отрисовке — таймер от этого
+  // перезапускаться не должен.
+  const onErrorRef = useRef(onError)
+  useEffect(() => {
+    onErrorRef.current = onError
+  })
+  useEffect(() => {
+    if (!heldFor) return
+    const id = window.setTimeout(() => {
+      setHeld(false)
+      setHeldFor(0)
+      setError(null)
+      onErrorRef.current?.(false)
+    }, heldFor * 1000)
+    return () => window.clearTimeout(id)
+  }, [heldFor])
 
   /** Сообщение у кнопки — и знак родителю, что его тревога больше не главная. */
   function say(text: string | null) {
@@ -207,6 +240,7 @@ export function PayButton({
         // ссылка прежним способом. Заказ не перечитываем: он не изменился, а
         // перечитывание спрятало бы это объяснение.
         setHeld(true)
+        setHeldFor(fail.seconds)
         say(p.errBusy.replace('{min}', String(fail.minutes)))
       } else if (fail.kind === 'review') {
         // Деньги пришли, но не засчитаны — сверяет магазин. Кнопку и выбор

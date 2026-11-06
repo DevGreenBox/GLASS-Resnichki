@@ -598,8 +598,12 @@ function isLoopback(host: string): boolean {
 
 /** Что сказать у кнопки «Оплатить», когда ссылку не выдали. */
 export type PayFailure =
-  /** По заказу открыта ссылка Продамуса: другим способом — только через `minutes`. */
-  | { kind: 'busy'; minutes: number }
+  /**
+   * По заказу открыта ссылка Продамуса: другим способом — только через
+   * `minutes`; `seconds` — тот же срок точно: по нему кнопка снимает
+   * закрепление, и «сменить можно через N мин» сбывается (ревью сдачи, С-1).
+   */
+  | { kind: 'busy'; minutes: number; seconds: number }
   /** Заказ уже оплачен, закрыт, изменился или оплата идёт прямо сейчас. */
   | { kind: 'conflict' }
   /**
@@ -652,7 +656,7 @@ export function payFailure(
   }
   if (p.error === 'busy') {
     const sec = typeof p.retryAfter === 'number' ? clampRetry(p.retryAfter) : null
-    return { kind: 'busy', minutes: sec ? waitMinutes(sec) : BUSY_DEFAULT_MIN }
+    return { kind: 'busy', minutes: sec ? waitMinutes(sec) : BUSY_DEFAULT_MIN, seconds: sec ?? BUSY_DEFAULT_MIN * 60 }
   }
   if (p.error === 'rate') return { kind: 'rate', seconds: rateWait(p) }
   if (status === 409 || p.error === 'conflict') {

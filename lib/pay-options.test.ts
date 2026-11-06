@@ -14,6 +14,7 @@ import {
   optionOfCurrency,
   optionUnavailable,
   optionsFor,
+  optionLocked,
   paymentLineKind,
   parseForeign,
   parseOption,
@@ -165,5 +166,21 @@ describe('суммы в валюте', () => {
     assert.equal(paymentLineKind('pending'), 'due')
     assert.equal(paymentLineKind('failed'), null)
     assert.equal(paymentLineKind(''), null)
+  })
+})
+
+describe('С-1: «Оплатить заново» с вариантами — сменить ₽ ↔ $ ↔ € можно', () => {
+  it('начатая оплата сама по себе вариант не закрепляет: у Продамуса отказ банка статус не меняет, и закрепление было бы вечным', () => {
+    // Раньше закрепляло `lock` (оплату начинали и банк не отказал) — у Продамуса это навсегда.
+    assert.equal(optionLocked(true, false, 'card_rub'), false)
+  })
+  it('закрепляет только ответ админки busy (живая ссылка в другой валюте), пока не истёк его срок', () => {
+    assert.equal(optionLocked(true, true, 'card_rub'), true)
+    // Срок истёк — родитель снимает held, выбор снова виден.
+    assert.equal(optionLocked(true, false, 'card_usd'), false)
+  })
+  it('нечего закреплять — без прежнего варианта; без иностранных вариантов — режима нет', () => {
+    assert.equal(optionLocked(true, true, null), false)
+    assert.equal(optionLocked(false, true, 'card_rub'), false)
   })
 })
