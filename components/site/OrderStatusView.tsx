@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useEffect, useState } from 'react'
-import { CONTENT, type Seller } from '@/lib/content'
+import { CONTENT, type ShopContacts } from '@/lib/content'
 import { INTL_LOCALE, chargeAmounts, formatAmount, type Locale } from '@/lib/i18n'
 import { useStore } from '@/components/StoreProvider'
 import { orderCountry, orderLang, orderToken, saveOrder } from '@/lib/orders-store'
@@ -125,7 +125,7 @@ export function OrderStatusView({
   /** Способы онлайн-оплаты магазина по странам — для выбора у кнопки «Оплатить». */
   providers?: CountryProviders
   /** Телефон и почта магазина — когда оплату сверяет магазин. */
-  contacts?: Pick<Seller, 'phone' | 'email'>
+  contacts?: ShopContacts
 }) {
   const t = CONTENT[lang]
   const s = t.checkout.status

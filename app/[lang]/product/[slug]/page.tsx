@@ -252,7 +252,17 @@ export default async function ProductPage({
             </ul>
 
             <div className="mt-8">
-              <ProductBuy product={product} lang={lang} />
+              {/* Контакты — для «Нет в наличии»: только те, что и так в подвале. */}
+              <ProductBuy
+                product={product}
+                lang={lang}
+                contacts={{
+                  phone: seller.phone,
+                  email: seller.email,
+                  instagram: seller.instagram,
+                  whatsapp: seller.whatsapp,
+                }}
+              />
             </div>
           </div>
         </div>

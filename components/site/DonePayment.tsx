@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { CONTENT, type Seller } from '@/lib/content'
+import { CONTENT, type ShopContacts } from '@/lib/content'
 import { chargeAmounts, type Locale } from '@/lib/i18n'
 import { useStore } from '@/components/StoreProvider'
 import { orderCountry, orderToken } from '@/lib/orders-store'
@@ -107,7 +107,7 @@ export function DonePayment({
   /** Признак `payment=` в адресе: `error` — оформление не получило ссылку. */
   flag?: PaymentFlag
   /** Телефон и почта магазина — когда оплату сверяет магазин. */
-  contacts?: Pick<Seller, 'phone' | 'email'>
+  contacts?: ShopContacts
   /**
    * Магазин принимает онлайн-оплату (`ADMIK_PAYMENT_METHOD`): «мы свяжемся…»
    * ждёт, пока заказ прочитан. Нет — показывается сразу, как раньше.

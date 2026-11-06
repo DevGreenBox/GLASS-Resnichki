@@ -84,7 +84,11 @@ export default async function CheckoutDonePage({
             number={number}
             providers={providers}
             flag={paymentFlag(payment)}
-            contacts={seller ? { phone: seller.phone, email: seller.email } : undefined}
+            contacts={
+              seller
+                ? { phone: seller.phone, email: seller.email, instagram: seller.instagram, whatsapp: seller.whatsapp }
+                : undefined
+            }
             online={online}
           >
             <p className="t-lead mt-8 max-w-xl">{d.lead}</p>

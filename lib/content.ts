@@ -9,6 +9,7 @@
 import type { Locale, PluralForms } from './i18n'
 import type { PromoReason } from './checkout-pay'
 import type { StatusNames } from './checkout'
+import type { SocialLink } from './seller-links'
 
 export const BRAND = 'GLASS'
 export const BRAND_SUB = 'OWM'
@@ -39,7 +40,20 @@ export type Seller = {
   legal: string | null
   /** Юридический адрес — им подписан оператор персональных данных. */
   legalAddress: string | null
+  /**
+   * Instagram и WhatsApp из «Соцсетей» в настройках админки (lib/seller-links,
+   * пачка 10г): для «Написать менеджеру» и заказа через менеджера.
+   */
+  instagram: SocialLink | null
+  whatsapp: SocialLink | null
 }
+
+/**
+ * Как связаться с магазином там, где покупательнице нужен живой человек
+ * (`SellerContacts`): телефон и почта, а где есть — Instagram и WhatsApp.
+ * Реквизиты сюда не входят: эти поля уходят в разметку клиентских частей.
+ */
+export type ShopContacts = Pick<Seller, 'phone' | 'email'> & Partial<Pick<Seller, 'instagram' | 'whatsapp'>>
 
 /**
  * Реквизиты продавца — запасные. Живой источник — админка («Реквизиты и
@@ -60,6 +74,9 @@ export const SELLER: Seller = {
   legal: 'ИП Лелари Светлана Витальевна, ОГРНИП 322237500131236, ИНН 667102570247',
   legalAddress:
     '350087, Российская Федерация, Краснодарский край, г. Краснодар, ул. 1-го Мая, д. 532/1, кв. 3',
+  // Тот же аккаунт, что в подвале (`SOCIAL`); WhatsApp без настроек не выдумываем.
+  instagram: { href: 'https://www.instagram.com/glass.eyelashes/', label: '@glass.eyelashes' },
+  whatsapp: null,
 }
 
 /**
@@ -277,6 +294,14 @@ type Dict = {
     add: string
     added: string
     unavailable: string
+    /**
+     * «Нет в наличии» — не тупик (пачка 10г, Т6): «Написать менеджеру» и
+     * контакты. Остаток мог держать неоплаченный заказ, а товар — вернуться.
+     * `askSubject` — тема письма и текст WhatsApp, `{item}` — товар и вариант.
+     */
+    ask: string
+    askNote: string
+    askSubject: string
     description: string
     specs: string
     delivery: string
@@ -1020,6 +1045,9 @@ const ru: Dict = {
     add: 'В корзину',
     added: 'В корзине',
     unavailable: 'Нет в наличии',
+    ask: 'Написать менеджеру',
+    askNote: 'Этого варианта сейчас нет в наличии. Напишите менеджеру — подскажет, когда он появится, или подберёт замену.',
+    askSubject: 'Нет в наличии: {item}',
     description: 'Описание',
     specs: 'Характеристики',
     delivery: 'Доставка',
@@ -1581,6 +1609,9 @@ const en: Dict = {
     add: 'Add to cart',
     added: 'In cart',
     unavailable: 'Sold out',
+    ask: 'Message the manager',
+    askNote: 'This option is out of stock right now. Message our manager — they will tell you when it is back or suggest an alternative.',
+    askSubject: 'Out of stock: {item}',
     description: 'Description',
     specs: 'Details',
     delivery: 'Shipping',
@@ -2149,6 +2180,9 @@ const ar: Dict = {
     add: 'أضيفي إلى السلة',
     added: 'في السلة',
     unavailable: 'نفد',
+    ask: 'راسلي المدير',
+    askNote: 'هذا الخيار غير متوفر حالياً. راسلي مدير المتجر — سيخبركِ متى يعود أو يقترح بديلاً.',
+    askSubject: 'غير متوفر: {item}',
     description: 'الوصف',
     specs: 'التفاصيل',
     delivery: 'الشحن',

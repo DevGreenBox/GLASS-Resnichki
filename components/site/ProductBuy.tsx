@@ -2,10 +2,11 @@
 
 import Link from 'next/link'
 import { useState } from 'react'
-import { CONTENT } from '@/lib/content'
+import { CONTENT, type ShopContacts } from '@/lib/content'
 import { SHOP_CURRENCY, formatAmount, formatLength, type Locale } from '@/lib/i18n'
 import { variantLabel, type Product, type Variant } from '@/lib/catalog'
 import { useStore } from '@/components/StoreProvider'
+import { SellerContacts } from '@/components/site/SellerContacts'
 
 /**
  * Блок покупки: цена, выбор варианта, кнопка.
@@ -13,8 +14,24 @@ import { useStore } from '@/components/StoreProvider'
  * Клиентский, потому что цена пересчитывается в валюту покупателя, а корзина
  * живёт в localStorage. Цена не в рублях — справочная, со знаком «≈», и под
  * ней сказано, сколько рублей спишут (аудит E-18).
+ *
+ * «Нет в наличии» — не тупик (пачка 10г, Т6): под кнопкой — «напишите
+ * менеджеру, подскажет, когда появится, или подберёт замену» и контакты
+ * магазина (телефон, почта, WhatsApp, Instagram) с темой «Нет в наличии:
+ * товар, вариант». Остаток мог держать неоплаченный заказ (резерв снимается
+ * при отмене), а товар — вернуться. В липкой полосе телефона вместо
+ * погашенной кнопки — «Написать менеджеру», к этим контактам.
  */
-export function ProductBuy({ product, lang }: { product: Product; lang: Locale }) {
+export function ProductBuy({
+  product,
+  lang,
+  contacts = { phone: null, email: null },
+}: {
+  product: Product
+  lang: Locale
+  /** Как связаться с магазином — для «Нет в наличии». */
+  contacts?: ShopContacts
+}) {
   const t = CONTENT[lang]
   const { add, price, cart, currency } = useStore()
 
@@ -42,8 +59,12 @@ export function ProductBuy({ product, lang }: { product: Product; lang: Locale }
      сообщает состояние, и нажатие на неё должно вести туда, о чём она
      сообщает. Раньше повторное нажатие молча добавляло вторую штуку —
      количество меняют в самой корзине, а не вслепую отсюда. */
-  const cta = (className: string) =>
-    inCart ? (
+  const cta = (className: string, sticky = false) =>
+    sticky && !variant.inStock && !inCart ? (
+      <a href="#ask-manager" className={`btn ${className}`}>
+        {t.product.ask}
+      </a>
+    ) : inCart ? (
       <Link href={`/${lang}/cart`} className={`btn ${className}`}>
         {t.product.added}
       </Link>
@@ -116,6 +137,23 @@ export function ProductBuy({ product, lang }: { product: Product; lang: Locale }
 
       {cta('mt-6 hidden w-full lg:inline-flex')}
 
+      {/* Нет в наличии — путь к живому человеку, а не погашенная кнопка. */}
+      {!variant.inStock && !inCart ? (
+        <div id="ask-manager" className="mt-6 scroll-mt-[calc(var(--header-h)+1.5rem)] border-t border-[var(--color-rule)] pt-6">
+          <h2 className="t-label">{t.product.ask}</h2>
+          <p className="t-label t-muted mt-2 normal-case tracking-normal">{t.product.askNote}</p>
+          <SellerContacts
+            lang={lang}
+            contacts={contacts}
+            className="mt-4"
+            subject={t.product.askSubject.replace(
+              '{item}',
+              [product.name[lang], label(variant) || variant.sku].filter(Boolean).join(' · '),
+            )}
+          />
+        </div>
+      ) : null}
+
       {/*
         Мобильное решение: панель покупки уезжает вверх, как только читаешь
         описание, а телефон — основная сцена. Поэтому действие дублируется
@@ -128,7 +166,7 @@ export function ProductBuy({ product, lang }: { product: Product; lang: Locale }
             <p className="t-price">{price(product.price)}</p>
             {label(variant) ? <p className="t-label t-muted truncate">{label(variant)}</p> : null}
           </div>
-          {cta('flex-1')}
+          {cta('flex-1', true)}
         </div>
       </div>
     </div>

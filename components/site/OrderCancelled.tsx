@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { CONTENT, type Seller } from '@/lib/content'
+import { CONTENT, type ShopContacts } from '@/lib/content'
 import type { Locale } from '@/lib/i18n'
 import type { QuoteLine } from '@/lib/checkout'
 import { reorderLines } from '@/lib/checkout-pay'
@@ -48,7 +48,7 @@ export function OrderCancelled({
   kind: ClosedKind
   items: QuoteLine[]
   /** Телефон и почта магазина — к «деньги вернём»; нет — ссылка на контакты. */
-  contacts?: Pick<Seller, 'phone' | 'email'>
+  contacts?: ShopContacts
 }) {
   const t = CONTENT[lang]
   const p = t.checkout.pay

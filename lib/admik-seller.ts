@@ -34,6 +34,7 @@ import { cache } from 'react'
 import { admik, type AdmikResult } from './admik'
 import { Lanes, ReadLog, asAnswer, catalogTtl, goneWindow, readOnRequest } from './catalog-snapshot'
 import { SELLER, type Seller } from './content'
+import { socialLinks } from './seller-links'
 import { processState } from './process-state'
 import { liveRender } from './render-mode'
 
@@ -46,7 +47,7 @@ const TTL = catalogTtl(process.env.ADMIK_CATALOG_TTL)
 
 /** Ответ `GET /settings` — только то, что витрина показывает. */
 type AdmikSettings = {
-  contacts?: { phone?: unknown; email?: unknown; address?: unknown }
+  contacts?: { phone?: unknown; email?: unknown; address?: unknown; socials?: unknown }
   legalEntity?: {
     name?: unknown
     inn?: unknown
@@ -126,12 +127,17 @@ export const getSeller = cache(async (): Promise<Seller> => {
 
   const contacts = res.data.contacts ?? {}
   const legal = res.data.legalEntity ?? {}
+  const social = socialLinks(contacts.socials)
   return {
     phone: text(contacts.phone),
     email: text(contacts.email),
     address: text(contacts.address),
     legal: legalLine(legal),
     legalAddress: text(legal.legalAddress),
+    // Instagram бренда стоит в подвале всегда (`SOCIAL`), поэтому и здесь: нет
+    // его в «Соцсетях» админки — тот же аккаунт. WhatsApp — только из админки.
+    instagram: social.instagram ?? SELLER.instagram,
+    whatsapp: social.whatsapp,
   }
 })
 

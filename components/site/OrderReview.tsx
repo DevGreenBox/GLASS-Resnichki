@@ -1,4 +1,4 @@
-import { CONTENT, type Seller } from '@/lib/content'
+import { CONTENT, type ShopContacts } from '@/lib/content'
 import type { Locale } from '@/lib/i18n'
 import { SellerContacts } from '@/components/site/SellerContacts'
 
@@ -18,7 +18,7 @@ export function OrderReview({
   onCheck,
 }: {
   lang: Locale
-  contacts?: Pick<Seller, 'phone' | 'email'>
+  contacts?: ShopContacts
   /** Перечитать заказ. */
   onCheck: () => void
 }) {

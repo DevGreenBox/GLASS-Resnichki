@@ -71,7 +71,7 @@ export default async function OrderPage({
             lang={lang}
             number={number}
             providers={providers}
-            contacts={{ phone: seller.phone, email: seller.email }}
+            contacts={{ phone: seller.phone, email: seller.email, instagram: seller.instagram, whatsapp: seller.whatsapp }}
           />
         </Suspense>
       </main>

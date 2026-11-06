@@ -1,11 +1,18 @@
 import Link from 'next/link'
-import { CONTENT, type Seller } from '@/lib/content'
+import { CONTENT, type ShopContacts } from '@/lib/content'
 import type { Locale } from '@/lib/i18n'
+import { withMessage } from '@/lib/seller-links'
 
 /**
  * Телефон и почта продавца из админки — там, где покупателю нужен живой
- * человек: страна, куда заказ принимает менеджер, и оплата, которую магазин
- * сверяет вручную (409 без срока по Продамусу).
+ * человек: страна, куда заказ принимает менеджер, оплата, которую магазин
+ * сверяет вручную (409 без срока по Продамусу), «нет в наличии», «отменён
+ * магазином», «заказ не найден».
+ *
+ * Где есть — ещё WhatsApp и Instagram из «Соцсетей» админки (lib/seller-links,
+ * пачка 10г): покупательница из ОАЭ или Турции пишет в мессенджер, а не на
+ * почту. `subject` — о чём пишут («Нет в наличии: …»): тема письма и готовый
+ * текст сообщения WhatsApp, чтобы менеджеру не переспрашивать.
  *
  * Админка не ответила и запасных контактов нет — ссылка на страницу
  * контактов: туда, где их ищут.
@@ -13,15 +20,18 @@ import type { Locale } from '@/lib/i18n'
 export function SellerContacts({
   lang,
   contacts,
+  subject,
   className = 'mt-6',
 }: {
   lang: Locale
-  contacts: Pick<Seller, 'phone' | 'email'>
+  contacts: ShopContacts
+  subject?: string
   className?: string
 }) {
   const t = CONTENT[lang]
   const c = t.checkout
-  if (!contacts.phone && !contacts.email) {
+  const { phone, email, whatsapp, instagram } = contacts
+  if (!phone && !email && !whatsapp && !instagram) {
     return (
       <Link href={`/${lang}/info/contacts`} className={`lnk tap t-label inline-block ${className}`}>
         {t.footer.contacts}
@@ -30,24 +40,56 @@ export function SellerContacts({
   }
   return (
     <dl className={`flex flex-col gap-4 ${className}`}>
-      {contacts.phone ? (
+      {phone ? (
         <div>
           <dt className="t-label t-muted">{c.phone}</dt>
           <dd className="t-nav mt-2">
-            <a className="lnk" href={`tel:${contacts.phone.replace(/[^+\d]/g, '')}`} dir="ltr">
-              {contacts.phone}
+            <a className="lnk" href={`tel:${phone.replace(/[^+\d]/g, '')}`} dir="ltr">
+              {phone}
             </a>
           </dd>
         </div>
       ) : null}
-      {contacts.email ? (
+      {email ? (
         <div>
           <dt className="t-label t-muted">{c.email}</dt>
           <dd className="t-nav mt-2">
             {/* Адрес почты — как в настройках: прописными он читается
                 хуже и выглядит не тем адресом. */}
-            <a className="lnk normal-case" href={`mailto:${contacts.email}`} dir="ltr">
-              {contacts.email}
+            <a
+              className="lnk normal-case"
+              href={`mailto:${email}${subject ? `?subject=${encodeURIComponent(subject)}` : ''}`}
+              dir="ltr"
+            >
+              {email}
+            </a>
+          </dd>
+        </div>
+      ) : null}
+      {/* Названия площадок не переводятся; адрес — из админки, проверен
+          (lib/seller-links): только http(s) на хосте площадки. */}
+      {whatsapp ? (
+        <div>
+          <dt className="t-label t-muted">WhatsApp</dt>
+          <dd className="t-nav mt-2">
+            <a
+              className="lnk"
+              href={subject ? withMessage(whatsapp.href, subject) : whatsapp.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              dir="ltr"
+            >
+              {whatsapp.label}
+            </a>
+          </dd>
+        </div>
+      ) : null}
+      {instagram ? (
+        <div>
+          <dt className="t-label t-muted">Instagram</dt>
+          <dd className="t-nav mt-2">
+            <a className="lnk normal-case" href={instagram.href} target="_blank" rel="noopener noreferrer" dir="ltr">
+              {instagram.label}
             </a>
           </dd>
         </div>
