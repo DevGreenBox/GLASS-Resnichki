@@ -195,8 +195,8 @@ describe('managerNotice — что сказать под кнопкой посл
     assert.equal(managerNotice({ ok: false, code: 'invalid' }, t), t.fail)
   })
   it('429 — «повторите через …» сроком словами; 501 — «не подключён»; сбой — «не отправилась»', () => {
-    assert.equal(managerNotice({ ok: false, code: 'rate', wait: 40 }, t), 'Слишком много попыток — повторите через 40 с.')
-    assert.equal(managerNotice({ ok: false, code: 'rate', wait: 300 }, t), 'Слишком много попыток — повторите через 5 мин.')
+    assert.equal(managerNotice({ ok: false, code: 'rate', wait: 40 }, t), 'Заявок сейчас слишком много — повторите через 40 с или напишите менеджеру напрямую.')
+    assert.equal(managerNotice({ ok: false, code: 'rate', wait: 300 }, t), 'Заявок сейчас слишком много — повторите через 5 мин или напишите менеджеру напрямую.')
     assert.equal(managerNotice({ ok: false, code: 'not-configured' }, t), t.off)
     assert.equal(managerNotice({ ok: false, code: 'upstream' }, t), t.fail)
   })

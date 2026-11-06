@@ -15,13 +15,18 @@
  * правилами, что у админки (`parseManagerOrder`): в админку не уходит ни
  * мегабайт комментария, ни чужой код страны.
  *
+ * Сверх лимита по IP — общий потолок заявок со всех адресов (ревью сдачи,
+ * Б-2; `leads`, 20 в минуту, lib/rate-limit): бюджет записи ключа в админке
+ * общий с заказами и оплатой, и заявки не должны его выбирать; он считается
+ * после разбора — мусор потолок не тратит.
+ *
  * Ответ: `{ ok: true }` — принято; `{ error: 'invalid', field }` 400 — поле
  * не прошло проверку; 422 админки — `invalid` без поля (её текст по-русски, а
  * форма говорит на трёх языках; текст — в журнал); 429 — `rate` с
  * `retryAfter`; 501 — не подключено; 502 — админка не ответила.
  */
 
-import { admik, errJson, overLimit, readJson } from '@/lib/admik'
+import { admik, errJson, overLimit, overShared, readJson } from '@/lib/admik'
 import { parseManagerOrder } from '@/lib/manager-order'
 
 export const dynamic = 'force-dynamic'
@@ -37,6 +42,10 @@ export async function POST(request: Request): Promise<Response> {
   if (!raw) return errJson('bad-request', 400)
   const parsed = parseManagerOrder(raw)
   if (!parsed.ok) return Response.json({ error: 'invalid', field: parsed.field }, { status: 400 })
+
+  // Общий потолок со всех адресов — последним перед админкой.
+  const shared = overShared('leads')
+  if (shared && !shared.ok) return errJson('rate', 429, undefined, shared.retryAfter)
 
   const res = await admik<{ id?: unknown }>('/leads', { method: 'POST', body: parsed.body, timeoutMs: TIMEOUT_MS })
   if (res.ok) return Response.json({ ok: true })

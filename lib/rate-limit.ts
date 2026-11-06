@@ -248,8 +248,16 @@ export function limiter(): Limiter {
  * бюджетов подряд — 1800 из 3000, и расчёту со статусом остаётся больше
  * трети. Поднимая бюджет ключа в админке, можно поднять и эти — окружением
  * (`SHARED_ENV`); сумму держать не выше трети бюджета ключа.
+ *
+ * ЗАЯВКИ «через менеджера» (`leads`, ревью сдачи, Б-2) — тот же приём для
+ * записи: лимит по адресу у них 5 за 10 минут, а бюджет ЗАПИСИ ключа в админке
+ * (300 в минуту) общий с заказами и выдачей ссылок на оплату — около 600
+ * адресов выбрали бы его, и встало бы оформление у всех. Общий потолок —
+ * 20 заявок в минуту со всех адресов (`ADMIK_LEADS_PER_MIN`): больше живых
+ * заявок в минуту у магазина не бывает, а сверх него отказывают заявки
+ * (429 «повторите через …» и контакты), а не заказы.
  */
-export const SHARED_DEFAULTS = { cities: 600, pvz: 300 } as const
+export const SHARED_DEFAULTS = { cities: 600, pvz: 300, leads: 20 } as const
 
 export type SharedRoute = keyof typeof SHARED_DEFAULTS
 
@@ -257,6 +265,7 @@ export type SharedRoute = keyof typeof SHARED_DEFAULTS
 export const SHARED_ENV: Readonly<Record<SharedRoute, string>> = {
   cities: 'ADMIK_CITIES_PER_MIN',
   pvz: 'ADMIK_PVZ_PER_MIN',
+  leads: 'ADMIK_LEADS_PER_MIN',
 }
 
 /** Окно общего бюджета — одно на ручку; адрес в ключе — эта звёздочка. */
@@ -273,6 +282,7 @@ export function sharedBudgets(
   return {
     cities: { limit: perMin('cities'), windowMs: MINUTE },
     pvz: { limit: perMin('pvz'), windowMs: MINUTE },
+    leads: { limit: perMin('leads'), windowMs: MINUTE },
   }
 }
 

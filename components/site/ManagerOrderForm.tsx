@@ -144,7 +144,10 @@ export function ManagerOrderForm({
     void send()
   }
   const notice = result ? managerNotice(result, t) : bad === 'items' ? t.bad.items : ''
-  const failed = result !== null && !result.ok && (result.code === 'upstream' || result.code === 'not-configured')
+  // Заявка не ушла и сейчас не уйдёт — письмо с корзиной (и при 429: общий
+  // потолок заявок может держать минуту).
+  const failed =
+    result !== null && !result.ok && (result.code === 'upstream' || result.code === 'not-configured' || result.code === 'rate')
 
   return (
     <div className="mt-8 max-w-xl" role="group" aria-labelledby="mo-title">

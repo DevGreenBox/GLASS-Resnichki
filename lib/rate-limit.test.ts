@@ -306,7 +306,7 @@ describe('Общий бюджет на справочники СДЭК — на 
 
   it('расчёт, статус заказа и заказ общим бюджетом не ограничиваются', () => {
     const b = sharedBudgets({}) as Record<string, unknown>
-    assert.deepEqual(Object.keys(b).sort(), ['cities', 'pvz'])
+    assert.deepEqual(Object.keys(b).sort(), ['cities', 'leads', 'pvz'])
     for (const route of ['quote', 'status', 'order', 'pay']) assert.equal(b[route], undefined, route)
   })
 
@@ -345,5 +345,34 @@ describe('Общий бюджет на справочники СДЭК — на 
   it('sharedLimiter(): один на процесс и отдельно от лимита по адресам', () => {
     assert.equal(sharedLimiter(), sharedLimiter())
     assert.notEqual(sharedLimiter(), limiter())
+  })
+})
+
+describe('Общий потолок заявок «через менеджера» — на все адреса разом (ревью сдачи, Б-2)', () => {
+  it('по умолчанию 20 в минуту: ботнет с сотен адресов не выберет бюджет записи ключа (300/мин) у заказов и оплаты', () => {
+    assert.deepEqual(sharedBudgets({}).leads, { limit: 20, windowMs: 60_000 })
+    assert.ok(sharedBudgets({}).leads.limit <= 300 / 10)
+  })
+  it('меняется окружением ADMIK_LEADS_PER_MIN; мусор — по умолчанию', () => {
+    assert.equal(SHARED_ENV.leads, 'ADMIK_LEADS_PER_MIN')
+    assert.equal(sharedBudgets({ ADMIK_LEADS_PER_MIN: '40' }).leads.limit, 40)
+    assert.equal(sharedBudgets({ ADMIK_LEADS_PER_MIN: 'x' }).leads.limit, 20)
+  })
+  it('600 адресов по 5 заявок: лимит адреса пропускает все 3000, общий потолок — 20, остальным 429 со сроком', () => {
+    const c = clock()
+    const perIp = new Limiter(BUDGETS, LIMIT_MAX, c.now)
+    const shared = new Limiter(sharedBudgets({}), 16, c.now)
+    let toAdmik = 0
+    let refused: { retryAfter: number } | null = null
+    for (let i = 0; i < 600; i++) {
+      for (let k = 0; k < 5; k++) {
+        if (!perIp.hit('manager', `198.51.${Math.floor(i / 250)}.${i % 250}`).ok) continue
+        const v = shared.hit('leads', SHARED_KEY)
+        if (v.ok) toAdmik++
+        else refused ??= v
+      }
+    }
+    assert.equal(toAdmik, 20)
+    assert.ok(refused && refused.retryAfter > 0 && refused.retryAfter <= 60)
   })
 })
