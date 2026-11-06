@@ -15,10 +15,11 @@
  * правилами, что у админки (`parseManagerOrder`): в админку не уходит ни
  * мегабайт комментария, ни чужой код страны.
  *
- * Сверх лимита по IP — общий потолок заявок со всех адресов (ревью сдачи,
- * Б-2; `leads`, 20 в минуту, lib/rate-limit): бюджет записи ключа в админке
- * общий с заказами и оплатой, и заявки не должны его выбирать; он считается
- * после разбора — мусор потолок не тратит.
+ * Ревью сдачи (Б-2, Б-3, Б-5): сверх лимита по IP — общий потолок заявок со
+ * всех адресов (`leads`, 20 в минуту, lib/rate-limit): бюджет записи ключа в
+ * админке общий с заказами и оплатой, и заявки не должны его выбирать; он
+ * считается после разбора — мусор потолок не тратит. Только JSON со своего
+ * сайта и не больше 32 КБ (lib/post-guard): 415, 403, 413.
  *
  * Ответ: `{ ok: true }` — принято; `{ error: 'invalid', field }` 400 — поле
  * не прошло проверку; 422 админки — `invalid` без поля (её текст по-русски, а
@@ -26,8 +27,9 @@
  * `retryAfter`; 501 — не подключено; 502 — админка не ответила.
  */
 
-import { admik, errJson, overLimit, overShared, readJson } from '@/lib/admik'
+import { admik, errJson, overLimit, overShared } from '@/lib/admik'
 import { parseManagerOrder } from '@/lib/manager-order'
+import { postRefusal, readJsonCapped } from '@/lib/post-guard'
 
 export const dynamic = 'force-dynamic'
 
@@ -38,9 +40,11 @@ export async function POST(request: Request): Promise<Response> {
   const over = overLimit(request, 'manager')
   if (over) return over
 
-  const raw = await readJson(request)
-  if (!raw) return errJson('bad-request', 400)
-  const parsed = parseManagerOrder(raw)
+  const refused = postRefusal(request.headers, process.env.NEXT_PUBLIC_SITE_URL)
+  if (refused) return errJson('bad-request', refused.status)
+  const body = await readJsonCapped(request)
+  if (!body.ok) return errJson('bad-request', body.status)
+  const parsed = parseManagerOrder(body.value)
   if (!parsed.ok) return Response.json({ error: 'invalid', field: parsed.field }, { status: 400 })
 
   // Общий потолок со всех адресов — последним перед админкой.
