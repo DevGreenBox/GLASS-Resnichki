@@ -78,7 +78,7 @@ import {
 import { usePageRestore } from '@/lib/page-restore'
 import { cartGap } from '@/lib/catalog-snapshot'
 import { UnreadLine } from '@/components/site/UnreadLine'
-import { quoteIssues } from '@/lib/checkout-items'
+import { quoteIssues, stockLeft } from '@/lib/checkout-items'
 import {
   CITY_MIN,
   chargeOnButton,
@@ -742,8 +742,19 @@ export function CheckoutView({
 
   /* Шаблон с `{items}` → текст с названиями позиций в `<bdi>` (`ItemsText`,
      тот же — у проверки промокода в корзине). */
-  const withItems = (template: string, slugs: readonly string[]): React.ReactNode => (
-    <ItemsText template={template} slugs={slugs} products={products} lang={lang} />
+  const withItems = (
+    template: string,
+    slugs: readonly string[],
+    left?: Readonly<Record<string, number>>,
+  ): React.ReactNode => (
+    <ItemsText
+      template={template}
+      slugs={slugs}
+      products={products}
+      lang={lang}
+      left={left}
+      leftNote={left ? c.stockLeft : undefined}
+    />
   )
 
   // Почта — тем же правилом, что у админки; не латиницей — так и сказано (A-20).
@@ -1077,7 +1088,9 @@ export function CheckoutView({
   const issueText: React.ReactNode =
     issues && (issues.stock.length || issues.gone.length) ? (
       <>
-        {issues.stock.length ? withItems(c.errStockItems, issues.stock) : null}
+        {/* «Нет в наличии: Ресницы (осталось 2 шт.)» — сколько можно заказать,
+            когда админка назвала остаток (пачка 10г, Н5). */}
+        {issues.stock.length ? withItems(c.errStockItems, issues.stock, fresh ? stockLeft(fresh.issues, items) : undefined) : null}
         {issues.stock.length && issues.gone.length ? ' ' : null}
         {issues.gone.length ? withItems(c.errGoneItems, issues.gone) : null}
       </>
@@ -1402,6 +1415,18 @@ export function CheckoutView({
                           }}
                         >
                           {c.status.retry}
+                        </button>
+                        {/* Пункты не загрузились — не тупик: курьеру нужен только
+                            город и адрес (Н6). */}
+                        <button
+                          type="button"
+                          className="lnk tap t-label mt-2 ms-4"
+                          onClick={() => {
+                            flushSync(() => switchMethod('courier'))
+                            document.getElementById('co-address')?.focus()
+                          }}
+                        >
+                          {c.toCourier}
                         </button>
                       </>
                     ) : pvzNow === 'empty' ? (
