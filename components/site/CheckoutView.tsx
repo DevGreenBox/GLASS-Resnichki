@@ -504,6 +504,8 @@ export function CheckoutView({
           if (ctrl.signal.aborted) return
           setQuoteState(staleQuote)
           setQuoteError('upstream')
+          // Сеть оборвалась — названий нет: прежние к этому сбою не относятся.
+          setBadSlugs([])
         })
         .finally(() => {
           if (!ctrl.signal.aborted) setBusy(false)
@@ -1027,7 +1029,14 @@ export function CheckoutView({
 
   // Расчёт не пришёл — это не отказ заказа: `errNetwork` говорит о повторной
   // отправке заказа, которой здесь не было.
-  const quoteText = quoteError === 'upstream' ? c.errQuote : errorText(quoteError, quoteWait)
+  // Магазин не подтвердил названные позиции (третье ревью 9а8) — называем их: без
+  // свежего расчёта заказ не уходит, и покупательнице нужно знать, что убрать.
+  const quoteText =
+    quoteError === 'upstream'
+      ? badSlugs.length
+        ? withItems(c.errQuoteItems, badSlugs)
+        : c.errQuote
+      : errorText(quoteError, quoteWait)
   // Отвергнутый промокод — у кнопки после нажатия: почему заказ не уходит и
   // что делать (A-08); до нажатия причина стоит под полем промокода.
   const notice = sendError
