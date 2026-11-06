@@ -28,19 +28,29 @@ import { paymentFlag } from '@/lib/checkout-pay'
  * админка не выдала: тогда сразу «не удалось открыть оплату» и повтор.
  *
  * Телефон и почта продавца — для «оплата проверяется, свяжитесь с магазином»
- * у кнопки «Оплатить»; подвал зовёт тот же `getSeller` (React `cache`), лишнего
- * запроса нет. «Мы свяжемся с вами…» — внутри блока оплаты: у заказа, который
- * админка отменила без оплаты, этого обещания нет.
+ * у кнопки «Оплатить», «отменён магазином», «деньги вернём» и «ключа к заказу
+ * в этом браузере нет» — при любом способе оплаты; подвал зовёт тот же
+ * `getSeller` (React `cache`), лишнего запроса нет. «Мы свяжемся с вами…» и
+ * «ссылка сохранена в этом браузере» — внутри блока оплаты: где это неправда
+ * (заказ ждёт онлайн-оплаты, отменён, ключа здесь нет), их нет (Т4, Т7).
+ *
+ * Без номера в адресе (Н14) — не «заказ принят»: принят ли какой-то заказ,
+ * странице неизвестно. «Номер заказа не указан», «Мои заказы» (заказы этого
+ * браузера) и каталог.
  */
 export async function generateMetadata({
   params,
+  searchParams,
 }: {
   params: Promise<{ lang: string }>
+  searchParams: Promise<{ number?: string }>
 }): Promise<Metadata> {
   const { lang } = await params
   if (!isLocale(lang)) return {}
+  const { number } = await searchParams
+  const d = CONTENT[lang].checkout.done
   return {
-    title: CONTENT[lang].checkout.done.title,
+    title: number ? d.title : d.noNumberTitle,
     robots: { index: false, follow: false },
   }
 }
@@ -57,7 +67,7 @@ export default async function CheckoutDonePage({
   const { number, payment } = await searchParams
   const online = isOnlinePayment(paymentMethod())
   const providers = number && online ? await getCountryProviders() : NO_COUNTRY_PROVIDERS
-  const seller = number && online ? await getSeller() : null
+  const seller = number ? await getSeller() : null
   const t = CONTENT[lang]
   const d = t.checkout.done
 
@@ -75,24 +85,28 @@ export default async function CheckoutDonePage({
             providers={providers}
             flag={paymentFlag(payment)}
             contacts={seller ? { phone: seller.phone, email: seller.email } : undefined}
+            online={online}
           >
             <p className="t-lead mt-8 max-w-xl">{d.lead}</p>
           </DonePayment>
         ) : (
           <>
-            <h1 className="t-h2">{d.title}</h1>
-            <p className="t-lead mt-8 max-w-xl">{d.lead}</p>
+            <h1 className="t-h2">{d.noNumberTitle}</h1>
+            <p className="t-lead mt-8 max-w-xl">{d.noNumber}</p>
           </>
         )}
-        <p className="t-label t-muted mt-4 max-w-xl">{d.note}</p>
 
         <div className="mt-10 flex flex-wrap gap-4">
           {number ? (
             <Link href={`/${lang}/orders/${encodeURIComponent(number)}`} className="btn">
               {d.track}
             </Link>
-          ) : null}
-          <Link href={`/${lang}/catalog`} className={number ? 'btn btn-ghost' : 'btn'}>
+          ) : (
+            <Link href={`/${lang}/account`} className="btn">
+              {t.account.title}
+            </Link>
+          )}
+          <Link href={`/${lang}/catalog`} className="btn btn-ghost">
             {d.toShop}
           </Link>
         </div>

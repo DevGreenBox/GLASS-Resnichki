@@ -280,3 +280,36 @@ export function deliveryMethod(
       return null
   }
 }
+
+/* ─── «Заказ принят» ───────────────────────────────────────────────────── */
+
+/**
+ * Показывать ли на «заказ принят» обещание «Мы свяжемся с вами, чтобы
+ * подтвердить состав и срок доставки» (Т4).
+ *
+ * Заказ ждёт онлайн-оплаты — нет: над ним «заказ ждёт оплаты» и «Оплатить»,
+ * а «мы свяжемся» читалось как «платить не надо, ждите звонка» — и заказ
+ * отменялся сам, не дождавшись денег. Обещание — у оплаченного, у заказа при
+ * получении и «счётом» (там магазин и правда свяжется). У закрытого и
+ * проверяемого заказа — свой текст, обещания нет.
+ *
+ * Заказ ещё не прочитан: магазин принимает оплату на месте (`online: false`)
+ * — обещание сразу, как раньше; с онлайн-оплатой — только когда заказ
+ * прочитан, иначе оно мелькало бы и пропадало. Ключа к заказу в этом браузере
+ * нет (`hasKey: false`, Т7: банк вернул в другой браузер) — статус не
+ * прочитать, и вместо обещания — «откройте заказ по ссылке из письма».
+ * `hasKey: null` — ещё не знаем (сервер, первая отрисовка).
+ */
+export function doneLeadShown(args: {
+  online: boolean
+  order: (SituationInput & Pick<OrderState, 'paymentMethod'>) | null
+  hasKey: boolean | null
+}): boolean {
+  if (args.hasKey === false) return false
+  if (!args.order) return !args.online
+  if (orderSituation(args.order).kind !== 'open') return false
+  const o = args.order
+  const awaitingOnline =
+    (o.paymentMethod === 'card' || o.paymentMethod === 'sbp') && (o.paymentStatus === 'pending' || o.paymentStatus === 'failed')
+  return !awaitingOnline
+}

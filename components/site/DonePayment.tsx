@@ -16,10 +16,11 @@ import {
   type PaymentFlag,
 } from '@/lib/checkout-pay'
 import { usePageRestore } from '@/lib/page-restore'
-import { orderSituation } from '@/lib/order-facts'
+import { doneLeadShown, orderSituation } from '@/lib/order-facts'
 import { OrderCancelled } from '@/components/site/OrderCancelled'
 import { OrderReview } from '@/components/site/OrderReview'
 import { PayButton } from '@/components/site/PayButton'
+import { SellerContacts } from '@/components/site/SellerContacts'
 
 /**
  * Итог онлайн-оплаты на странице «заказ принят» — вместе с заголовком и
@@ -71,6 +72,20 @@ import { PayButton } from '@/components/site/PayButton'
  *
  * Заказ «при получении» здесь ничего не показывает: платить онлайн нечего.
  *
+ * «Мы свяжемся с вами, чтобы подтвердить…» (`children`) — только там, где это
+ * правда (lib/order-facts, `doneLeadShown`, Т4): у заказа, который ждёт
+ * онлайн-оплаты, его нет — читалось «платить не надо, ждите звонка», и заказ
+ * отменялся сам. Магазин с онлайн-оплатой (`online`) показывает его, когда
+ * заказ прочитан, — иначе оно мелькало бы и пропадало.
+ *
+ * Ключа к заказу в этом браузере нет (Т7: банк вернул в другой браузер,
+ * ссылку открыли на другом устройстве) — статус не прочитать. Раньше
+ * страница всё равно писала «ссылка на заказ сохранена в этом браузере» и
+ * «мы свяжемся», и только. Теперь — «ключа здесь нет: откройте заказ по
+ * ссылке из письма» и контакты магазина; «сохранена в этом браузере» — только
+ * когда ключ правда здесь. Ключ читается из браузера после чтения корзины
+ * (`ready`): до этого разметка совпадает с серверной.
+ *
  * Сумма заказа — когда он прочитан, в его валюте, как назвала админка, без
  * пересчёта в валюту из шапки (аудит B-03). Пока заказ ждёт оплаты, а цены на
  * витрине не в рублях, — под ней та же сумма справочно, а кнопка «Оплатить»
@@ -82,6 +97,7 @@ export function DonePayment({
   providers = NO_COUNTRY_PROVIDERS,
   flag = null,
   contacts,
+  online = false,
   children,
 }: {
   lang: Locale
@@ -92,13 +108,21 @@ export function DonePayment({
   flag?: PaymentFlag
   /** Телефон и почта магазина — когда оплату сверяет магазин. */
   contacts?: Pick<Seller, 'phone' | 'email'>
-  /** Текст страницы под итогом оплаты («мы свяжемся…»): у отменённого заказа не нужен. */
+  /**
+   * Магазин принимает онлайн-оплату (`ADMIK_PAYMENT_METHOD`): «мы свяжемся…»
+   * ждёт, пока заказ прочитан. Нет — показывается сразу, как раньше.
+   */
+  online?: boolean
+  /** Текст страницы под итогом оплаты («мы свяжемся…»): только где это правда (`doneLeadShown`). */
   children?: React.ReactNode
 }) {
   const p = CONTENT[lang].checkout.pay
   const d = CONTENT[lang].checkout.done
-  const { currency } = useStore()
+  const { currency, ready } = useStore()
   const [order, setOrder] = useState<OrderState | null>(null)
+  /** Лежит ли в браузере ключ к заказу; показываем после `ready` — до него разметка серверная. */
+  const [keyHere] = useState(() => (typeof window === 'undefined' ? null : orderToken(number) !== null))
+  const hasKey = ready ? keyHere : null
   const [polls, setPolls] = useState(0)
   /** Перечитать заказ вне очереди опроса: банк сказал «уже оплачен», покупатель вернулся. */
   const [reload, setReload] = useState(0)
@@ -164,7 +188,7 @@ export function DonePayment({
     return () => clearTimeout(id)
   }, [waiting, polls, step.delay])
 
-  const online = order ? order.paymentMethod === 'card' || order.paymentMethod === 'sbp' : false
+  const payOnline = order ? order.paymentMethod === 'card' || order.paymentMethod === 'sbp' : false
   // Отменён — у любого способа оплаты: заголовок и блок отмены вместо оплаты.
   const cancelled = situation?.kind === 'closed' ? situation.closed : null
   // Сумма заказа без пересчёта; справочная — только пока заказ ждёт оплаты.
@@ -188,7 +212,7 @@ export function DonePayment({
     <div className="mt-8">
       <OrderReview lang={lang} contacts={contacts} onCheck={() => setReload((n) => n + 1)} />
     </div>
-  ) : !view || (!online && !contact) ? null : (
+  ) : !view || (!payOnline && !contact) ? null : (
     <div className="mt-8 max-w-xl">
       {/* Вслух — только итог оплаты: он меняется сам, пока страница опрашивает
           заказ. Выбор способа и кнопка в живую область не входят, иначе
@@ -266,7 +290,16 @@ export function DonePayment({
         </div>
       ) : null}
       {block}
-      {cancelled ? null : children}
+      {/* Ключа к заказу здесь нет — статус не прочитать: путь к нему — ссылка
+          из письма, а без письма — магазин. */}
+      {hasKey === false ? (
+        <div className="mt-8 max-w-xl">
+          <p className="t-lead">{d.noKey}</p>
+          <SellerContacts lang={lang} contacts={contacts ?? { phone: null, email: null }} />
+        </div>
+      ) : null}
+      {doneLeadShown({ online, order, hasKey }) ? children : null}
+      {hasKey === true ? <p className="t-label t-muted mt-4 max-w-xl">{d.note}</p> : null}
     </>
   )
 }

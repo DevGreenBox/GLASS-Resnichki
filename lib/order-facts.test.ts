@@ -11,6 +11,7 @@ import {
   CDEK_TRACK_URL,
   closedOffers,
   deliveryMethod,
+  doneLeadShown,
   headlineStatus,
   orderDeliveryOf,
   orderFactsOf,
@@ -300,5 +301,40 @@ describe('deliveryMethod — способ доставки словами вит
     assert.equal(deliveryMethod({ type: 'pickup' }), 'pickup')
     assert.equal(deliveryMethod({ type: 'drone' }), null)
     assert.equal(deliveryMethod({ type: '' }), null)
+  })
+})
+
+describe('doneLeadShown — «мы свяжемся, чтобы подтвердить» на «заказ принят» (Т4, Т7)', () => {
+  const lead = (online: boolean, o: Partial<Order> | null, hasKey: boolean | null = true) =>
+    doneLeadShown({ online, order: o ? order(o) : null, hasKey })
+
+  it('заказ ждёт онлайн-оплаты — обещания нет: над ним «заказ ждёт оплаты» и «Оплатить», а не звонок', () => {
+    assert.equal(lead(true, {}), false)
+    assert.equal(lead(true, { paymentStatus: 'failed' }), false)
+  })
+
+  it('оплачен, при получении, «счётом» — обещание есть', () => {
+    assert.equal(lead(true, { paymentStatus: 'paid', status: 'paid' }), true)
+    assert.equal(lead(true, { paymentStatus: 'authorized' }), true)
+    assert.equal(lead(false, { paymentMethod: 'cod' }), true)
+    assert.equal(lead(true, { paymentMethod: 'invoice' }), true)
+  })
+
+  it('закрыт или на проверке — нет: там свой текст', () => {
+    assert.equal(lead(true, { status: 'cancelled', cancelReason: 'unpaid_timeout' }), false)
+    assert.equal(lead(false, { status: 'cancelled', paymentMethod: 'cod' }), false)
+    assert.equal(lead(true, { paymentUnderReview: true }), false)
+  })
+
+  it('заказ ещё не прочитан: у магазина с онлайн-оплатой — ждём заказ, иначе — сразу, как раньше', () => {
+    assert.equal(lead(true, null), false)
+    assert.equal(lead(false, null), true)
+    // Ключ ещё не прочитан из браузера (сервер, первая отрисовка) — так же.
+    assert.equal(lead(false, null, null), true)
+  })
+
+  it('ключа к заказу в этом браузере нет — нет и обещания: вместо него «откройте ссылку из письма»', () => {
+    assert.equal(lead(false, null, false), false)
+    assert.equal(lead(true, null, false), false)
   })
 })
