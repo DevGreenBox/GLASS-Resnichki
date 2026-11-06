@@ -106,7 +106,7 @@ export const MANAGER_ORDER_UI: Record<Locale, ManagerOrderCopy> = {
     bad: {
       country: 'Напишите страну',
       name: 'Напишите имя',
-      phone: 'Номер короче десяти цифр — проверьте код',
+      phone: 'Нужно от 10 до 15 цифр, с кодом страны',
       email: 'Проверьте адрес: латиницей, с собакой и точкой',
       contact: 'Укажите телефон, почту или мессенджер',
       items: 'Корзина пуста — добавьте товары',
@@ -142,7 +142,7 @@ export const MANAGER_ORDER_UI: Record<Locale, ManagerOrderCopy> = {
     bad: {
       country: 'Enter your country',
       name: 'Enter your name',
-      phone: 'The number is shorter than ten digits — check the code',
+      phone: 'Use 10 to 15 digits, with the country code',
       email: 'Check the address: Latin letters, with @ and a dot',
       contact: 'Give a phone, email or messenger',
       items: 'The cart is empty — add some items',
@@ -178,7 +178,7 @@ export const MANAGER_ORDER_UI: Record<Locale, ManagerOrderCopy> = {
     bad: {
       country: 'اكتبي اسم بلدكِ',
       name: 'اكتبي اسمكِ',
-      phone: 'الرقم أقصر من عشرة أرقام — تحقّقي من رمز البلد',
+      phone: 'اكتبي من 10 إلى 15 رقماً مع رمز البلد',
       email: 'تحقّقي من العنوان: بأحرف لاتينية، مع @ ونقطة',
       contact: 'اذكري الهاتف أو البريد أو تطبيق المراسلة',
       items: 'السلة فارغة — أضيفي منتجات',
@@ -253,8 +253,19 @@ const ONLINE_CODES = new Set(COUNTRIES.map((c) => c.code).filter((c) => c !== OT
 /** Строка без пробелов по краям; `max` — обрезать (необязательные поля). */
 const trimmed = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
 
-/** Страна словами — буквы, пробел и дефис, 2–56 знаков (так её очищает админка). */
+/**
+ * Страна словами — буквы, пробел и дефис, 2–56 знаков (так её очищает
+ * админка). Прочие знаки — точку, запятую, апостроф, скобки — заменяем
+ * пробелом, а не отвергаем (ревью сдачи, М-1): «Côte d’Ivoire», «Израиль,
+ * Тель-Авив» и «U.S.A.» — страна написана, и «Напишите страну» было неправдой.
+ */
 const COUNTRY_NAME = /^[\p{L}][\p{L}\p{M} \-]{1,55}$/u
+const countryWords = (v: string): string =>
+  v
+    .replace(/[^\p{L}\p{M} \-]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^-+\s*|\s*-+$/g, '')
 
 /**
  * Разбор формы — теми же правилами, что у админки (docs/21 §6): имя 1–200,
@@ -269,7 +280,7 @@ export function parseManagerOrder(raw: unknown): { ok: true; body: ManagerOrderB
   const code = trimmed(o.country).toUpperCase()
   let country: string
   if (code === OTHER_COUNTRY) {
-    const named = trimmed(o.countryName).replace(/\s+/g, ' ')
+    const named = countryWords(trimmed(o.countryName))
     if (!COUNTRY_NAME.test(named)) return { ok: false, field: 'country' }
     country = named
   } else if (ONLINE_CODES.has(code)) {

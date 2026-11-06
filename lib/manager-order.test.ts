@@ -220,3 +220,26 @@ describe('MANAGER_ORDER_UI — явный выбор «через менедже
     assert.match(MANAGER_ORDER_UI.ru.offer, /карты российского банка/)
   })
 })
+
+describe('«Другая страна» словами — чистим, а не отвергаем (ревью сдачи, М-1)', () => {
+  it('точка, запятая, апостроф и скобки — пробелом; подпись «Напишите страну» — только когда букв нет', () => {
+    const name = (countryName: string) => {
+      const got = parseManagerOrder(input({ country: 'OTHER', countryName }))
+      return got.ok ? got.body.country : null
+    }
+    assert.equal(name('Израиль, Тель-Авив'), 'Израиль Тель-Авив')
+    assert.equal(name('Côte d’Ivoire'), 'Côte d Ivoire')
+    assert.equal(name('U.S.A.'), 'U S A')
+    assert.equal(name('Грузия (Батуми)'), 'Грузия Батуми')
+    assert.equal(name('12345'), null)
+    assert.equal(name('—'), null)
+  })
+})
+
+describe('Телефон не по правилу — подпись называет правило, а не «короче десяти цифр» (М-2)', () => {
+  for (const lang of LOCALES) {
+    it(`${lang}: от 10 до 15 цифр`, () => {
+      assert.match(MANAGER_ORDER_UI[lang].bad.phone, /10.*15/)
+    })
+  }
+})
