@@ -631,13 +631,12 @@ type Dict = {
       more: string
     }
     /**
-     * Страна, куда заказ пока принимает менеджер (`servedOnline`): вместо формы
-     * адреса, доставки и оплаты. `{country}` в `title` и `intro` — название после
-     * предлога («в Испанию»), в `subject` — как в списке стран.
+     * Письмо менеджеру с корзиной — запасной путь заказа через менеджера:
+     * кнопка появляется, когда заявка в админку не ушла (ManagerOrderForm,
+     * тексты самой заявки — lib/manager-order). `{country}` в `intro` — название
+     * после предлога («в Испанию»), в `subject` — как в списке стран.
      */
     manual: {
-      title: string
-      note: string
       write: string
       writeNote: string
       subject: string
@@ -991,8 +990,8 @@ const ru: Dict = {
       lead: 'По России, Беларуси, Казахстану, Армении и Кыргызстану — СДЭК. В другие страны заказ оформляет менеджер: напишите нам.',
       body: [
         'СДЭК везёт заказ курьером до двери или до пункта выдачи. Срок доставки СДЭК зависит от города. Стоимость покажем при оформлении — после выбора города из списка, а срок подтвердим после заказа.',
-        'В остальные страны — Узбекистан, Азербайджан, Таджикистан, Турцию, Испанию, ОАЭ и другие — заказ оформляет менеджер: он посчитает доставку и расскажет, как оплатить.',
-        'Оплата на сайте — картой российского банка или по СБП; в другие страны — через менеджера.{free}',
+        'В остальные страны — Узбекистан, Азербайджан, Таджикистан, Турцию, Испанию, ОАЭ и другие — заказ оформляет менеджер: оставьте заявку с корзиной при оформлении, менеджер свяжется с вами и предложит способ оплаты и доставки.',
+        'Оплата на сайте — картой российского банка или по СБП в рублях, а если при оформлении предложена иностранная карта — в долларах или евро. Нет подходящей карты — оформите заказ через менеджера.{free}',
       ],
       free: 'Доставка бесплатная при сумме товаров от {sum}.',
       methodsTitle: 'Чем и куда',
@@ -1279,8 +1278,6 @@ const ru: Dict = {
       more: 'Ещё заказы за сутки:',
     },
     manual: {
-      title: 'Доставку в {country} пока оформляем через менеджера',
-      note: 'Напишите или позвоните — менеджер посчитает доставку и расскажет, как оплатить заказ.',
       write: 'Написать менеджеру',
       writeNote: 'Откроется письмо, в котором уже есть состав корзины.',
       subject: 'Заказ GLASS: {country}',
@@ -1570,8 +1567,8 @@ const en: Dict = {
       lead: 'CDEK to Russia, Belarus, Kazakhstan, Armenia and Kyrgyzstan. For other countries our manager arranges the order — write to us.',
       body: [
         'CDEK delivers by courier to your door or to a pickup point. CDEK delivery time depends on the city. The cost is shown at checkout once you pick the city from the list, and we confirm the delivery date after you order.',
-        'For other countries — Uzbekistan, Azerbaijan, Tajikistan, Türkiye, Spain, the UAE and the rest — our manager arranges the order: they will work out the shipping and explain how to pay.',
-        'Payment on the website — by a Russian bank card or via SBP; for other countries — through our manager.{free}',
+        'For other countries — Uzbekistan, Azerbaijan, Tajikistan, Türkiye, Spain, the UAE and the rest — our manager arranges the order: leave a request with your cart at checkout, and our manager will contact you and suggest how to pay and ship.',
+        'Payment on the website — by a Russian bank card or via SBP in roubles, or, if checkout offers a foreign card, in US dollars or euros. No suitable card — order through our manager.{free}',
       ],
       free: 'Shipping is free when the items total {sum} or more.',
       methodsTitle: 'What goes where',
@@ -1858,8 +1855,6 @@ const en: Dict = {
       more: 'Other orders from the last day:',
     },
     manual: {
-      title: 'Delivery to {country} is arranged through our manager for now',
-      note: 'Write or call: the manager will work out the shipping and explain how to pay for the order.',
       write: 'Email the manager',
       writeNote: 'The email opens with your cart already in it.',
       subject: 'GLASS order: {country}',
@@ -2156,8 +2151,8 @@ const ar: Dict = {
       lead: 'CDEK إلى روسيا وبيلاروس وكازاخستان وأرمينيا وقيرغيزستان. وإلى بقية الدول يرتّب مدير المتجر الطلب — راسلينا.',
       body: [
         'يوصل CDEK الطلب بمندوب إلى الباب أو إلى نقطة استلام. تختلف مدة توصيل CDEK حسب المدينة. نعرض التكلفة عند إتمام الطلب بعد اختيار المدينة من القائمة، ونؤكّد موعد التسليم بعد الطلب.',
-        'وإلى بقية الدول — أوزبكستان وأذربيجان وطاجيكستان وتركيا وإسبانيا والإمارات وغيرها — يرتّب مدير المتجر الطلب: يحسب تكلفة الشحن ويشرح طريقة الدفع.',
-        'الدفع على الموقع — ببطاقة صادرة عن بنك روسي أو عبر نظام SBP؛ وللدول الأخرى — عبر مدير المتجر.{free}',
+        'وإلى بقية الدول — أوزبكستان وأذربيجان وطاجيكستان وتركيا وإسبانيا والإمارات وغيرها — يرتّب مدير المتجر الطلب: اتركي طلباً مع محتويات سلتكِ عند إتمام الطلب، وسيتواصل معكِ المدير ويقترح عليكِ طريقة الدفع والتوصيل.',
+        'الدفع على الموقع — ببطاقة صادرة عن بنك روسي أو عبر نظام SBP بالروبل، وإن عُرضت عليكِ عند إتمام الطلب بطاقة أجنبية — بالدولار أو اليورو. إن لم تكن لديكِ بطاقة مناسبة، اطلبي عبر مدير المتجر.{free}',
       ],
       free: 'الشحن مجاني عندما يبلغ مجموع المنتجات {sum} أو أكثر.',
       methodsTitle: 'ماذا وإلى أين',
@@ -2442,8 +2437,6 @@ const ar: Dict = {
       more: 'طلبات أخرى خلال اليوم:',
     },
     manual: {
-      title: 'نرتّب التوصيل إلى {country} حالياً عبر مدير المتجر',
-      note: 'راسلينا أو اتصلي بنا: سيحسب المدير تكلفة الشحن ويشرح لكِ طريقة دفع الطلب.',
       write: 'راسلي المدير',
       writeNote: 'تُفتح رسالة فيها محتويات السلة.',
       subject: 'طلب GLASS: {country}',

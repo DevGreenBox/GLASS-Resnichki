@@ -70,7 +70,7 @@ export default async function CheckoutPage({ params }: { params: Promise<{ lang:
           online={online}
           providers={providers}
           options={options}
-          contacts={{ phone: seller.phone, email: seller.email }}
+          contacts={{ phone: seller.phone, email: seller.email, instagram: seller.instagram, whatsapp: seller.whatsapp }}
         />
       </main>
       <Footer lang={lang} />

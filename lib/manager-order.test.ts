@@ -10,7 +10,9 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   MANAGER_ORDER_UI,
+  managerInput,
   managerItems,
+  managerNotice,
   managerReply,
   parseManagerOrder,
   type ManagerOrderInput,
@@ -146,5 +148,75 @@ describe('MANAGER_ORDER_UI — честный текст (решение вла�
   it('ru — слова решения владельца', () => {
     assert.match(MANAGER_ORDER_UI.ru.lead, /свяжется/)
     assert.match(MANAGER_ORDER_UI.ru.lead, /предложит способ оплаты и доставки/)
+  })
+})
+
+describe('managerInput — что форма оформления отправляет в ручку', () => {
+  const lines = [
+    { slug: 'lashes-007-c', sku: 'TLM-11C', name: 'Ресницы 0.07 C', variant: '11 мм · C', qty: 2 },
+    { slug: '', sku: 'X', name: 'Не загрузилось', variant: '', qty: 1 },
+  ]
+  it('страна из списка — кодом, слова «Другой страны» не уходят; поля без пробелов по краям', () => {
+    const body = managerInput({
+      country: 'AE',
+      countryName: 'Грузия',
+      name: '  Fatima ',
+      phone: ' +971 50 000 0000 ',
+      email: '',
+      messenger: '',
+      comment: ' Дубай ',
+      lines,
+    })
+    assert.equal(body.country, 'AE')
+    assert.equal(body.countryName, undefined)
+    assert.equal(body.name, 'Fatima')
+    assert.equal(body.phone, '+971 50 000 0000')
+    assert.equal(body.email, undefined)
+    assert.equal(body.comment, 'Дубай')
+    assert.deepEqual(body.items, [{ slug: 'lashes-007-c', variant: '11 мм · C (TLM-11C)', name: 'Ресницы 0.07 C', qty: 2 }])
+    assert.equal(parseManagerOrder(body).ok, true)
+  })
+  it('«Другая страна» — со страной словами; Россия по явному выбору — кодом, как любая страна списка', () => {
+    const other = managerInput({ country: 'OTHER', countryName: ' Грузия ', name: 'Нино', messenger: '@nino', lines })
+    assert.equal(other.countryName, 'Грузия')
+    const parsed = parseManagerOrder(other)
+    assert.ok(parsed.ok && parsed.body.country === 'Грузия')
+    const ru = managerInput({ country: 'RU', name: 'Анна', email: 'anna@example.com', lines })
+    const ok = parseManagerOrder(ru)
+    assert.ok(ok.ok && ok.body.country === 'RU')
+  })
+})
+
+describe('managerNotice — что сказать под кнопкой после отправки', () => {
+  const t = MANAGER_ORDER_UI.ru
+  it('принято — «заявка принята»; поле — его подпись; без поля — «проверьте поля»', () => {
+    assert.equal(managerNotice({ ok: true }, t), t.ok)
+    assert.equal(managerNotice({ ok: false, code: 'invalid', field: 'email' }, t), t.bad.email)
+    assert.equal(managerNotice({ ok: false, code: 'invalid' }, t), t.fail)
+  })
+  it('429 — «повторите через …» сроком словами; 501 — «не подключён»; сбой — «не отправилась»', () => {
+    assert.equal(managerNotice({ ok: false, code: 'rate', wait: 40 }, t), 'Слишком много попыток — повторите через 40 с.')
+    assert.equal(managerNotice({ ok: false, code: 'rate', wait: 300 }, t), 'Слишком много попыток — повторите через 5 мин.')
+    assert.equal(managerNotice({ ok: false, code: 'not-configured' }, t), t.off)
+    assert.equal(managerNotice({ ok: false, code: 'upstream' }, t), t.fail)
+  })
+})
+
+describe('MANAGER_ORDER_UI — явный выбор «через менеджера» в стране с оплатой на сайте', () => {
+  for (const lang of LOCALES) {
+    it(`${lang}: заявка принята, менеджер предложит оплату и доставку; у выбора — без «оплаты в эту страну нет»`, () => {
+      const t = MANAGER_ORDER_UI[lang]
+      for (const key of ['chosenTitle', 'chosenLead', 'offer', 'offerButton', 'back', 'okDirect'] as const) {
+        assert.ok(t[key].length > 0, key)
+      }
+      // У России оплата на сайте есть — «в эту страну пока нет» было бы неправдой.
+      assert.doesNotMatch(t.chosenLead, /пока нет|not available|غير متاح/)
+      assert.doesNotMatch(t.chosenTitle, /\{country\}/)
+    })
+  }
+  it('ru — «Заявка принята» и слова решения владельца', () => {
+    assert.match(MANAGER_ORDER_UI.ru.ok, /^Заявка принята/)
+    assert.match(MANAGER_ORDER_UI.ru.chosenLead, /предложит способ оплаты и доставки/)
+    assert.match(MANAGER_ORDER_UI.ru.offer, /карты российского банка/)
   })
 })

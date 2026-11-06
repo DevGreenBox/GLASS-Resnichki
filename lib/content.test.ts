@@ -98,3 +98,22 @@ describe('тексты без пустых обещаний (пачка 10г, Н
     })
   }
 })
+
+describe('«через менеджера» не обещает оплату, которой нет (пачка 10г, Т8, Т2)', () => {
+  /** Все строки словаря одной кучей — обещание могло остаться где угодно. */
+  const all = (v: unknown): string[] =>
+    typeof v === 'string' ? [v] : Array.isArray(v) ? v.flatMap(all) : v && typeof v === 'object' ? Object.values(v).flatMap(all) : []
+  for (const lang of LOCALES) {
+    it(`${lang}: нет «расскажет, как оплатить» — менеджер «предложит способ оплаты и доставки»`, () => {
+      for (const text of all(CONTENT[lang])) {
+        assert.doesNotMatch(text, /расскажет, как оплатить|explain how to pay|يشرح (لكِ )?طريقة (دفع|الدفع)/, text)
+      }
+      const info = CONTENT[lang].info.delivery.body.join(' ')
+      assert.match(info, /предложит способ оплаты и доставки|suggest how to pay and ship|يقترح عليكِ طريقة الدفع والتوصيل/)
+    })
+    it(`${lang}: «Доставка и оплата» не говорит «только картой российского банка» — есть и иностранная карта`, () => {
+      const info = CONTENT[lang].info.delivery.body.join(' ')
+      assert.match(info, /иностранн|foreign|أجنبية/)
+    })
+  }
+})

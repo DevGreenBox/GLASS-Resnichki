@@ -9,8 +9,9 @@
  * «менеджер свяжется и предложит способ оплаты и доставки», плюс Instagram и
  * WhatsApp из настроек контактов.
  *
- * Здесь всё, что оформлению нужно, чтобы это подключить (пачка 10г — подготовка;
- * сам блок оформления — `CheckoutView`, его подключает исполнитель оформления):
+ * Здесь всё, что для этого нужно оформлению (форма — components/site/
+ * ManagerOrderForm, на оформлении — в стране без онлайн-оплаты и по явному
+ * выбору «Нет карты российского банка?» в России и ЕАЭС):
  *
  *   • `MANAGER_ORDER_UI` — тексты формы на трёх языках (ar — в женском роде);
  *   • `managerItems` — строки корзины → состав заявки;
@@ -20,7 +21,8 @@
  *   • `sendManagerOrder` — отправка из браузера в ручку витрины
  *     `/api/manager-order` (app/api/manager-order/route.ts); ручка держит
  *     лимит по IP — лимит админки общий на ключ витрины, не на IP;
- *   • `managerReply` — ответ ручки → что сказать покупательнице.
+ *   • `managerReply` — ответ ручки → итог; `managerNotice` — его текст;
+ *   • `managerInput` — поля формы и строки корзины → тело для ручки.
  *
  * Страна — код ISO из списка витрины; «Другая страна» (`OTHER_COUNTRY`) —
  * словами покупательницы («Грузия»): админка хранит такую заявку как `OTHER`,
@@ -33,6 +35,7 @@
 
 import { COUNTRIES, OTHER_COUNTRY, type Locale } from './i18n.ts'
 import { validEmail, validPhone } from './checkout.ts'
+import { waitFor } from './checkout-pay.ts'
 
 /* ─── Тексты ───────────────────────────────────────────────────────────── */
 
@@ -67,6 +70,20 @@ export type ManagerOrderCopy = {
   off: string
   /** Над контактами магазина (WhatsApp, Instagram, телефон, почта) — всегда, и до отправки. */
   direct: string
+  /**
+   * Явный выбор «через менеджера» в стране, где заказ на сайте есть (Россия,
+   * ЕАЭС): заголовок и вводный текст без «оплаты в эту страну нет» — она есть,
+   * просто покупательнице так удобнее (нет карты российского банка, Т2).
+   */
+  chosenTitle: string
+  chosenLead: string
+  /** Под оплатой на оформлении: вопрос и кнопка, которая открывает заявку. */
+  offer: string
+  offerButton: string
+  /** Из заявки — обратно к заказу на сайте (только у явного выбора). */
+  back: string
+  /** Над контактами после принятой заявки. */
+  okDirect: string
 }
 
 export const MANAGER_ORDER_UI: Record<Locale, ManagerOrderCopy> = {
@@ -85,7 +102,7 @@ export const MANAGER_ORDER_UI: Record<Locale, ManagerOrderCopy> = {
     commentHint: 'Необязательно. Город, адрес или что важно знать менеджеру.',
     submit: 'Отправить заявку',
     sending: 'Отправляем…',
-    ok: 'Заявка отправлена. Менеджер свяжется с вами и предложит способ оплаты и доставки.',
+    ok: 'Заявка принята. Менеджер свяжется с вами и предложит способ оплаты и доставки.',
     bad: {
       country: 'Напишите страну',
       name: 'Напишите имя',
@@ -99,6 +116,12 @@ export const MANAGER_ORDER_UI: Record<Locale, ManagerOrderCopy> = {
     fail: 'Заявка не отправилась. Попробуйте ещё раз или напишите менеджеру напрямую:',
     off: 'Приём заявок пока не подключён. Напишите менеджеру напрямую:',
     direct: 'Или напишите менеджеру напрямую:',
+    chosenTitle: 'Заказ через менеджера',
+    chosenLead: 'Оставьте заявку с корзиной — менеджер свяжется с вами и предложит способ оплаты и доставки, стоимость доставки назовёт он же.',
+    offer: 'Нет карты российского банка или удобнее договориться с менеджером?',
+    offerButton: 'Оформить через менеджера',
+    back: 'Вернуться к оформлению на сайте',
+    okDirect: 'Если удобнее, напишите менеджеру сами:',
   },
   en: {
     title: 'Order to {country} — through our manager',
@@ -115,7 +138,7 @@ export const MANAGER_ORDER_UI: Record<Locale, ManagerOrderCopy> = {
     commentHint: 'Optional. City, address or anything the manager should know.',
     submit: 'Send request',
     sending: 'Sending…',
-    ok: 'Request sent. Our manager will contact you and suggest how to pay and ship.',
+    ok: 'Request received. Our manager will contact you and suggest how to pay and ship.',
     bad: {
       country: 'Enter your country',
       name: 'Enter your name',
@@ -129,6 +152,12 @@ export const MANAGER_ORDER_UI: Record<Locale, ManagerOrderCopy> = {
     fail: 'The request did not go through. Try again or message our manager directly:',
     off: 'Requests are not connected yet. Message our manager directly:',
     direct: 'Or message our manager directly:',
+    chosenTitle: 'Order through our manager',
+    chosenLead: 'Leave a request with your cart — our manager will contact you and suggest how to pay and ship, including the delivery cost.',
+    offer: 'No Russian bank card, or would you rather arrange it with our manager?',
+    offerButton: 'Order through our manager',
+    back: 'Back to ordering on the website',
+    okDirect: 'If you prefer, message our manager yourself:',
   },
   ar: {
     title: 'الطلب إلى {country} — عبر مدير المتجر',
@@ -145,7 +174,7 @@ export const MANAGER_ORDER_UI: Record<Locale, ManagerOrderCopy> = {
     commentHint: 'اختياري. المدينة أو العنوان أو ما يهمّ المدير معرفته.',
     submit: 'إرسال الطلب',
     sending: 'جارٍ الإرسال…',
-    ok: 'تم إرسال الطلب. سيتواصل معكِ المدير ويقترح عليكِ طريقة الدفع والتوصيل.',
+    ok: 'تم استلام طلبكِ. سيتواصل معكِ المدير ويقترح عليكِ طريقة الدفع والتوصيل.',
     bad: {
       country: 'اكتبي اسم بلدكِ',
       name: 'اكتبي اسمكِ',
@@ -159,6 +188,12 @@ export const MANAGER_ORDER_UI: Record<Locale, ManagerOrderCopy> = {
     fail: 'لم يُرسَل الطلب. حاولي مرة أخرى أو راسلي المدير مباشرة:',
     off: 'استقبال الطلبات غير مُفعّل بعد. راسلي المدير مباشرة:',
     direct: 'أو راسلي المدير مباشرة:',
+    chosenTitle: 'الطلب عبر مدير المتجر',
+    chosenLead: 'اتركي طلباً مع محتويات سلتكِ — سيتواصل معكِ المدير ويقترح عليكِ طريقة الدفع والتوصيل، وسيخبركِ بتكلفة التوصيل أيضاً.',
+    offer: 'ليست لديكِ بطاقة من بنك روسي، أو تفضّلين الاتفاق مع المدير؟',
+    offerButton: 'اطلبي عبر مدير المتجر',
+    back: 'العودة إلى الطلب على الموقع',
+    okDirect: 'إن كان ذلك أنسب لكِ، راسلي المدير بنفسكِ:',
   },
 }
 
@@ -281,6 +316,63 @@ export function parseManagerOrder(raw: unknown): { ok: true; body: ManagerOrderB
       ...(comment ? { comment } : {}),
       items,
     },
+  }
+}
+
+/**
+ * Поля формы оформления → тело для ручки `/api/manager-order`. Пустое и
+ * пробелы по краям — мимо; страна словами — только у «Другой страны» (у
+ * страны из списка её нет и быть не может). Состав — строки корзины через
+ * `managerItems`. Проверку делает `parseManagerOrder` — и в браузере, и в ручке.
+ */
+export function managerInput(form: {
+  country: string
+  countryName?: string
+  name: string
+  phone?: string
+  email?: string
+  messenger?: string
+  comment?: string
+  lines: readonly ManagerLine[]
+}): ManagerOrderInput {
+  const opt = (v: string | undefined) => {
+    const t = (v ?? '').trim()
+    return t ? t : undefined
+  }
+  const countryName = form.country === OTHER_COUNTRY ? opt(form.countryName) : undefined
+  const phone = opt(form.phone)
+  const email = opt(form.email)
+  const messenger = opt(form.messenger)
+  const comment = opt(form.comment)
+  return {
+    country: form.country,
+    ...(countryName ? { countryName } : {}),
+    name: form.name.trim(),
+    ...(phone ? { phone } : {}),
+    ...(email ? { email } : {}),
+    ...(messenger ? { messenger } : {}),
+    ...(comment ? { comment } : {}),
+    items: managerItems(form.lines),
+  }
+}
+
+/**
+ * Итог отправки → текст под кнопкой: «заявка принята», подпись неверного
+ * поля, «повторите через …», «не подключён», «не отправилась». Отказ без
+ * названного поля (422 админки — её текст по-русски) — как «не отправилась»:
+ * покупательнице нечего исправить, остаётся написать напрямую.
+ */
+export function managerNotice(result: ManagerResult, t: ManagerOrderCopy): string {
+  if (result.ok) return t.ok
+  switch (result.code) {
+    case 'invalid':
+      return result.field ? t.bad[result.field] : t.fail
+    case 'rate':
+      return t.rate.replace('{wait}', waitFor(result.wait, t.wait))
+    case 'not-configured':
+      return t.off
+    case 'upstream':
+      return t.fail
   }
 }
 

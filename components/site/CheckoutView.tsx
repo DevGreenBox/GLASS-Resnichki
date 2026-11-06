@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useMemo, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { CONTENT, providerText, type Seller } from '@/lib/content'
+import { CONTENT, providerText, type ShopContacts } from '@/lib/content'
 import {
   COUNTRIES,
   SHOP_CURRENCY,
@@ -26,7 +26,8 @@ import { PhotoBlank } from '@/components/site/PhotoBlank'
 import { PvzList } from '@/components/site/PvzList'
 import { RecentOrders, useRecentOrders } from '@/components/site/RecentOrders'
 import { Select } from '@/components/site/Select'
-import { SellerContacts } from '@/components/site/SellerContacts'
+import { ManagerOrderForm } from '@/components/site/ManagerOrderForm'
+import { MANAGER_ORDER_UI } from '@/lib/manager-order'
 import { saveOrder } from '@/lib/orders-store'
 import {
   NO_COUNTRY_OPTIONS,
@@ -121,8 +122,12 @@ import {
  * чего не хватает. Пока считается расчёт, она так и подписана — «Считаем…».
  *
  * Страна, куда заказ на сайте пока не оформляется (`servedOnline`), получает
- * вместо формы адреса, доставки и оплаты честный блок: «через менеджера»,
- * контакты продавца из админки и письмо, в котором уже есть состав корзины.
+ * вместо формы адреса, доставки и оплаты заявку менеджеру (ManagerOrderForm):
+ * корзина, страна и контакт уходят в админку (`POST /leads`, `manager_order`),
+ * менеджер свяжется и предложит способ оплаты и доставки; рядом — контакты
+ * продавца из админки (WhatsApp, Instagram), а письмо с корзиной — запасной
+ * путь, если заявка не ушла. Та же заявка — по явному выбору в России и ЕАЭС
+ * («Нет карты российского банка?» под оплатой, Т2).
  *
  * Суммы — в валюте расчёта (рубли), без пересчёта: их и спишет банк. Цены на
  * витрине в другой валюте — тогда итог подписан «К оплате», под ним та же
@@ -159,8 +164,11 @@ export function CheckoutView({
   providers?: CountryProviders
   /** Варианты оплаты (в рублях, в долларах, в евро) по странам — пачка 11; только когда `online`. */
   options?: CountryOptions
-  /** Телефон и почта продавца из админки — для стран, где заказ принимает менеджер. */
-  contacts?: Pick<Seller, 'phone' | 'email'>
+  /**
+   * Контакты продавца из админки — телефон, почта, WhatsApp и Instagram — для
+   * заказа через менеджера.
+   */
+  contacts?: ShopContacts
 }) {
   const t = CONTENT[lang]
   const c = t.checkout
@@ -239,6 +247,12 @@ export function CheckoutView({
   // Оформляется ли заказ в страну покупателя на сайте. Нет — вместо формы
   // блок «через менеджера»; правило и список стран — в lib/checkout-delivery.
   const served = servedOnline(country)
+  // Заказ через менеджера по явному выбору (Т2, Т8): в стране, где заказ на
+  // сайте есть, покупательнице так удобнее — нет карты российского банка.
+  // Тогда, как и в стране без онлайн-оплаты, вместо адреса, доставки и
+  // оплаты — заявка с корзиной (ManagerOrderForm). «Вернуться» снимает выбор.
+  const [viaManager, setViaManager] = useState(false)
+  const manager = !served || viaManager
   const here = COUNTRIES.find((x) => x.code === country)
   const [method, setMethod] = useState<Delivery>('courier')
   const delivery: Delivery = method
@@ -336,7 +350,8 @@ export function CheckoutView({
   // только когда админка прислала иностранный вариант (`choiceShown`); иначе
   // витрина выглядит, как раньше. Онлайн-оплаты у страны нет — не показывается.
   const optList = online ? optionsFor(options, country) : []
-  const chooseOption = online && !noOnline && choiceShown(optList)
+  // Заказ через менеджера — оплаты на сайте нет, и суммы в валюте в итогах тоже.
+  const chooseOption = online && !noOnline && !manager && choiceShown(optList)
   const [pickedOption, setOption] = useState('')
   const optionId = chooseOption ? pickOption(optList, pickedOption) : ''
   const option = chooseOption ? (optList.find((o) => o.id === optionId) ?? null) : null
@@ -802,9 +817,10 @@ export function CheckoutView({
 
   async function submit(event: React.FormEvent) {
     event.preventDefault()
-    // Заказ в эту страну принимает менеджер — формы и кнопки на экране нет,
-    // но неявную отправку формы гасим и здесь.
-    if (!served) return
+    // Заказ в эту страну принимает менеджер (или покупательница выбрала его
+    // сама) — кнопки заказа на экране нет, но неявную отправку гасим и здесь:
+    // заявку отправляет её собственная кнопка (ManagerOrderForm).
+    if (manager) return
     setSubmitted(true)
     setQuiet({})
     // Отказ по промокоду остаётся, пока код тот же: тот же код админка
@@ -1020,7 +1036,7 @@ export function CheckoutView({
   // его выбрать (правило — в lib/checkout-delivery). В страну, куда заказ
   // принимает менеджер, — так и сказано.
   const deliveryText = ((): string => {
-    if (!served) return t.cart.shippingManual
+    if (manager) return t.cart.shippingManual
     switch (line.kind) {
       case 'city':
         return c.deliveryWait
@@ -1054,7 +1070,7 @@ export function CheckoutView({
           : text
   // Под итогом: «банк спишет рубли» — только где оплата на сайте; в страну
   // через менеджера сумму и способ оплаты называет он (`totalNote`).
-  const note = totalNote(country, currency !== SHOP_CURRENCY)
+  const note = viaManager ? 'manager' : totalNote(country, currency !== SHOP_CURRENCY)
 
   // Расчёт не даёт оформить: нет остатка — «нет в наличии: …», снято —
   // «сняты с продажи: …»; позиции не названы — общий текст.
@@ -1163,7 +1179,7 @@ export function CheckoutView({
       >
         <div className="min-w-0 lg:col-span-7">
           {/* ─── Контакты ─── */}
-          {served ? (
+          {!manager ? (
             <fieldset>
               <legend className="t-h3">{c.contacts}</legend>
               <div className="mt-6 grid gap-6 sm:grid-cols-2">
@@ -1210,7 +1226,7 @@ export function CheckoutView({
           {/* `min-w-0`: у fieldset по умолчанию `min-inline-size: min-content`,
               и самая длинная строка внутри раздвигала всю колонку формы —
               в Москве страница становилась шире 390 px. */}
-          <fieldset className={`min-w-0${served ? ' mt-12 border-t border-[var(--color-rule)] pt-8' : ''}`}>
+          <fieldset className={`min-w-0${!manager ? ' mt-12 border-t border-[var(--color-rule)] pt-8' : ''}`}>
             <legend className="t-h3">{c.delivery}</legend>
 
             {/* Страна — здесь же, а не только в подвале: от неё зависят
@@ -1229,7 +1245,7 @@ export function CheckoutView({
               />
             </div>
 
-            {served ? (
+            {!manager ? (
               <>
                 <div className="mt-8 flex flex-col gap-px">
                   <Choice
@@ -1441,29 +1457,39 @@ export function CheckoutView({
                 </div>
               </>
             ) : (
-              /* Страна, куда заказ пока принимает менеджер: ни адреса, ни
-                 способа доставки, ни оплаты — их здесь нечем посчитать и
-                 нечем принять. Почту России не обещаем: её у магазина нет. */
-              <div className="mt-8 max-w-xl">
-                <p className="t-lead">
-                  {c.manual.title.replace('{country}', here ? countryTo(here, lang) : country)}
-                </p>
-                <p className="t-label t-muted mt-3">{c.manual.note}</p>
-                <SellerContacts lang={lang} contacts={contacts} />
-                {mailHref ? (
-                  <div className="mt-8">
-                    <a href={mailHref} className="btn">
-                      {c.manual.write}
-                    </a>
-                    <p className="t-label t-muted pt-3">{c.manual.writeNote}</p>
-                  </div>
-                ) : null}
-              </div>
+              /* Заказ через менеджера: в страну без онлайн-оплаты и СДЭК или
+                 по выбору покупательницы. Ни адреса, ни способа доставки, ни
+                 оплаты — заявка с корзиной уходит в админку, менеджер свяжется
+                 и предложит способ оплаты и доставки. Почту России не обещаем:
+                 её у магазина нет. Письмо с корзиной — если заявка не ушла. */
+              <ManagerOrderForm
+                lang={lang}
+                country={country}
+                countryLabel={here ? countryTo(here, lang) : country}
+                subject={c.manual.subject.replace('{country}', here?.name[lang] ?? country)}
+                chosen={served}
+                onBack={() => setViaManager(false)}
+                lines={rows.map((l) => ({
+                  slug: l.product.slug,
+                  sku: l.variant,
+                  name: l.product.name[lang],
+                  variant: variantText(l),
+                  qty: l.qty,
+                }))}
+                contacts={contacts}
+                mailHref={mailHref}
+                name={name}
+                setName={setName}
+                phone={phone}
+                setPhone={setPhone}
+                email={email}
+                setEmail={setEmail}
+              />
             )}
           </fieldset>
 
           {/* ─── Оплата ─── */}
-          {served ? (
+          {!manager ? (
             <fieldset className="mt-12 border-t border-[var(--color-rule)] pt-8">
               <legend className="t-h3">{chooseOption ? c.payHow : c.payment}</legend>
               {/* Онлайн или при получении — решает магазин настройкой. Чем платить
@@ -1522,6 +1548,23 @@ export function CheckoutView({
                   {online ? <p className="t-label t-muted mt-2 max-w-xl">{c.paymentOnlineNote}</p> : null}
                 </>
               )}
+              {/* Явный выбор «через менеджера» (Т2, Т8): нет карты российского
+                  банка, а иностранной оплаты магазин не включил, — или просто
+                  удобнее договориться. Заявка вместо заказа, корзина та же. */}
+              <div className="mt-8 border-t border-[var(--color-rule)] pt-6">
+                <p className="t-label t-muted max-w-xl">{MANAGER_ORDER_UI[lang].offer}</p>
+                <button
+                  type="button"
+                  className="btn btn-ghost mt-4"
+                  disabled={sending}
+                  onClick={() => {
+                    flushSync(() => setViaManager(true))
+                    document.getElementById('mo-title')?.focus()
+                  }}
+                >
+                  {MANAGER_ORDER_UI[lang].offerButton}
+                </button>
+              </div>
             </fieldset>
           ) : null}
         </div>
@@ -1701,7 +1744,7 @@ export function CheckoutView({
             {/* Пока идёт расчёт, кнопка так и подписана: нажатие в это время
                 заказ не отправит. `aria-disabled`, а не `disabled`: погашенная
                 кнопка выбросила бы из себя фокус клавиатуры. */}
-            {served ? (
+            {!manager ? (
               <button
                 type="submit"
                 className="btn mt-6 w-full"
@@ -1728,7 +1771,7 @@ export function CheckoutView({
             >
               {notice}
             </p>
-            {unreadPending ? (
+            {unreadPending && !manager ? (
               // Согласие и сразу отправка: форма проверит поля, как обычно.
               // flushSync — согласие должно быть в отрисовке до отправки.
               <span className="mt-2 flex flex-wrap gap-x-4 gap-y-2">
@@ -1757,7 +1800,7 @@ export function CheckoutView({
               </button>
             ) : null}
 
-            {served ? <p className="t-label t-muted pt-3">{c.agree}</p> : null}
+            {!manager ? <p className="t-label t-muted pt-3">{c.agree}</p> : null}
           </div>
         </aside>
       </form>
