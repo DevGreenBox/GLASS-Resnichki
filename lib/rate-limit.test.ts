@@ -22,6 +22,7 @@ import {
 import { RATE_WAIT_DEFAULT, payFailure, rateRefusal, rateWait, refusalRetryAfter, waitFor } from './checkout-pay.ts'
 import { CONTENT } from './content.ts'
 import { COLLAB_UI } from './collab.ts'
+import { MANAGER_ORDER_UI } from './manager-order.ts'
 import { LOCALES } from './i18n.ts'
 
 /** Часы, которые двигает тест. */
@@ -112,6 +113,8 @@ describe('Limiter: бюджеты ручек', () => {
   it('подписка и заявка — по пять за 10 минут', () => {
     assert.equal(passes('subscribe'), 5)
     assert.equal(passes('collab'), 5)
+    assert.equal(passes('manager'), 5)
+    assert.equal(BUDGETS.manager.windowMs, 600_000)
     assert.equal(BUDGETS.subscribe.windowMs, 600_000)
   })
 
@@ -274,6 +277,7 @@ describe('rate в браузере: срок и слова', () => {
       assert.match(c.wait.min, /\{n\}/, lang)
       assert.match(CONTENT[lang].footer.subscribeRate, /\{wait\}/, lang)
       assert.match(COLLAB_UI[lang].rate, /\{wait\}/, lang)
+      assert.match(MANAGER_ORDER_UI[lang].rate, /\{wait\}/, lang)
     }
   })
 })

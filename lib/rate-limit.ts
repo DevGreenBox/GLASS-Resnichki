@@ -41,8 +41,8 @@ const MINUTE = 60_000
  * в первую минуту шесть запросов на вкладку, дальше два (lib/checkout-pay,
  * `pollStep`). Заказ и ссылка на оплату — по десять за 10 минут: покупателю
  * хватает с запасом на исправления и повторы, а бот не наберёт заказов с
- * резервом остатка. Подписка и заявка — по пять за 10 минут: человек
- * отправляет их один раз.
+ * резервом остатка. Подписка и заявки («Сотрудничество», заказ через
+ * менеджера) — по пять за 10 минут: человек отправляет их один раз.
  */
 export const BUDGETS = {
   cities: { limit: 40, windowMs: MINUTE },
@@ -53,6 +53,9 @@ export const BUDGETS = {
   pay: { limit: 10, windowMs: 10 * MINUTE },
   subscribe: { limit: 5, windowMs: 10 * MINUTE },
   collab: { limit: 5, windowMs: 10 * MINUTE },
+  // Заявка «заказ через менеджера» (пачка 10г): лимит админки — общий на ключ
+  // витрины, поток с одного адреса выжег бы его всем (docs/21 §6).
+  manager: { limit: 5, windowMs: 10 * MINUTE },
 } as const satisfies Record<string, Budget>
 
 export type LimitRoute = keyof typeof BUDGETS

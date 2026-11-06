@@ -13,6 +13,7 @@ import { CONTENT } from './content.ts'
 import { COLLAB_UI } from './collab.ts'
 import { CHOSEN_UI } from './chosen.ts'
 import { EVENTS_UI } from './events.ts'
+import { MANAGER_ORDER_UI } from './manager-order.ts'
 
 /** Все строки словаря с путём до них — чтобы в сообщении было видно, где форма. */
 function strings(value: unknown, path: string, out: [string, string][] = []): [string, string][] {
@@ -186,6 +187,7 @@ describe('ar: обращение к покупательнице — в женс
     ['collab', COLLAB_UI.ar],
     ['chosen', CHOSEN_UI.ar],
     ['events', EVENTS_UI.ar],
+    ['manager-order', MANAGER_ORDER_UI.ar],
   ]
   for (const [name, dict] of sources) {
     it(`${name}: ни одной мужской формы`, () => {

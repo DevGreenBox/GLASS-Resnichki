@@ -1,0 +1,337 @@
+/**
+ * Заказ через менеджера — для стран, где на сайте нет онлайн-оплаты и
+ * доставки СДЭК (ОАЭ, Европа, Турция, UZ/AZ/TJ, «Другая страна»).
+ *
+ * Было (Т8, №5): оформление предлагало «Написать менеджеру» — `mailto:` с
+ * корзиной, и только; в админке заявки не было, а текст обещал «расскажет,
+ * как оплатить» — оплату, которой у магазина для этих стран нет. Решение
+ * владельца 05.11: «через менеджера» — заявкой в админку и честным текстом
+ * «менеджер свяжется и предложит способ оплаты и доставки», плюс Instagram и
+ * WhatsApp из настроек контактов.
+ *
+ * Здесь всё, что оформлению нужно, чтобы это подключить (пачка 10г — подготовка;
+ * сам блок оформления — `CheckoutView`, его подключает исполнитель оформления):
+ *
+ *   • `MANAGER_ORDER_UI` — тексты формы на трёх языках (ar — в женском роде);
+ *   • `managerItems` — строки корзины → состав заявки;
+ *   • `parseManagerOrder` — разбор формы теми же правилами, что у админки
+ *     (docs/21 §6, `POST /leads`, `kind: "manager_order"`): в браузере — чтобы
+ *     подсветить поле до отправки, в ручке — потому что браузеру верить нельзя;
+ *   • `sendManagerOrder` — отправка из браузера в ручку витрины
+ *     `/api/manager-order` (app/api/manager-order/route.ts); ручка держит
+ *     лимит по IP — лимит админки общий на ключ витрины, не на IP;
+ *   • `managerReply` — ответ ручки → что сказать покупательнице.
+ *
+ * Страна — код ISO из списка витрины; «Другая страна» (`OTHER_COUNTRY`) —
+ * словами покупательницы («Грузия»): админка хранит такую заявку как `OTHER`,
+ * а страну пишет в начало комментария (docs/21 §6, ревью 10б М-5).
+ *
+ * Цены в заявке нет — её назовёт менеджер; заказ и резерв не создаются.
+ *
+ * Модуль без сети на верхнем уровне и без секретов: его читают и браузер, и ручка.
+ */
+
+import { COUNTRIES, OTHER_COUNTRY, type Locale } from './i18n.ts'
+import { validEmail, validPhone } from './checkout.ts'
+
+/* ─── Тексты ───────────────────────────────────────────────────────────── */
+
+export type ManagerOrderCopy = {
+  /** `{country}` — название после предлога: «в ОАЭ», «в другую страну» (`countryTo`). */
+  title: string
+  lead: string
+  /** Поле страны — только у «Другой страны». */
+  country: string
+  countryHint: string
+  name: string
+  phone: string
+  email: string
+  messenger: string
+  messengerHint: string
+  /** Под тремя полями связи: хотя бы одно. */
+  contactRule: string
+  comment: string
+  commentHint: string
+  submit: string
+  sending: string
+  /** Заявка принята админкой. */
+  ok: string
+  /** Поле не прошло проверку — подпись под ним. */
+  bad: Record<ManagerField, string>
+  /** 429 — наш лимит по IP или лимит ключа витрины в админке. `{wait}` — срок словами из `wait`. */
+  rate: string
+  wait: { sec: string; min: string }
+  /** Админка не ответила или отказала — заявка не ушла; ниже — контакты напрямую. */
+  fail: string
+  /** Приём заявок не подключён (501). Ниже — контакты напрямую. */
+  off: string
+  /** Над контактами магазина (WhatsApp, Instagram, телефон, почта) — всегда, и до отправки. */
+  direct: string
+}
+
+export const MANAGER_ORDER_UI: Record<Locale, ManagerOrderCopy> = {
+  ru: {
+    title: 'Заказ в {country} — через менеджера',
+    lead: 'Онлайн-оплаты и доставки СДЭК в эту страну на сайте пока нет. Оставьте заявку с корзиной — менеджер свяжется с вами и предложит способ оплаты и доставки, стоимость доставки назовёт он же.',
+    country: 'Ваша страна',
+    countryHint: 'Например, Грузия или Израиль',
+    name: 'Имя',
+    phone: 'Телефон',
+    email: 'Email',
+    messenger: 'WhatsApp, Telegram или Instagram',
+    messengerHint: 'Номер или ник — как вам удобнее',
+    contactRule: 'Укажите хотя бы один способ связи: телефон, почту или мессенджер.',
+    comment: 'Город и пожелания',
+    commentHint: 'Необязательно. Город, адрес или что важно знать менеджеру.',
+    submit: 'Отправить заявку',
+    sending: 'Отправляем…',
+    ok: 'Заявка отправлена. Менеджер свяжется с вами и предложит способ оплаты и доставки.',
+    bad: {
+      country: 'Напишите страну',
+      name: 'Напишите имя',
+      phone: 'Номер короче десяти цифр — проверьте код',
+      email: 'Проверьте адрес: латиницей, с собакой и точкой',
+      contact: 'Укажите телефон, почту или мессенджер',
+      items: 'Корзина пуста — добавьте товары',
+    },
+    rate: 'Слишком много попыток — повторите через {wait}.',
+    wait: { sec: '{n} с', min: '{n} мин' },
+    fail: 'Заявка не отправилась. Попробуйте ещё раз или напишите менеджеру напрямую:',
+    off: 'Приём заявок пока не подключён. Напишите менеджеру напрямую:',
+    direct: 'Или напишите менеджеру напрямую:',
+  },
+  en: {
+    title: 'Order to {country} — through our manager',
+    lead: 'Online payment and CDEK delivery to this country are not available on the website yet. Leave a request with your cart — our manager will contact you and suggest how to pay and ship, including the delivery cost.',
+    country: 'Your country',
+    countryHint: 'For example, Georgia or Israel',
+    name: 'Name',
+    phone: 'Phone',
+    email: 'Email',
+    messenger: 'WhatsApp, Telegram or Instagram',
+    messengerHint: 'Number or handle — whichever suits you',
+    contactRule: 'Give at least one way to reach you: phone, email or messenger.',
+    comment: 'City and wishes',
+    commentHint: 'Optional. City, address or anything the manager should know.',
+    submit: 'Send request',
+    sending: 'Sending…',
+    ok: 'Request sent. Our manager will contact you and suggest how to pay and ship.',
+    bad: {
+      country: 'Enter your country',
+      name: 'Enter your name',
+      phone: 'The number is shorter than ten digits — check the code',
+      email: 'Check the address: Latin letters, with @ and a dot',
+      contact: 'Give a phone, email or messenger',
+      items: 'The cart is empty — add some items',
+    },
+    rate: 'Too many attempts — try again in {wait}.',
+    wait: { sec: '{n} s', min: '{n} min' },
+    fail: 'The request did not go through. Try again or message our manager directly:',
+    off: 'Requests are not connected yet. Message our manager directly:',
+    direct: 'Or message our manager directly:',
+  },
+  ar: {
+    title: 'الطلب إلى {country} — عبر مدير المتجر',
+    lead: 'الدفع الإلكتروني والتوصيل عبر CDEK إلى هذا البلد غير متاحين على الموقع بعد. اتركي طلباً مع محتويات سلتكِ — سيتواصل معكِ المدير ويقترح عليكِ طريقة الدفع والتوصيل، وسيخبركِ بتكلفة التوصيل أيضاً.',
+    country: 'بلدكِ',
+    countryHint: 'مثلاً جورجيا أو إسرائيل',
+    name: 'الاسم',
+    phone: 'الهاتف',
+    email: 'البريد الإلكتروني',
+    messenger: 'واتساب أو تيليغرام أو إنستغرام',
+    messengerHint: 'الرقم أو اسم الحساب — كما يناسبكِ',
+    contactRule: 'اذكري طريقة واحدة على الأقل للتواصل معكِ: الهاتف أو البريد أو تطبيق المراسلة.',
+    comment: 'المدينة والملاحظات',
+    commentHint: 'اختياري. المدينة أو العنوان أو ما يهمّ المدير معرفته.',
+    submit: 'إرسال الطلب',
+    sending: 'جارٍ الإرسال…',
+    ok: 'تم إرسال الطلب. سيتواصل معكِ المدير ويقترح عليكِ طريقة الدفع والتوصيل.',
+    bad: {
+      country: 'اكتبي اسم بلدكِ',
+      name: 'اكتبي اسمكِ',
+      phone: 'الرقم أقصر من عشرة أرقام — تحقّقي من رمز البلد',
+      email: 'تحقّقي من العنوان: بأحرف لاتينية، مع @ ونقطة',
+      contact: 'اذكري الهاتف أو البريد أو تطبيق المراسلة',
+      items: 'السلة فارغة — أضيفي منتجات',
+    },
+    rate: 'محاولات كثيرة جداً — حاولي مرة أخرى بعد {wait}.',
+    wait: { sec: '{n} ث', min: '{n} د' },
+    fail: 'لم يُرسَل الطلب. حاولي مرة أخرى أو راسلي المدير مباشرة:',
+    off: 'استقبال الطلبات غير مُفعّل بعد. راسلي المدير مباشرة:',
+    direct: 'أو راسلي المدير مباشرة:',
+  },
+}
+
+/* ─── Заявка ───────────────────────────────────────────────────────────── */
+
+/** Поле формы, которое не прошло проверку. `contact` — ни одного способа связи. */
+export type ManagerField = 'country' | 'name' | 'phone' | 'email' | 'contact' | 'items'
+const FIELDS: readonly ManagerField[] = ['country', 'name', 'phone', 'email', 'contact', 'items']
+
+export type ManagerItem = { slug: string; variant?: string | null; name: string; qty: number }
+
+/** Что собирает форма оформления. `countryName` — только у «Другой страны». */
+export type ManagerOrderInput = {
+  country: string
+  countryName?: string
+  name: string
+  phone?: string
+  email?: string
+  messenger?: string
+  comment?: string
+  items: ManagerItem[]
+}
+
+/** Тело `POST /leads` админки (docs/21 §6). */
+export type ManagerOrderBody = {
+  kind: 'manager_order'
+  country: string
+  name: string
+  phone?: string
+  email?: string
+  messenger?: string
+  comment?: string
+  items: { slug: string; variant: string | null; name: string; qty: number }[]
+}
+
+/** Строка корзины, как её знает оформление: товар, вариант словами, артикул. */
+export type ManagerLine = { slug: string; sku: string; name: string; variant: string; qty: number }
+
+/**
+ * Строки корзины → состав заявки. Вариант — словами и с артикулом:
+ * «11 мм · C (TLM-11C)» — менеджер найдёт его в админке по артикулу, а
+ * покупательница узнает по словам. Строки без slug-а (несчитанные) — мимо.
+ */
+export function managerItems(lines: readonly ManagerLine[]): ManagerItem[] {
+  return lines
+    .filter((l) => l.slug)
+    .map((l) => ({
+      slug: l.slug,
+      variant: l.variant ? `${l.variant} (${l.sku})` : l.sku || null,
+      name: l.name,
+      qty: l.qty,
+    }))
+}
+
+const ONLINE_CODES = new Set(COUNTRIES.map((c) => c.code).filter((c) => c !== OTHER_COUNTRY))
+
+/** Строка без пробелов по краям; `max` — обрезать (необязательные поля). */
+const trimmed = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
+
+/** Страна словами — буквы, пробел и дефис, 2–56 знаков (так её очищает админка). */
+const COUNTRY_NAME = /^[\p{L}][\p{L}\p{M} \-]{1,55}$/u
+
+/**
+ * Разбор формы — теми же правилами, что у админки (docs/21 §6): имя 1–200,
+ * хотя бы один из телефона, почты, мессенджера; почта — правилом админки
+ * (`validEmail`), телефон — от 10 до 15 цифр, как на оформлении (`validPhone`);
+ * мессенджер до 200, комментарий до 5000 (длиннее — обрезается), состав 1–100
+ * позиций, количество — целое 1–1000. Первое неверное поле — `field`.
+ */
+export function parseManagerOrder(raw: unknown): { ok: true; body: ManagerOrderBody } | { ok: false; field: ManagerField } {
+  const o = typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {}
+
+  const code = trimmed(o.country).toUpperCase()
+  let country: string
+  if (code === OTHER_COUNTRY) {
+    const named = trimmed(o.countryName).replace(/\s+/g, ' ')
+    if (!COUNTRY_NAME.test(named)) return { ok: false, field: 'country' }
+    country = named
+  } else if (ONLINE_CODES.has(code)) {
+    country = code
+  } else {
+    return { ok: false, field: 'country' }
+  }
+
+  const name = trimmed(o.name)
+  if (!name || name.length > 200) return { ok: false, field: 'name' }
+
+  const phone = trimmed(o.phone)
+  const email = trimmed(o.email)
+  const messenger = trimmed(o.messenger).slice(0, 200)
+  if (phone && (phone.length > 40 || !validPhone(phone))) return { ok: false, field: 'phone' }
+  if (email && !validEmail(email)) return { ok: false, field: 'email' }
+  if (!phone && !email && !messenger) return { ok: false, field: 'contact' }
+
+  const list = Array.isArray(o.items) ? o.items : []
+  if (list.length < 1 || list.length > 100) return { ok: false, field: 'items' }
+  const items: ManagerOrderBody['items'] = []
+  for (const it of list) {
+    const i = typeof it === 'object' && it !== null ? (it as Record<string, unknown>) : {}
+    const slug = trimmed(i.slug)
+    const itemName = trimmed(i.name)
+    const qty = i.qty
+    if (!slug || slug.length > 200 || !itemName || typeof qty !== 'number' || !Number.isInteger(qty) || qty < 1 || qty > 1000) {
+      return { ok: false, field: 'items' }
+    }
+    const variant = trimmed(i.variant).slice(0, 200)
+    items.push({ slug, variant: variant || null, name: itemName.slice(0, 200), qty })
+  }
+
+  const comment = trimmed(o.comment).slice(0, 5000)
+  return {
+    ok: true,
+    body: {
+      kind: 'manager_order',
+      country,
+      name,
+      ...(phone ? { phone } : {}),
+      ...(email ? { email } : {}),
+      ...(messenger ? { messenger } : {}),
+      ...(comment ? { comment } : {}),
+      items,
+    },
+  }
+}
+
+/* ─── Отправка из браузера ─────────────────────────────────────────────── */
+
+/** Что сказать покупательнице после отправки. `wait` — секунды до повтора (429). */
+export type ManagerResult =
+  | { ok: true }
+  | { ok: false; code: 'invalid'; field?: ManagerField }
+  | { ok: false; code: 'rate'; wait: number }
+  | { ok: false; code: 'not-configured' | 'upstream' }
+
+/** Срок по умолчанию, если 429 пришёл без срока. */
+const RATE_WAIT_DEFAULT = 60
+
+/**
+ * Ответ ручки `/api/manager-order` → итог для формы. 400/422 — «проверьте
+ * поле» (поле — если ручка его назвала и оно из формы); 429 — «повторите
+ * через …»; 501 — «приём не подключён»; прочее и обрыв сети (`status: 0`) —
+ * «не отправилась, напишите напрямую».
+ */
+export function managerReply(status: number, payload: unknown): ManagerResult {
+  if (status >= 200 && status < 300) return { ok: true }
+  const p = typeof payload === 'object' && payload !== null ? (payload as Record<string, unknown>) : {}
+  if (status === 429) {
+    const wait = Math.trunc(Number(p.retryAfter))
+    return { ok: false, code: 'rate', wait: wait > 0 ? wait : RATE_WAIT_DEFAULT }
+  }
+  if (status === 400 || status === 422) {
+    const field = FIELDS.find((f) => f === p.field)
+    return { ok: false, code: 'invalid', ...(field ? { field } : {}) }
+  }
+  if (status === 501) return { ok: false, code: 'not-configured' }
+  return { ok: false, code: 'upstream' }
+}
+
+/**
+ * Отправить заявку из браузера. Сеть упала — `upstream`, а не исключение:
+ * форме нечего делать с исключением, кроме «не отправилась».
+ */
+export async function sendManagerOrder(input: ManagerOrderInput, signal?: AbortSignal): Promise<ManagerResult> {
+  try {
+    const res = await fetch('/api/manager-order', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(input),
+      signal,
+    })
+    const payload: unknown = await res.json().catch(() => null)
+    return managerReply(res.status, payload)
+  } catch {
+    return managerReply(0, null)
+  }
+}
