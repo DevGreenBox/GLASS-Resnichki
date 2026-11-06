@@ -160,7 +160,8 @@ const reads = processState('catalog.reads', () => new ReadLog())
 /**
  * Места фоновых обновлений — одни на процесс для каталога, реквизитов и
  * соответствий slug → uuid (lib/catalog-snapshot, `Lanes`, пачка 9а8 после
- * ревью): не больше 8 обновлений к админке одновременно.
+ * ревью): не больше 8 обновлений к админке одновременно и ещё 2 места —
+ * только первоочередным (список, реквизиты, лента; П-2 повторного ревью).
  */
 const lanes = processState('admik.refresh-lanes', () => new Lanes())
 
@@ -454,7 +455,8 @@ async function read<T>(
         opts,
       )
     : // Запрос покупательницы — память процесса; при сроке кэша 0 — каждое чтение к админке (`readOnRequest`).
-      await readOnRequest(reads, path, direct, { ...opts, youngMs: TTL * 1000, lanes })
+      // Список — первоочередной (П-2): за висящими карточками он не стоит, иначе новинки и снятое не доезжают.
+      await readOnRequest(reads, path, direct, { ...opts, youngMs: TTL * 1000, lanes, first: list })
   // Копия из памяти: показать можно, а судить по ней о составе каталога — нет
   // (`copy`, пачка 9а5); молодая копия — свежая (9а6). Правило — `outcomeOf`.
   return outcomeOf(got) as { res: AdmikResult<T>; miss: ReadMiss | null; copy?: { miss?: ReadMiss } }

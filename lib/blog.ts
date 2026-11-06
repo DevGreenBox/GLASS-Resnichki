@@ -299,7 +299,7 @@ export async function getBlogPosts(): Promise<BlogPost[]> {
   }
   const opts = { valid: Array.isArray, list: true, staleMs: (BLOG_TTL + 60) * 1000 }
   const got = live
-    ? await readOnRequest(reads(), FEED, ask, { ...opts, youngMs: BLOG_TTL * 1000, lanes: lanes() })
+    ? await readOnRequest(reads(), FEED, ask, { ...opts, youngMs: BLOG_TTL * 1000, lanes: lanes(), first: true })
     : await readThrough(reads(), FEED, ask, opts)
   const posts = postsOf(got)
   if (posts) return posts

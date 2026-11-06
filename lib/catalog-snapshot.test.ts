@@ -538,6 +538,52 @@ describe('9а8 после ревью, мелочь 1: фоновые обнов�
     assert.equal(await lanes.run('b', async () => 'b'), 'b')
   })
 
+  it('повторное ревью, П-2: все места заняты висящими карточками — список идёт сразу (запас), карточка ждёт недолго', async () => {
+    const lanes = new Lanes(REFRESH_LANES, 20_000)
+    const hang = () => new Promise<void>(() => {})
+    // Восемь висящих обновлений карточек.
+    for (let i = 0; i < REFRESH_LANES; i++) void lanes.run(`card${i}`, hang)
+    assert.deepEqual(lanes.load(), { busy: REFRESH_LANES, queued: 0 })
+    // Список — первоочередной: у него запас мест.
+    assert.equal(await lanes.run('list', async () => 'list', { first: true }), 'list')
+    // Ещё одна карточка — ждёт места не дольше своего срока и пропускается.
+    const started = Date.now()
+    assert.equal(await lanes.run('card9', async () => 'card9', { waitMs: 30 }), undefined)
+    assert.ok(Date.now() - started < 1_000)
+  })
+
+  it('П-2: место освободилось — первоочередное из очереди раньше обычного', async () => {
+    const lanes = new Lanes(1, 5_000, 0)
+    let release: () => void = () => {}
+    void lanes.run('busy', () => new Promise<void>((r) => (release = r)))
+    const order: string[] = []
+    const card = lanes.run('card', async () => void order.push('card'))
+    const list = lanes.run('list', async () => void order.push('list'), { first: true })
+    // Задача стартует на микрозадаче — `release` появится после такта.
+    await new Promise((r) => setTimeout(r, 0))
+    release()
+    await Promise.all([card, list])
+    assert.deepEqual(order, ['list', 'card'])
+  })
+
+  it('П-2: readLive — у списка и реквизитов (first) обновление не стоит за висящими карточками', async () => {
+    const log = new ReadLog()
+    log.answer('list', t - TTL_MS - 1, [], t - TTL_MS - 1)
+    const lanes = new Lanes(REFRESH_LANES, 20_000)
+    for (let i = 0; i < REFRESH_LANES; i++) void lanes.run(`card${i}`, () => new Promise<void>(() => {}))
+    let asked = 0
+    const runs: Promise<unknown>[] = []
+    await readLive(log, 'list', async (): Promise<A> => (asked++, { ok: true, data: [], fetchedAt: t }), {
+      now: () => t,
+      youngMs: TTL_MS,
+      lanes,
+      first: true,
+      onRefresh: (r) => void runs.push(r),
+    })
+    await Promise.all(runs)
+    assert.equal(asked, 1)
+  })
+
   it('пока ждали места, адрес обновил другой — запроса нет', async () => {
     const log = new ReadLog()
     log.answer('p', t - TTL_MS - 1, card, t - TTL_MS - 1)

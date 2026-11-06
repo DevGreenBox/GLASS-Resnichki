@@ -67,7 +67,8 @@ const reads = processState('settings.reads', () => new ReadLog())
 /**
  * Места фоновых обновлений — одни на процесс для каталога, реквизитов и
  * соответствий slug → uuid (lib/catalog-snapshot, `Lanes`, пачка 9а8 после
- * ревью): не больше 8 обновлений к админке одновременно.
+ * ревью): не больше 8 обновлений к админке одновременно и ещё 2 места —
+ * только первоочередным (список, реквизиты, лента; П-2 повторного ревью).
  */
 const lanes = processState('admik.refresh-lanes', () => new Lanes())
 
@@ -87,7 +88,8 @@ const getSettings = cache(async (): Promise<AdmikResult<AdmikSettings>> => {
     '/settings',
     (retry) => admik<AdmikSettings>('/settings', retry === null ? {} : { timeoutMs: RETRY_TIMEOUT_MS }),
     // Окно 404 и срок «без кэша» при 0 — те же правила, что у каталога (мелочи 4 и 7 ревью).
-    { youngMs: TTL * 1000, goneMs: goneWindow(TTL), lanes },
+    // Первоочередное обновление (П-2): за висящими карточками не стоит.
+    { youngMs: TTL * 1000, goneMs: goneWindow(TTL), lanes, first: true },
   )
   return asAnswer(got) as AdmikResult<AdmikSettings>
 })

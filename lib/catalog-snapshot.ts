@@ -472,6 +472,16 @@ export const LIVE_FLIGHT = 'live:'
 /** Сколько фоновых обновлений (`readLive`) идут к админке одновременно — на процесс, как `CONCURRENCY` каталога. */
 export const REFRESH_LANES = 8
 
+/** Запас мест сверх `REFRESH_LANES` — только первоочередным обновлениям: список, реквизиты, лента (П-2). */
+export const LANES_RESERVE = 2
+
+/**
+ * Сколько обычное фоновое обновление (карточка, соответствие) ждёт места
+ * (повторное ревью 9а8, П-2): его никто не ждёт, копия уже отдана, а следующий
+ * заход попросит снова. Первоочередные ждут `CHECK_MS`.
+ */
+export const LANE_WAIT_MS = 4_000
+
 /**
  * Места для фоновых обновлений (пачка 9а8 после ревью, мелочь 1). Копии одного
  * языка протухают вместе, и без мест первый же заход после срока кэша запускал
@@ -487,14 +497,24 @@ export const REFRESH_LANES = 8
  */
 export class Lanes {
   private busy = 0
-  private queue: { go: () => void }[] = []
+  /** Очереди: первоочередная (список, реквизиты, лента) и обычная (карточки, соответствия). */
+  private queues: { first: { go: () => void }[]; rest: { go: () => void }[] } = { first: [], rest: [] }
   private keys = new Set<string>()
   private readonly max: number
   private readonly waitMs: number
+  private readonly reserve: number
 
-  constructor(max = REFRESH_LANES, waitMs = CHECK_MS) {
+  /**
+   * `max` мест на всех, сверх них `reserve` — только первоочередным (повторное
+   * ревью 9а8, П-2): висящие карточки занимают все обычные места по 12 с, и без
+   * запаса обновление списка вставало за ними в очередь и пропускалось через
+   * `waitMs` — раз за разом: новинка доезжала до корзины через 63–363 с вместо
+   * срока кэша, снятое не чистилось. Первоочередные и в очереди идут первыми.
+   */
+  constructor(max = REFRESH_LANES, waitMs = CHECK_MS, reserve = LANES_RESERVE) {
     this.max = max
     this.waitMs = waitMs
+    this.reserve = reserve
   }
 
   has(key: string): boolean {
@@ -503,12 +523,17 @@ export class Lanes {
 
   /** Сейчас идут / ждут места — для тестов и журнала. */
   load(): { busy: number; queued: number } {
-    return { busy: this.busy, queued: this.queue.length }
+    return { busy: this.busy, queued: this.queues.first.length + this.queues.rest.length }
   }
 
-  /** `fn`, когда освободится место; ждать дольше `waitMs` не будет — тогда `undefined`, без запуска. */
-  run<T>(key: string, fn: () => Promise<T>): Promise<T | undefined> {
+  /**
+   * `fn`, когда освободится место; ждать дольше `waitMs` (своего или общего) не
+   * будет — тогда `undefined`, без запуска. `first` — первоочередное: ему
+   * доступен запас мест, и из очереди его берут раньше.
+   */
+  run<T>(key: string, fn: () => Promise<T>, opts: { first?: boolean; waitMs?: number } = {}): Promise<T | undefined> {
     this.keys.add(key)
+    const queue = opts.first ? this.queues.first : this.queues.rest
     return new Promise((resolve) => {
       let timer: ReturnType<typeof setTimeout> | undefined
       const go = () => {
@@ -520,22 +545,28 @@ export class Lanes {
           .finally(() => {
             this.busy -= 1
             this.keys.delete(key)
-            this.queue.shift()?.go()
+            this.next()
           })
       }
-      if (this.busy < this.max) return go()
+      if (this.busy < this.max + (opts.first ? this.reserve : 0)) return go()
       const entry = { go }
-      this.queue.push(entry)
+      queue.push(entry)
       timer = setTimeout(() => {
-        const i = this.queue.indexOf(entry)
+        const i = queue.indexOf(entry)
         if (i === -1) return
-        this.queue.splice(i, 1)
+        queue.splice(i, 1)
         this.keys.delete(key)
         resolve(undefined)
-      }, this.waitMs)
+      }, opts.waitMs ?? this.waitMs)
       // Ожидание места не держит процесс (и `node --test`) живым.
       ;(timer as { unref?: () => void }).unref?.()
     })
+  }
+
+  /** Место освободилось: первоочередные — первыми, им же доступен запас. */
+  private next(): void {
+    if (this.queues.first.length && this.busy < this.max + this.reserve) this.queues.first.shift()?.go()
+    else if (this.queues.rest.length && this.busy < this.max) this.queues.rest.shift()?.go()
   }
 }
 
@@ -576,6 +607,10 @@ export async function readLive<R extends Answer>(
     youngMs: number
     /** Места фоновых обновлений (`Lanes`): без них обновление уходит сразу. */
     lanes?: Lanes
+    /** Первоочередное обновление (список, реквизиты, лента): запас мест и начало очереди (П-2). */
+    first?: boolean
+    /** Сколько обновление ждёт места; по умолчанию — у первоочередных `CHECK_MS`, у остальных `LANE_WAIT_MS`. */
+    laneWaitMs?: number
     onRefresh?: (run: Promise<ReadResult<R> | undefined>) => void
   },
 ): Promise<ReadResult<R> | { kind: 'young'; data: unknown }> {
@@ -591,7 +626,12 @@ export async function readLive<R extends Answer>(
     // Пока ждали места, адрес мог обновить другой — тогда спрашивать незачем.
     const refresh = () =>
       log.young(key, now(), opts.youngMs) ? Promise.resolve(undefined) : readThrough(log, key, ask, through)
-    const run = opts.lanes ? opts.lanes.run(through.flight, refresh) : refresh()
+    const run = opts.lanes
+      ? opts.lanes.run(through.flight, refresh, {
+          first: opts.first,
+          waitMs: opts.laneWaitMs ?? (opts.first ? CHECK_MS : LANE_WAIT_MS),
+        })
+      : refresh()
     // Ответ его не ждёт. readThrough не бросает (admik тоже), но фоновое
     // обещание без обработчика при исключении уронило бы процесс.
     run.catch(() => {})
