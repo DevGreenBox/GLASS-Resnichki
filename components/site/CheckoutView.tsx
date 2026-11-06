@@ -761,6 +761,9 @@ export function CheckoutView({
         return sendPromo ? `${c.promoReasons[sendPromo]} ${c.promoDrop}` : c.errPromo
       case 'no-delivery':
         return c.deliveryUnknown
+      case 'upstream':
+        // Магазин не подтвердил названные позиции (П-1 повторного ревью 9а8) — называем их.
+        return badSlugs.length ? withItems(c.errRetryItems, badSlugs) : c.errNetwork
       default:
         return c.errNetwork
     }
@@ -898,6 +901,8 @@ export function CheckoutView({
       router.push(`/${lang}/checkout/done?${done}`)
     } catch {
       setSendError('upstream')
+      // Сеть оборвалась — названий позиций нет: прежние (из расчёта) к этому отказу не относятся.
+      setBadSlugs([])
       setFailedPrint(orderPrint)
       setSending(false)
     }

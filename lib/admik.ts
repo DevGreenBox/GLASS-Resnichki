@@ -290,6 +290,7 @@ export async function admik<T>(
      * всех посетителей и меняются не на каждый клик.
      * Без этого поля запрос не кэшируется вовсе — так и нужно расчёту
      * корзины, статусу заказа и адресам СДЭК.
+
      */
     revalidate?: number
     /** Метка кэша — чтобы сбросить каталог целиком одним `revalidateTag`. */
@@ -472,8 +473,9 @@ export function money(v: unknown): number {
    этой позицией ждал админку сам: зависшая карточка в корзине давала 12 с и
    502 на каждый пересчёт, и ни склейки, ни прежнего соответствия при сбое.
 
-   По копии соответствия «снято» не говорят, а заказ по ней не оформляют
-   (пачка 9а8 после ревью, Р-1): правила — lib/item-refs (`resolveWith`). */
+   По копии соответствия «снято» не говорят (пачка 9а8 после ревью, Р-1), а
+   заказ по ней оформляют, только когда свежее чтение не удалось (повторное
+   ревью, П-1): правила — lib/item-refs (`resolveWith`, `staleRefused`). */
 
 const REF_TTL_MS = 10 * 60 * 1000
 /** Окно памяти 404 — то же, что у каталога (мелочь 4 ревью): минута, но не дольше срока кэша каталога. */
@@ -492,9 +494,10 @@ const refs = processState('admik.ref-reads', () => new ReadLog())
 const lanes = processState('admik.refresh-lanes', () => new Lanes())
 
 /**
- * Соответствие slug → uuid. `fresh` — только свежее: копия старше срока ждёт
- * обновления не дольше `REF_WAIT_MS` (`readFresh`), иначе отказ `upstream`.
- * Без `fresh` копия годится — с пометкой `stale` (lib/item-refs, `refOf`).
+ * Соответствие slug → uuid. `fresh` — сначала свежее: копия старше срока ждёт
+ * обновления не дольше `REF_WAIT_MS` (`readFresh`); свежее не удалось — копия.
+ * Копия — всегда с пометкой `stale` (lib/item-refs, `refOf`): по ней не
+ * говорят «снято», а отказ админки по её строке — «повторите».
  *
  * Отказ различаем: «такого товара в админке нет» (404) и «админка не
  * ответила» — разные беды. Из первой следует «позиция больше не продаётся»,
@@ -507,7 +510,7 @@ async function productRef(slug: string, fresh: boolean): Promise<RefGot> {
   const got = fresh
     ? await readFresh(refs, path, ask, { youngMs: REF_TTL_MS, waitMs: REF_WAIT_MS, goneMs: REF_GONE_MS })
     : await readLive(refs, path, ask, { youngMs: REF_TTL_MS, goneMs: REF_GONE_MS, lanes })
-  return refOf(got, fresh)
+  return refOf(got)
 }
 
 export type { AdmikLine }
@@ -518,7 +521,7 @@ export type ResolveResult =
 
 /**
  * Разворачивает позиции витрины в позиции админки (правила — lib/item-refs,
- * `resolveWith`). `fresh` — заказ: только по свежему соответствию.
+ * `resolveWith`). `fresh` — заказ: сначала свежее соответствие, не удалось — копия.
  */
 export async function resolveItems(
   items: CheckoutItem[],

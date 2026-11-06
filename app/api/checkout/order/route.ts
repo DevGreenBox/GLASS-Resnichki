@@ -75,6 +75,7 @@ import { validEmail, validName, validPhone, type OrderCreated } from '@/lib/chec
 import { orderPaymentMethod, orderRefusal, paymentUrl, refusalField, refusalSlugs } from '@/lib/checkout-pay'
 import { servedOnline } from '@/lib/checkout-delivery'
 import { DEFAULT_LOCALE, LOCALES } from '@/lib/i18n'
+import { staleRefused } from '@/lib/item-refs'
 
 type AdmikOrder = {
   number?: unknown
@@ -153,9 +154,10 @@ export async function POST(request: Request): Promise<Response> {
   const provider = parseProvider(body.paymentProvider)
   const idempotencyKey = request.headers.get('idempotency-key')?.trim().slice(0, 200)
 
-  // Только по свежему соответствию slug → uuid (пачка 9а8 после ревью, Р-1):
-  // копия старше 10 минут могла бы отправить заказ на uuid прежнего варианта
-  // или товара; старое ждёт обновления до 4 с, не дождалось — 502 «повторите».
+  // Сначала свежее соответствие slug → uuid (пачка 9а8 после ревью, Р-1): копия
+  // старше 10 минут ждёт обновления до 4 с. Свежее не удалось (карточка висит
+  // или падает) — по копии (повторное ревью, П-1): иначе товар с такой
+  // карточкой не оформлялся бы весь сбой; товар и вариант проверяет админка.
   const refs = await resolveItems(items, products, { fresh: true })
   if (!refs.ok) return resolveFail(refs)
 
@@ -182,6 +184,15 @@ export async function POST(request: Request): Promise<Response> {
     if (res.status === 422 || res.status === 409) {
       // 409 без причины — старая админка: у неё это только нехватка остатка.
       const code = res.status === 409 && !res.detail?.reason ? 'no-stock' : orderRefusal(res.detail)
+      // «Позиция недоступна» по строке из копии соответствия — не «снято», а
+      // «повторите» с её названием (П-1): копия могла держать прежний uuid.
+      const retry = code === 'unavailable' ? staleRefused(refusalSlugs(res.detail, items), refs.stale, true) : null
+      if (retry) {
+        console.error(
+          `[checkout] админка не приняла позиции из копии соответствия (${res.status} ${res.detail?.reason ?? '—'}): ${retry.join(', ')} — отвечаем «повторите»`,
+        )
+        return errJson('upstream', 502, retry)
+      }
       // Текст и причина админки — в журнал: по ним видно, что именно не
       // понравилось, когда причина нам незнакома. Личных данных в них нет.
       console.error(

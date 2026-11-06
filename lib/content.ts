@@ -509,6 +509,12 @@ type Dict = {
     errInvalid: string
     errUnavailable: string
     errNetwork: string
+    /**
+     * Магазин не подтвердил названные позиции (повторное ревью 9а8, П-1):
+     * заказ разворачивал их по копии соответствия, а админка их не приняла —
+     * это не «снято», а «повторите». `{items}` — названия через запятую.
+     */
+    errRetryItems: string
     /** Расчёт корзины не пришёл. Не `errNetwork`: тот про повторную отправку заказа. */
     errQuote: string
     /**
@@ -1112,6 +1118,7 @@ const ru: Dict = {
     errInvalid: 'Магазин не принял заказ. Проверьте контакты и адрес или напишите нам — поможем оформить.',
     errUnavailable: 'Этих позиций больше нет в продаже',
     errNetwork: 'Магазин не ответил. Попробуйте ещё раз — повторная отправка не создаст второй заказ.',
+    errRetryItems: 'Магазин не подтвердил: {items}. Попробуйте через минуту — повторная отправка не создаст второй заказ.',
     errQuote: 'Магазин не ответил — суммы не посчитаны.',
     errRate: 'Слишком много запросов — повторите через {wait}.',
     wait: { sec: '{n} с', min: '{n} мин' },
@@ -1647,6 +1654,7 @@ const en: Dict = {
     errInvalid: 'The shop did not accept the order. Check your contact details and address, or write to us and we will help.',
     errUnavailable: 'These items are no longer on sale',
     errNetwork: 'The shop did not answer. Try again — a second attempt will not create a second order.',
+    errRetryItems: 'The shop did not confirm: {items}. Try again in a minute — a second attempt will not create a second order.',
     errQuote: 'The shop did not answer, so the totals are not calculated.',
     errRate: 'Too many requests — try again in {wait}.',
     wait: { sec: '{n} s', min: '{n} min' },
@@ -2187,6 +2195,7 @@ const ar: Dict = {
     errInvalid: 'لم يقبل المتجر الطلب. تحقّقي من بيانات التواصل والعنوان، أو راسلينا وسنساعدكِ.',
     errUnavailable: 'هذه المنتجات لم تعد معروضة للبيع',
     errNetwork: 'لم يستجب المتجر. حاولي مرة أخرى — الإرسال الثاني لن ينشئ طلباً ثانياً.',
+    errRetryItems: 'لم يؤكّد المتجر: {items}. حاولي مرة أخرى بعد دقيقة — الإرسال الثاني لن ينشئ طلباً ثانياً.',
     errQuote: 'لم يستجب المتجر، فلم تُحسب المبالغ.',
     errRate: 'طلبات كثيرة جداً — حاولي مرة أخرى بعد {wait}.',
     wait: { sec: '{n} ث', min: '{n} د' },

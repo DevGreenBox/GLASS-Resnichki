@@ -637,10 +637,12 @@ export function asAnswer<R extends Answer>(
  * (пачка 9а8 после ревью, Р-1: соответствие slug → uuid для расчёта и
  * заказа). Копия моложе `youngMs` — `young`, сразу. Старше — ждём обновление
  * адреса (уже идущее или своё, с той же склейкой `LIVE_FLIGHT`), но не дольше
- * `waitMs`: не дождались — `miss` с `timeout`, а не копия; обновление не
- * удалось (`good` из `readThrough`) — тоже не свежий ответ, и вызывающий не
- * судит по нему. Адрес в окне сбоя — `miss` сразу, без ожидания. Копии нет —
- * обычное чтение (`readThrough`).
+ * `waitMs`. Свежее пришло — `fresh`. Свежее НЕ удалось — не дождались, адрес в
+ * окне сбоя (сразу, без ожидания), обновление упало — копия (`good` с
+ * причиной), а не «нет» (повторное ревью, П-1): «свежее сказало другое» и
+ * «свежего нет» — разное, и решает вызывающий (lib/item-refs: заказ по копии
+ * оформляется, «снято» по ней не говорится). Копии нет — обычное чтение
+ * (`readThrough`).
  */
 export async function readFresh<R extends Answer>(
   log: ReadLog,
@@ -658,20 +660,22 @@ export async function readFresh<R extends Answer>(
   if (early && 'gone' in early) return { kind: 'fresh', res: early.gone as R }
   let run = log.flight(through.flight) as Promise<ReadResult<R>> | undefined
   if (!run) {
-    // Окно сбоя: спросить сейчас нельзя, а копия свежим ответом не считается.
-    if (early && 'miss' in early && early.miss) return { kind: 'miss', res: null, miss: { ...early.miss, cached: true } }
+    // Окно сбоя: спросить сейчас нельзя — свежего нет, отдаём копию с причиной.
+    if (early && 'miss' in early && early.miss) return { kind: 'good', data: copy.data, miss: early.miss }
     run = readThrough(log, key, ask, through)
     run.catch(() => {})
   }
   let timer: ReturnType<typeof setTimeout> | undefined
   const late = new Promise<ReadResult<R>>((resolve) => {
     timer = setTimeout(
-      () => resolve({ kind: 'miss', res: null, miss: { kind: 'timeout', persistent: false, cached: true } }),
+      () => resolve({ kind: 'good', data: copy.data, miss: { kind: 'timeout', persistent: false } }),
       opts.waitMs,
     )
   })
   try {
-    return await Promise.race([run, late])
+    const got = await Promise.race([run, late])
+    // Склейка не дождалась или копия к этому времени сменилась — свежего нет, копия та, что была.
+    return got.kind === 'miss' ? { kind: 'good', data: copy.data, miss: got.miss } : got
   } finally {
     clearTimeout(timer)
   }

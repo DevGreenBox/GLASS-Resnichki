@@ -7,7 +7,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { LIVE_FLIGHT, ReadLog, readFresh, readLive } from './catalog-snapshot.ts'
-import { REF_WAIT_MS, lineFor, refOf, resolveWith, toRef, type RefGot } from './item-refs.ts'
+import { REF_WAIT_MS, lineFor, refOf, resolveWith, staleRefused, toRef, type RefGot } from './item-refs.ts'
 
 /** Карточка админки DUNE: в копии — два варианта, в свежей — ещё D-14D. */
 const OLD = { id: 'p-1', variants: [{ id: 'v-10', sku: 'D-10C' }, { id: 'v-12', sku: 'D-12D' }] }
@@ -15,11 +15,10 @@ const NEW = { id: 'p-1', variants: [...OLD.variants, { id: 'v-14', sku: 'D-14D' 
 const two = () => 2
 
 describe('refOf: что вернуло чтение соответствия', () => {
-  it('свежее — соответствие; копия — с пометкой stale; копия, когда нужно свежее, — upstream', () => {
+  it('свежее — соответствие; копия (в том числе «свежее не удалось») — с пометкой stale', () => {
     assert.deepEqual(refOf({ kind: 'young', data: OLD }), toRef(OLD))
     assert.deepEqual(refOf({ kind: 'fresh', res: { ok: true, data: OLD } }), toRef(OLD))
     assert.deepEqual(refOf({ kind: 'good', data: OLD }), { ...toRef(OLD), stale: true })
-    assert.deepEqual(refOf({ kind: 'good', data: OLD }, true), { ok: false, code: 'upstream' })
   })
   it('копия без id — не «снято», а upstream; свежий ответ без id — «снято»', () => {
     assert.deepEqual(refOf({ kind: 'good', data: {} }), { ok: false, code: 'upstream' })
@@ -79,12 +78,26 @@ describe('resolveWith: по копии соответствия не судят 
     assert.deepEqual(got, { ok: true, lines: [{ variantId: 'v-10', qty: 1 }], stale: ['dune'] })
     assert.deepEqual(r.calls, [false])
   })
-  it('заказ (fresh): только свежее — копия с той же позицией не годится (slug мог уйти другому товару)', async () => {
+  it('заказ (fresh): свежее пришло — по нему, а не по копии (slug мог уйти другому товару)', async () => {
     const moved = toRef({ id: 'p-2', variants: [{ id: 'v-new', sku: 'D-10C' }] })
     const r = refs(stale, moved)
     const got = await resolveWith([{ slug: 'dune', sku: 'D-10C', qty: 1 }], two, r.ref, { fresh: true })
     assert.deepEqual(got, { ok: true, lines: [{ variantId: 'v-new', qty: 1 }], stale: [] })
     assert.deepEqual(r.calls, [true])
+  })
+  it('повторное ревью, П-1: заказ, свежее не удалось (карточка висит) — по копии, строка названа «из копии»', async () => {
+    const r = refs(stale, stale)
+    const got = await resolveWith([{ slug: 'dune', sku: 'D-10C', qty: 1 }], two, r.ref, { fresh: true })
+    assert.deepEqual(got, { ok: true, lines: [{ variantId: 'v-10', qty: 1 }], stale: ['dune'] })
+    assert.deepEqual(r.calls, [true])
+  })
+  it('П-1: заказ, свежее не удалось, а в копии позиции нет — 502 «повторите», а не «снято»', async () => {
+    const r = refs(stale, stale)
+    assert.deepEqual(await resolveWith(item, two, r.ref, { fresh: true }), { ok: false, code: 'upstream', slugs: [] })
+  })
+  it('П-1: заказ, свежее пришло и позиции в нём нет — «снято» (422), как раньше', async () => {
+    const r = refs(stale, toRef(OLD))
+    assert.deepEqual(await resolveWith(item, two, r.ref, { fresh: true }), { ok: false, code: 'unavailable', slugs: ['dune'] })
   })
   it('404 и лимит — как раньше: «снято» по имени и 429 со сроком', async () => {
     assert.deepEqual(await resolveWith(item, two, async () => ({ ok: false, code: 'unavailable' })), {
@@ -101,7 +114,7 @@ describe('resolveWith: по копии соответствия не судят 
   })
 })
 
-describe('readFresh: свежий ответ или «не дождались», но не копия (Р-1)', () => {
+describe('readFresh: свежий ответ, а не удалось — копия с причиной (Р-1, П-1)', () => {
   type A = { ok: boolean; code?: string; data?: unknown; fetchedAt?: number }
   const TTL = 600_000
   const t = 10_000_000
@@ -119,10 +132,10 @@ describe('readFresh: свежий ответ или «не дождались»,
     })
     assert.deepEqual(got, { kind: 'fresh', res: { ok: true, data: NEW, fetchedAt: t } })
   })
-  it('админка висит — не дольше waitMs, и это miss, а не копия', async () => {
+  it('админка висит — не дольше waitMs, и это копия с причиной timeout (свежее не удалось), а не «нет»', async () => {
     const started = Date.now()
     const got = await readFresh(old(), 'p', () => new Promise<A>(() => {}), { now: () => t, youngMs: TTL, waitMs: 30 })
-    assert.equal(got.kind, 'miss')
+    assert.deepEqual(got, { kind: 'good', data: OLD, miss: { kind: 'timeout', persistent: false } })
     assert.ok(Date.now() - started < 1_000)
   })
   it('обновление уже идёт (фон на запросе) — ждём его, второго запроса нет', async () => {
@@ -137,22 +150,34 @@ describe('readFresh: свежий ответ или «не дождались»,
     assert.equal((await waiting).kind, 'fresh')
     assert.equal(asked, 1)
   })
-  it('обновление не удалось (копия из readThrough) — не свежий ответ', async () => {
+  it('обновление не удалось (5xx) — копия с пометкой stale, а не свежий ответ', async () => {
     const got = await readFresh(old(), 'p', async (): Promise<A> => ({ ok: false, code: 'upstream' }), {
       now: () => t,
       youngMs: TTL,
       waitMs: REF_WAIT_MS,
     })
     assert.equal(got.kind, 'good')
-    assert.deepEqual(refOf(got as { kind: 'good'; data: unknown }, true), { ok: false, code: 'upstream' })
+    assert.deepEqual(refOf(got as { kind: 'good'; data: unknown }), { ...toRef(OLD), stale: true })
   })
-  it('адрес в окне сбоя — miss сразу, без запроса', async () => {
+  it('адрес в окне сбоя — копия сразу, без запроса', async () => {
     const log = old()
     log.fail('p', t - 1_000, t - 500, { kind: 'upstream' })
     let asked = 0
     const got = await readFresh(log, 'p', async (): Promise<A> => (asked++, { ok: true, data: NEW }), { now: () => t, youngMs: TTL, waitMs: REF_WAIT_MS })
-    assert.equal(got.kind, 'miss')
+    assert.equal(got.kind, 'good')
     assert.equal(asked, 0)
+  })
+  it('П-1 целиком: карточка висит, соответствию 12 минут — заказ разворачивается по копии за waitMs', async () => {
+    const log = new ReadLog()
+    log.answer('p', t - 12 * 60_000, OLD, t - 12 * 60_000)
+    const ref = async (_slug: string, fresh: boolean) =>
+      refOf(
+        fresh
+          ? await readFresh(log, 'p', () => new Promise<A>(() => {}), { now: () => t, youngMs: TTL, waitMs: 30 })
+          : await readLive(log, 'p', () => new Promise<A>(() => {}), { now: () => t, youngMs: TTL }),
+      )
+    const got = await resolveWith([{ slug: 'dune', sku: 'D-12D', qty: 1 }], two, ref, { fresh: true })
+    assert.deepEqual(got, { ok: true, lines: [{ variantId: 'v-12', qty: 1 }], stale: ['dune'] })
   })
   it('молодая копия — сразу; копии нет — обычное чтение', async () => {
     const log = new ReadLog()
@@ -167,5 +192,20 @@ describe('readFresh: свежий ответ или «не дождались»,
       waitMs: 10,
     })
     assert.equal(cold.kind, 'fresh')
+  })
+})
+
+describe('staleRefused: отказ админки по строке из копии — «повторите», а не «снято» (П-1)', () => {
+  it('админка назвала позицию из копии — «повторите» с её названием', () => {
+    assert.deepEqual(staleRefused(['dune'], ['dune']), ['dune'])
+    assert.deepEqual(staleRefused(['dune', 'tulum'], ['dune']), ['dune'])
+  })
+  it('назвала позицию по свежему соответствию — «снято» в силе', () => {
+    assert.equal(staleRefused(['tulum'], ['dune']), null)
+    assert.equal(staleRefused(['tulum'], []), null)
+  })
+  it('не назвала ни одной (старая админка): у заказа — все строки из копии, у расчёта — ничего', () => {
+    assert.deepEqual(staleRefused([], ['dune', 'tulum'], true), ['dune', 'tulum'])
+    assert.equal(staleRefused([], ['dune']), null)
   })
 })

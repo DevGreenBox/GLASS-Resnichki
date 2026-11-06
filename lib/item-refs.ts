@@ -11,10 +11,14 @@
  *     копии (артикула нет, вариантов несколько) — ждёт свежее соответствие не
  *     дольше `REF_WAIT_MS` и разворачивает заново; не дождался — «магазин не
  *     ответил, повторите» (`upstream`, 502), а не «снято с продажи» (422);
- *   • заказ разворачивает только по свежему соответствию (`fresh`): старое —
- *     ждёт обновления с тем же потолком, не дождался — `upstream`. Заказ
- *     дороже лишних ста миллисекунд, а копия могла бы отправить его на uuid
- *     прежнего товара.
+ *   • заказ (`fresh`) сначала ждёт свежее соответствие с тем же потолком.
+ *     Свежее пришло — разворачивает по нему (позиции нет — «снято»). Свежее
+ *     НЕ удалось (таймаут, 5xx, окно сбоя, не дождался) — оформляет по копии
+ *     (повторное ревью, П-1): иначе, пока у товара не отвечает карточка, через
+ *     10 минут после последнего удачного чтения ни одна корзина с ним не
+ *     оформлялась бы. Админка сама проверяет, что товар и вариант активны, и
+ *     сама считает цену; её отказ «позиция недоступна» по строке из копии —
+ *     не «снято», а «повторите» с названием позиции (`staleRefused`).
  * «Снято» (`unavailable`) — только по свежему соответствию или по 404.
  *
  * Импортов нет — модуль исполняет `node --test`.
@@ -58,9 +62,8 @@ type Ans = { ok: boolean; code?: string; data?: unknown; retryAfter?: number }
  * из lib/catalog-snapshot) → соответствие или код отказа.
  *
  * - `young` и ответ админки — свежее соответствие;
- * - `good` — копия: при `fresh` (ждали свежее и не получили — обновление не
- *   удалось) это `upstream`, иначе соответствие с `stale`; копия без id — тоже
- *   не повод говорить «снято»: `upstream`;
+ * - `good` — копия (у `readFresh` — свежее не удалось): соответствие с
+ *   `stale`; копия без id — не повод говорить «снято»: `upstream`;
  * - 404 — «снято» (`unavailable`), другой отказ админки — его код;
  * - сбой без запроса (отрицательный кэш, не дождались): лимит — `rate` со
  *   сроком, отказ ключа — `not-configured`, остальное — `upstream`.
@@ -71,11 +74,9 @@ export function refOf(
     | { kind: 'good'; data: unknown }
     | { kind: 'fresh'; res: Ans }
     | { kind: 'miss'; res: Ans | null; miss: Miss },
-  fresh = false,
 ): RefGot {
   if (got.kind === 'young') return toRef(got.data)
   if (got.kind === 'good') {
-    if (fresh) return { ok: false, code: 'upstream' }
     const ref = toRef(got.data)
     return ref.ok ? { ...ref, stale: true } : { ok: false, code: 'upstream' }
   }
@@ -123,9 +124,9 @@ export type Resolved =
  * Разворачивает позиции витрины в позиции админки (см. шапку).
  *
  * `ref(slug, fresh)` — соответствие: `fresh: false` — из памяти, копия
- * допустима (`stale`); `fresh: true` — только свежее (ждёт не дольше
- * `REF_WAIT_MS`). `localVariants(slug)` — сколько вариантов у товара в каталоге
- * витрины. `opts.fresh` — заказ: только свежие соответствия.
+ * допустима (`stale`); `fresh: true` — свежее (ждёт не дольше `REF_WAIT_MS`),
+ * а не удалось — копия с `stale`. `localVariants(slug)` — сколько вариантов у
+ * товара в каталоге витрины. `opts.fresh` — заказ: сначала свежее.
  *
  * Недоступность конкретных позиций называем по именам, остальное — общей бедой
  * связи: перечислять slug-и при упавшей админке значит врать.
@@ -140,8 +141,9 @@ export async function resolveWith(
     items.map(async (item) => {
       const local = localVariants(item.slug)
       let got = await ref(item.slug, opts.fresh === true)
-      // По копии позиция не разворачивается — копия могла не знать новый вариант: ждём свежее.
-      if (got.ok && got.stale && !lineFor(got.ref, item, local)) got = await ref(item.slug, true)
+      // Расчёт: по копии позиция не разворачивается — копия могла не знать новый вариант: ждём свежее.
+      // У заказа свежее уже ждали: `stale` значит «свежее не удалось», и копия — запасной путь.
+      if (!opts.fresh && got.ok && got.stale && !lineFor(got.ref, item, local)) got = await ref(item.slug, true)
       if (!got.ok) return { slug: item.slug, line: null, code: got.code, retryAfter: got.retryAfter, stale: false }
       const line = lineFor(got.ref, item, local)
       if (!line) return { slug: item.slug, line: null, code: got.stale ? 'upstream' : 'unavailable', stale: false }
@@ -161,4 +163,19 @@ export async function resolveWith(
     lines: resolved.map((r) => r.line as AdmikLine),
     stale: [...new Set(resolved.filter((r) => r.stale).map((r) => r.slug))],
   }
+}
+
+/**
+ * Отказ админки «позиция недоступна» (`invalid_item`, снятая позиция в
+ * расчёте) по строкам, развёрнутым из копии соответствия (`stale`), — не
+ * «снято», а «повторите» с названием позиции (повторное ревью, П-1): копия
+ * могла держать uuid пересозданного варианта. `refused` — slug-и, которые
+ * назвала админка (по `issues`); не назвала ни одной — значит, все строки из
+ * копии под подозрением (`unnamed`). Возвращает slug-и для «повторите» — или
+ * `null`, если отказ не про копию и «снято» в силе.
+ */
+export function staleRefused(refused: readonly string[], stale: readonly string[], unnamed = false): string[] | null {
+  if (!stale.length) return null
+  const named = refused.length ? refused.filter((slug) => stale.includes(slug)) : unnamed ? [...stale] : []
+  return named.length ? named : null
 }

@@ -28,6 +28,7 @@ import { slugFate } from '@/lib/catalog-snapshot'
 import { promoKindOf } from '@/lib/checkout-pay'
 import { lineName } from '@/lib/catalog'
 import { DEFAULT_LOCALE, LOCALES } from '@/lib/i18n'
+import { staleRefused } from '@/lib/item-refs'
 
 /** Ответ админки: суммы — строки NUMERIC, чтобы не терять копейки. */
 type AdmikQuote = {
@@ -141,14 +142,17 @@ export async function POST(request: Request): Promise<Response> {
   /* Позицию, развёрнутую по копии соответствия slug → uuid (старше 10 минут),
      админка назвала снятой — копия могла держать uuid пересозданного варианта
      (пачка 9а8 после ревью, Р-1). «Снято» по копии не говорим: разворачиваем
-     по свежему соответствию (ждём до 4 с) и считаем ещё раз; не дождались —
-     502 «повторите», а не «уберите товар». */
-  if (refs.stale.length && quoteIssues(quote.issues, items).gone.some((slug) => refs.ok && refs.stale.includes(slug))) {
+     по свежему соответствию (ждём до 4 с) и считаем ещё раз; свежее не
+     удалось, и снова «снято» по строке из копии — 502 «повторите» с её
+     названием, а не «уберите товар» (повторное ревью, П-1). */
+  if (refs.stale.length && staleRefused(quoteIssues(quote.issues, items).gone, refs.stale)) {
     refs = await resolveItems(items, products, { fresh: true })
     if (!refs.ok) return resolveFail(refs)
     res = await ask(refs.lines)
     if (!res.ok) return failJson(res)
     quote = toQuote(res.data ?? {})
+    const retry = staleRefused(quoteIssues(quote.issues, items).gone, refs.stale)
+    if (retry) return errJson('upstream', 502, retry)
   }
 
   return okJson(quote)
