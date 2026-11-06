@@ -2,12 +2,14 @@
 
 import { useId, useState } from 'react'
 import { CONTENT, type Seller } from '@/lib/content'
-import type { Locale } from '@/lib/i18n'
+import { formatAmount, type Locale } from '@/lib/i18n'
 import { orderToken } from '@/lib/orders-store'
 import { NO_PROVIDERS, canChooseProvider, type PaymentProviders } from '@/lib/checkout'
 import { payFailure, payStartProvider, paymentUrl, waitFor } from '@/lib/checkout-pay'
+import { choiceShown, optionCharge, pickOption, startOption, type OrderPayment, type PayOption } from '@/lib/pay-options'
 import { usePageRestore } from '@/lib/page-restore'
 import { PaymentChoice } from '@/components/site/PaymentChoice'
+import { PayOptionChoice } from '@/components/site/PayOptionChoice'
 import { SellerContacts } from '@/components/site/SellerContacts'
 
 /**
@@ -62,6 +64,17 @@ import { SellerContacts } from '@/components/site/SellerContacts'
  *
  * `amount` — сумма списания в рублях; родитель передаёт её, когда цены на
  * витрине в другой валюте: кнопка называет то, что спишет банк (аудит B-03).
+ *
+ * Варианты оплаты — в рублях, в долларах, в евро (пачка 11, `options`): когда
+ * среди них есть иностранный (`choiceShown`), над кнопкой «Как будете платить»
+ * вместо выбора способа, и ссылка просится выбранным вариантом (`option`),
+ * а провайдера решает админка. Отмечен вариант начатой оплаты (`currentOption`
+ * — по валюте оплаты заказа), иначе выбранный на оформлении (`savedOption`),
+ * иначе первый; сменить можно. Закрепление то же, что у способа: оплату
+ * начинали и банк не отказал (`lock`) или админка ответила `busy` — тем же
+ * вариантом, без выбора. Кнопка называет сумму в валюте варианта: начатой
+ * оплаты (`payment`) — её, иначе пересчёт `rubTotal` по курсу варианта.
+ * Без иностранных вариантов кнопка прежняя.
  */
 export function PayButton({
   lang,
@@ -78,6 +91,11 @@ export function PayButton({
   refused = false,
   contacts,
   onError,
+  options = NO_OPTIONS,
+  currentOption = null,
+  savedOption = null,
+  rubTotal,
+  payment,
 }: {
   lang: Locale
   number: string
@@ -102,6 +120,16 @@ export function PayButton({
   contacts?: Pick<Seller, 'phone' | 'email'>
   /** Своё сообщение у кнопки появилось или ушло — родитель уберёт свою тревогу. */
   onError?: (shown: boolean) => void
+  /** Варианты оплаты страны заказа (пачка 11): в рублях, в долларах, в евро. */
+  options?: readonly PayOption[]
+  /** Вариант начатой оплаты — по валюте оплаты заказа; не начинали — `null`. */
+  currentOption?: string | null
+  /** Вариант, выбранный на оформлении в этом браузере (lib/orders-store). */
+  savedOption?: string | null
+  /** Сумма заказа в рублях — для сумм вариантов в валюте. */
+  rubTotal?: number
+  /** Оплата заказа в валюте (пачка 11): закреплённый вариант называет её сумму. */
+  payment?: OrderPayment
 }) {
   const p = CONTENT[lang].checkout.pay
   // Прежний способ — если магазин его ещё предлагает: иначе закреплять нечего.
@@ -109,9 +137,26 @@ export function PayButton({
   /** Админка отказала в смене способа (`busy`) — закрепляем, пока страница жива. */
   const [held, setHeld] = useState(false)
   const locked = (lock || held) && previous !== null
-  const choose = canChooseProvider(providers) && !locked
+  // Варианты в рублях и валюте (пачка 11) — вместо способов, когда есть иностранный.
+  const optMode = choiceShown(options)
+  const prevOption = currentOption && options.some((o) => o.id === currentOption) ? currentOption : null
+  const optLocked = optMode && (lock || held) && prevOption !== null
+  const chooseOpt = optMode && !optLocked
+  const [pickedOption, setOption] = useState(() => startOption(options, currentOption, savedOption))
+  const optionId = optLocked && prevOption ? prevOption : pickOption(options, pickedOption)
+  const choose = !optMode && canChooseProvider(providers) && !locked
   const [picked, setProvider] = useState(() => payStartProvider(providers, current, refused))
   const provider = locked && previous ? previous : picked
+  // Сумма на кнопке: вариант в валюте — в ней (начатой оплаты — её сумма),
+  // рубли — как раньше (`amount`, когда цены на витрине не в рублях).
+  const opt = optMode ? (options.find((o) => o.id === optionId) ?? null) : null
+  const optSum =
+    opt && opt.currency !== 'RUB'
+      ? optLocked && payment?.currency === opt.currency
+        ? formatAmount(payment.amount, payment.currency, lang)
+        : chargeText(opt, rubTotal, lang)
+      : null
+  const shownAmount = opt && opt.currency !== 'RUB' ? (optSum ?? undefined) : amount
   const group = useId()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -137,12 +182,15 @@ export function PayButton({
     say(null)
     // Способ уходит, когда покупатель выбирал или он закреплён: тогда витрина
     // проверит, что ссылку выдали именно им. Иначе способ решает админка.
+    // Варианты (пачка 11) — уходит вариант, всегда: без него админка выдала
+    // бы рубли, а оплату могли начинать в долларах.
     const send = choose || locked ? provider : ''
+    const pick = optMode && optionId ? { option: optionId } : send ? { provider: send } : {}
     try {
       const res = await fetch(`/api/orders/${encodeURIComponent(number)}/pay`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-order-token': token },
-        body: JSON.stringify({ lang, ...(send ? { provider: send } : {}), ...(country ? { country } : {}) }),
+        body: JSON.stringify({ lang, ...pick, ...(country ? { country } : {}) }),
       })
       const payload: unknown = await res.json().catch(() => null)
       const url = paymentUrl((payload as { data?: { paymentUrl?: unknown } } | null)?.data?.paymentUrl)
@@ -153,7 +201,7 @@ export function PayButton({
         window.location.assign(url)
         return
       }
-      const fail = payFailure(res.status, payload, choose, locked, current)
+      const fail = payFailure(res.status, payload, choose || chooseOpt, locked || optLocked, current)
       if (fail.kind === 'busy') {
         // Ссылка Продамуса жива: выбор прячем, и кнопкой откроется та же
         // ссылка прежним способом. Заказ не перечитываем: он не изменился, а
@@ -170,6 +218,9 @@ export function PayButton({
         say(fail.kind === 'progress' ? p.errProgress : p.errConflict)
         // Родитель перечитает заказ и снова будет ждать банк.
         onConflict?.()
+      } else if (fail.kind === 'option') {
+        // Вариант в валюте выключен или курса нет — рубли, скорее всего, открываются.
+        say(p.errOption)
       } else if (fail.kind === 'method') {
         // Выбранным способом ссылку не выдали, а другой рядом — назовём его,
         // а не отправим писать в магазин.
@@ -200,7 +251,24 @@ export function PayButton({
 
   return (
     <div className="mt-6">
-      {choose ? (
+      {chooseOpt ? (
+        // Как будете платить (пачка 11): пока открывается оплата, вариант не меняется.
+        <fieldset className="mb-6 max-w-xl" disabled={busy}>
+          <legend className="t-label t-muted">{CONTENT[lang].checkout.payHow}</legend>
+          <PayOptionChoice
+            lang={lang}
+            name={`pay-${group}`}
+            options={options}
+            value={optionId}
+            onChange={(id) => {
+              setOption(id)
+              say(null)
+            }}
+            rubTotal={rubTotal ?? null}
+            className="mt-3"
+          />
+        </fieldset>
+      ) : choose ? (
         // Пока открывается оплата, способ не меняется: ссылка уже просится
         // отмеченным, и переключатель врал бы о том, куда уйдёт покупатель.
         <fieldset className="mb-6 max-w-xl" disabled={busy}>
@@ -225,7 +293,7 @@ export function PayButton({
         aria-busy={busy}
         onClick={pay}
       >
-        {busy ? p.paying : amount ? `${label ?? p.pay} · ${amount}` : (label ?? p.pay)}
+        {busy ? p.paying : shownAmount ? `${label ?? p.pay} · ${shownAmount}` : (label ?? p.pay)}
       </button>
       {error ? (
         <p className="t-label mt-3 max-w-xl" role="alert">
@@ -234,4 +302,12 @@ export function PayButton({
       ) : null}
     </div>
   )
+}
+
+const NO_OPTIONS: readonly PayOption[] = []
+
+/** Сумма варианта в валюте по сумме заказа в рублях; суммы нет — `null`, кнопка без суммы. */
+function chargeText(option: PayOption, rubTotal: number | undefined, lang: Locale): string | null {
+  const c = rubTotal === undefined ? null : optionCharge(option, rubTotal)
+  return c ? formatAmount(c.amount, c.currency, lang) : null
 }

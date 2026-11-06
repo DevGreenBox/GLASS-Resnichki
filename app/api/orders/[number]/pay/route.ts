@@ -8,6 +8,10 @@
  * оплатить ещё раз. Админка сама решает, отдать ли прежнюю живую ссылку или
  * создать новый платёж, и откажет, если заказ уже оплачен.
  *
+ * Вариант оплаты (пачка 11) — `option` в теле (`card_rub`, `card_usd`,
+ * `card_eur`): отмеченный у кнопки, можно сменить валюту; с ним провайдера
+ * решает админка.
+ *
  * Способ оплаты можно сменить: `provider` в теле (`tbank`, `prodamus`) — тот,
  * что покупатель отметил у кнопки. Карту отклонили в одном банке — заказ
  * оплачивают другим способом, не оформляя заново. Без поля админка продолжит
@@ -29,6 +33,8 @@
  */
 
 import { errJson, failJson, initPayment, okJson, overLimit, parseProvider, readJson } from '@/lib/admik'
+import { getPaymentOptions } from '@/lib/admik-payments'
+import { optionUnavailable, parseOption } from '@/lib/pay-options'
 import { paymentCountry, paymentUrl } from '@/lib/checkout-pay'
 import { LOCALES } from '@/lib/i18n'
 
@@ -50,14 +56,10 @@ export async function POST(
   const body = (await readJson(request)) ?? {}
   const lang = LOCALES.find((l) => l === body.lang) ?? LOCALES[0]
 
-  const res = await initPayment(
-    request,
-    lang,
-    number,
-    token,
-    parseProvider(body.provider),
-    paymentCountry(body.country),
-  )
+  const country = paymentCountry(body.country)
+  // Вариант оплаты (пачка 11) — тот, что отмечен у кнопки: можно сменить валюту.
+  const option = body.option === undefined ? undefined : parseOption(body.option, await getPaymentOptions(country))
+  const res = await initPayment(request, lang, number, token, parseProvider(body.provider), country, option)
   if (!res.ok) {
     // 409 у этой ручки админки — «уже оплачен», «оплата идёт» или «заказ
     // изменился», а не нехватка остатка, как у оформления. 409 со сроком
@@ -69,6 +71,8 @@ export async function POST(
     if (res.status === 409) {
       return res.retryAfter ? errJson('busy', 409, undefined, res.retryAfter) : errJson('conflict', 409)
     }
+    // Вариант выключен или курса нет (пачка 11) — «выберите другой вариант».
+    if (optionUnavailable(res)) return errJson('option', 422)
     return failJson(res)
   }
   const url = paymentUrl(res.data?.paymentUrl)

@@ -7,9 +7,10 @@ import { Header } from '@/components/site/Header'
 import { Footer } from '@/components/site/Footer'
 import { DonePayment } from '@/components/site/DonePayment'
 import { isOnlinePayment, paymentMethod } from '@/lib/admik'
-import { getCountryProviders } from '@/lib/admik-payments'
+import { getCountryOptions, getCountryProviders } from '@/lib/admik-payments'
 import { getSeller } from '@/lib/admik-seller'
 import { NO_COUNTRY_PROVIDERS } from '@/lib/checkout'
+import { NO_COUNTRY_OPTIONS } from '@/lib/pay-options'
 import { paymentFlag } from '@/lib/checkout-pay'
 
 /**
@@ -66,7 +67,11 @@ export default async function CheckoutDonePage({
   if (!isLocale(lang)) notFound()
   const { number, payment } = await searchParams
   const online = isOnlinePayment(paymentMethod())
-  const providers = number && online ? await getCountryProviders() : NO_COUNTRY_PROVIDERS
+  // Варианты оплаты в рублях и валюте (пачка 11) — для «Оплатить заново».
+  const [providers, options] =
+    number && online
+      ? await Promise.all([getCountryProviders(), getCountryOptions()])
+      : [NO_COUNTRY_PROVIDERS, NO_COUNTRY_OPTIONS]
   const seller = number ? await getSeller() : null
   const t = CONTENT[lang]
   const d = t.checkout.done
@@ -83,6 +88,7 @@ export default async function CheckoutDonePage({
             lang={lang}
             number={number}
             providers={providers}
+            options={options}
             flag={paymentFlag(payment)}
             contacts={
               seller

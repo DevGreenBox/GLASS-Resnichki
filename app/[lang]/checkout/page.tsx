@@ -6,9 +6,10 @@ import { Header } from '@/components/site/Header'
 import { Footer } from '@/components/site/Footer'
 import { CheckoutView } from '@/components/site/CheckoutView'
 import { isOnlinePayment, paymentMethod } from '@/lib/admik'
-import { getCountryProviders } from '@/lib/admik-payments'
+import { getCountryOptions, getCountryProviders } from '@/lib/admik-payments'
 import { getSeller } from '@/lib/admik-seller'
 import { NO_COUNTRY_PROVIDERS } from '@/lib/checkout'
+import { NO_COUNTRY_OPTIONS } from '@/lib/pay-options'
 
 /*
   Способ оплаты задаёт окружение сервера (ADMIK_PAYMENT_METHOD), а у [lang]
@@ -17,7 +18,8 @@ import { NO_COUNTRY_PROVIDERS } from '@/lib/checkout'
   оплату картой тогда требовало бы пересборки, а не перезапуска.
 
   Список способов онлайн-оплаты (Т-Банк, Продамус) — из админки, под минутной
-  памятью процесса (lib/admik-payments): пока список свеж, открытие
+  памятью процесса (lib/admik-payments), как и варианты оплаты в рублях и
+  валюте (пачка 11): пока список свеж, открытие
   оформления не стоит админке запроса, а после срока — одно обновление на
   страну, сколько бы просмотров ни пришло разом. Списки — по каждой стране,
   где заказ оформляется на сайте: страну покупатель выбирает здесь же, в браузере.
@@ -50,7 +52,10 @@ export default async function CheckoutPage({ params }: { params: Promise<{ lang:
   if (!isLocale(lang)) notFound()
   const online = isOnlinePayment(paymentMethod())
   // При оплате на месте выбирать нечего — и спрашивать админку незачем.
-  const providers = online ? await getCountryProviders() : NO_COUNTRY_PROVIDERS
+  // Варианты оплаты в рублях и валюте (пачка 11) — под той же минутной памятью.
+  const [providers, options] = online
+    ? await Promise.all([getCountryProviders(), getCountryOptions()])
+    : [NO_COUNTRY_PROVIDERS, NO_COUNTRY_OPTIONS]
   // Контакты продавца — для стран, куда заказ пока принимает менеджер. Подвал
   // зовёт тот же `getSeller` (React `cache`), лишнего запроса в админку нет.
   // В браузер уходят только телефон и почта: пропсы клиентского компонента
@@ -64,6 +69,7 @@ export default async function CheckoutPage({ params }: { params: Promise<{ lang:
           lang={lang}
           online={online}
           providers={providers}
+          options={options}
           contacts={{ phone: seller.phone, email: seller.email }}
         />
       </main>

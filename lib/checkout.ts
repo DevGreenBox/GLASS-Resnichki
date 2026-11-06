@@ -14,6 +14,7 @@
 import type { Locale } from './i18n'
 import type { PromoKind, PromoReason } from './checkout-pay'
 import type { CancelReason, LatePayment, PointType } from './order-facts'
+import type { ForeignTotals, OrderPayment } from './pay-options'
 
 /**
  * Способ доставки, который витрина умеет оформить.
@@ -87,6 +88,12 @@ export type Quote = {
    * (`stockLeft`, lib/checkout-items).
    */
   issues: { index: number; code: string; available?: number }[]
+  /**
+   * Итог в валюте иностранных вариантов оплаты (пачка 11, `totals.foreign`
+   * админки): `{ USD: { amount, rate } }` — только включённые варианты с
+   * известным курсом. Нет поля — иностранных вариантов нет или админка старее.
+   */
+  foreign?: ForeignTotals
 }
 
 export type Customer = { name: string; email: string; phone: string }
@@ -113,6 +120,12 @@ export type OrderRequest = {
    * админка — её способ по умолчанию.
    */
   paymentProvider?: string
+  /**
+   * Вариант оплаты, который выбрала покупательница (пачка 11: `card_rub`,
+   * `card_usd`, `card_eur`). Уходит, только когда был выбор с иностранным
+   * вариантом; в `/payments/init` — полем `option`, провайдера решает админка.
+   */
+  paymentOption?: string
 }
 
 export type OrderCreated = {
@@ -211,6 +224,11 @@ export type OrderState = {
   paymentUnderReview?: boolean
   /** Почему отменён: автоотмена без оплаты, магазин, `null` — неизвестно; поля нет — админка старее 10а. */
   cancelReason?: CancelReason | null
+  /**
+   * Оплата не в рублях (пачка 11): валюта, сумма в ней и курс, если админка
+   * его отдала. Нет поля — платили (или будут платить) в рублях.
+   */
+  payment?: OrderPayment
 }
 
 /**
@@ -272,6 +290,12 @@ export type ApiErrorCode =
    * через сколько можно — `retryAfter`. Прежним способом — можно.
    */
   | 'busy'
+  /**
+   * Вариант оплаты (пачка 11: в долларах, в евро) сейчас недоступен: выключен
+   * в админке или курса нет (`422 option_unavailable`). Заказ сохранён —
+   * можно выбрать другой вариант.
+   */
+  | 'option'
   /**
    * Слишком много запросов (429): лимит витрины по IP покупателя или общий
    * лимит ключа витрины в админке. Не «магазин не ответил», а «повторите

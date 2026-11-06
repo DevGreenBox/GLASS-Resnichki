@@ -491,6 +491,25 @@ type Dict = {
      */
     providers: { tbank: ProviderText; prodamus: ProviderText }
     providerOther: ProviderText
+    /**
+     * Блок «Как будете платить» (пачка 11, решение владельца 06.11.2026): чем
+     * платить, решает покупательница, а не страна доставки. Показывается,
+     * только когда админка прислала иностранный вариант (lib/pay-options,
+     * `choiceShown`); иначе — прежний блок «Оплата».
+     */
+    payHow: string
+    /**
+     * Варианты по валюте списания. `other` — валюта, для которой слов здесь
+     * нет (`{cur}` — её код): админка может включить её раньше, чем витрина.
+     */
+    payOptions: { RUB: string; USD: string; EUR: string; other: string }
+    /**
+     * Подпись курса у суммы в валюте: `{date}` — дата курса, `{unit}` — «1 $»,
+     * `{rate}` — рублей за единицу. `cbr` — курс ЦБ, `manual` — задан в админке.
+     */
+    rate: { cbr: string; manual: string }
+    /** Под вариантами: списывается названная сумма в валюте варианта; где остаются платёжные данные. */
+    payOptionsNote: string
     /** Кнопка оформления, когда после неё — страница банка. */
     submitPay: string
     summary: string
@@ -542,6 +561,11 @@ type Dict = {
     errRetryItems: string
     /** Расчёт корзины не пришёл. Не `errNetwork`: тот про повторную отправку заказа. */
     errQuote: string
+    /**
+     * Расчёт не пришёл из-за названных позиций (третье ревью 9а8): магазин их не
+     * подтвердил — повторить позже или убрать. `{items}` — названия через запятую.
+     */
+    errQuoteItems: string
     /**
      * Слишком много запросов (429 лимита витрины или ключа админки, аудит
      * D-02): это не «магазин не ответил», а «подождите». `{wait}` — срок
@@ -651,6 +675,13 @@ type Dict = {
       city: string
       items: string
       sum: string
+      /**
+       * Оплата не в рублях (пачка 11): `{sum}` — в валюте оплаты, `{rub}` —
+       * сумма заказа в рублях и подпись курса. `paidIn` — деньги пришли,
+       * `dueIn` — оплату в валюте начинали, денег пока нет.
+       */
+      paidIn: string
+      dueIn: string
       placed: string
       loading: string
       notFound: string
@@ -778,6 +809,8 @@ type Dict = {
       errPay: string
       /** Выбранным способом ссылку не выдали (422) — а другой способ есть. */
       errMethod: string
+      /** Вариант оплаты в валюте выключен или курса нет (`422 option_unavailable`, пачка 11). */
+      errOption: string
       /**
        * По заказу жива ссылка Продамуса: другой способ — только через `{min}`
        * минут. Другой способ сейчас не предлагаем: вторая оплата стала бы двойной.
@@ -1173,6 +1206,16 @@ const ru: Dict = {
       },
     },
     providerOther: { title: 'Онлайн-оплата', note: 'Оплата на защищённой платёжной странице' },
+    payHow: 'Как будете платить',
+    payOptions: {
+      RUB: 'Картой российского банка или СБП — в рублях',
+      USD: 'Иностранной картой — в долларах',
+      EUR: 'Иностранной картой — в евро',
+      other: 'Иностранной картой — {cur}',
+    },
+    rate: { cbr: 'по курсу ЦБ на {date}: {unit} = {rate}', manual: 'по курсу магазина: {unit} = {rate}' },
+    payOptionsNote:
+      'Спишется названная сумма — в валюте выбранного варианта. Платёжные данные остаются у платёжного сервиса и вашего банка — магазин их не получает.',
     submitPay: 'Перейти к оплате',
     summary: 'Ваш заказ',
     gift: 'Подарок',
@@ -1201,6 +1244,7 @@ const ru: Dict = {
     errNetwork: 'Магазин не ответил. Попробуйте ещё раз — повторная отправка не создаст второй заказ.',
     errRetryItems: 'Магазин не подтвердил: {items}. Попробуйте через минуту — повторная отправка не создаст второй заказ.',
     errQuote: 'Магазин не ответил — суммы не посчитаны.',
+    errQuoteItems: 'Магазин не подтвердил: {items} — суммы не посчитаны. Попробуйте через минуту или уберите эти позиции в корзине.',
     errRate: 'Слишком много запросов — повторите через {wait}.',
     wait: { sec: '{n} с', min: '{n} мин' },
     errCountry: 'Доставку в эту страну пока оформляем через менеджера — напишите нам.',
@@ -1267,6 +1311,8 @@ const ru: Dict = {
       city: 'Город',
       items: 'Состав заказа',
       sum: 'Итого',
+      paidIn: 'Оплачено: {sum} ({rub})',
+      dueIn: 'К оплате: {sum} ({rub})',
       placed: 'Оформлен',
       loading: 'Загружаем заказ…',
       notFound:
@@ -1358,6 +1404,7 @@ const ru: Dict = {
         'Оплата по этому заказу уже идёт — не платите повторно. Статус на этой странице обновится, как только банк её подтвердит.',
       errPay: 'Не удалось открыть оплату. Попробуйте ещё раз или напишите нам — заказ сохранён.',
       errMethod: 'Этим способом оплату открыть не удалось. Выберите другой или напишите нам — заказ сохранён.',
+      errOption: 'Оплата в этой валюте сейчас недоступна. Выберите другой вариант или напишите нам — заказ сохранён.',
       errBusy:
         'Оплата по прежней ссылке ещё может пройти. Сменить способ можно будет примерно через {min} мин. Если вы уже оплатили — не платите повторно: статус обновится сам.',
     },
@@ -1738,6 +1785,16 @@ const en: Dict = {
       },
     },
     providerOther: { title: 'Online payment', note: 'Paid on a secure payment page' },
+    payHow: 'How you’ll pay',
+    payOptions: {
+      RUB: 'Russian bank card or SBP — in roubles',
+      USD: 'Foreign card — in US dollars',
+      EUR: 'Foreign card — in euros',
+      other: 'Foreign card — {cur}',
+    },
+    rate: { cbr: 'at the Bank of Russia rate of {date}: {unit} = {rate}', manual: 'at the shop’s rate: {unit} = {rate}' },
+    payOptionsNote:
+      'You are charged exactly the amount shown, in the currency of the option you choose. Your payment details stay with the payment provider and your bank — the shop never receives them.',
     submitPay: 'Proceed to payment',
     summary: 'Your order',
     gift: 'Gift',
@@ -1766,6 +1823,7 @@ const en: Dict = {
     errNetwork: 'The shop did not answer. Try again — a second attempt will not create a second order.',
     errRetryItems: 'The shop did not confirm: {items}. Try again in a minute — a second attempt will not create a second order.',
     errQuote: 'The shop did not answer, so the totals are not calculated.',
+    errQuoteItems: 'The shop did not confirm: {items}, so the totals are not calculated. Try again in a minute or remove these items in the cart.',
     errRate: 'Too many requests — try again in {wait}.',
     wait: { sec: '{n} s', min: '{n} min' },
     errCountry: 'Orders to this country go through our manager for now — please write to us.',
@@ -1832,6 +1890,8 @@ const en: Dict = {
       city: 'City',
       items: 'Items',
       sum: 'Total',
+      paidIn: 'Paid: {sum} ({rub})',
+      dueIn: 'To pay: {sum} ({rub})',
       placed: 'Placed',
       loading: 'Loading the order…',
       notFound:
@@ -1924,6 +1984,7 @@ const en: Dict = {
         'A payment for this order is already in progress — do not pay again. The status on this page will update as soon as the bank confirms it.',
       errPay: 'Could not open the payment. Try again or write to us — your order is saved.',
       errMethod: 'This method could not open the payment. Choose another one or write to us — your order is saved.',
+      errOption: 'Payment in this currency is not available right now. Choose another option or write to us — your order is saved.',
       errBusy:
         'The payment through the earlier link may still go through. You can switch the method in about {min} min. If you have already paid, do not pay again — the status will update on its own.',
     },
@@ -2309,6 +2370,16 @@ const ar: Dict = {
       },
     },
     providerOther: { title: 'الدفع الإلكتروني', note: 'الدفع عبر صفحة دفع آمنة' },
+    payHow: 'كيف ستدفعين',
+    payOptions: {
+      RUB: 'ببطاقة صادرة عن بنك روسي أو عبر SBP — بالروبل',
+      USD: 'ببطاقة أجنبية — بالدولار الأمريكي',
+      EUR: 'ببطاقة أجنبية — باليورو',
+      other: 'ببطاقة أجنبية — {cur}',
+    },
+    rate: { cbr: 'وفق سعر البنك المركزي الروسي بتاريخ {date}: {unit} = {rate}', manual: 'وفق سعر المتجر: {unit} = {rate}' },
+    payOptionsNote:
+      'يُخصم المبلغ المذكور بالضبط، بعملة الخيار الذي تختارينه. تبقى بيانات الدفع لدى مزوّد خدمة الدفع ومصرفكِ ولا يتلقّاها المتجر.',
     submitPay: 'الانتقال إلى الدفع',
     summary: 'طلبكِ',
     gift: 'هدية',
@@ -2336,6 +2407,7 @@ const ar: Dict = {
     errNetwork: 'لم يستجب المتجر. حاولي مرة أخرى — الإرسال الثاني لن ينشئ طلباً ثانياً.',
     errRetryItems: 'لم يؤكّد المتجر: {items}. حاولي مرة أخرى بعد دقيقة — الإرسال الثاني لن ينشئ طلباً ثانياً.',
     errQuote: 'لم يستجب المتجر، فلم تُحسب المبالغ.',
+    errQuoteItems: 'لم يؤكّد المتجر: {items}، فلم تُحسب المبالغ. حاولي مرة أخرى بعد دقيقة أو احذفي هذه المنتجات من السلة.',
     errRate: 'طلبات كثيرة جداً — حاولي مرة أخرى بعد {wait}.',
     wait: { sec: '{n} ث', min: '{n} د' },
     errCountry: 'نرتّب التوصيل إلى هذه الدولة حالياً عبر مدير المتجر — راسلينا.',
@@ -2402,6 +2474,8 @@ const ar: Dict = {
       city: 'المدينة',
       items: 'محتويات الطلب',
       sum: 'الإجمالي',
+      paidIn: 'المدفوع: {sum} ({rub})',
+      dueIn: 'المبلغ المستحق: {sum} ({rub})',
       placed: 'تاريخ الطلب',
       loading: 'جارٍ تحميل الطلب…',
       notFound: 'لم يُعثر على طلب بهذا الرابط. تحقّقي من رقم الطلب أو تواصلي مع المتجر — أخبريه بالرقم وسيساعدكِ.',
@@ -2492,6 +2566,7 @@ const ar: Dict = {
         'الدفع لهذا الطلب جارٍ بالفعل — لا تدفعي مرة أخرى. ستتحدّث الحالة في هذه الصفحة فور تأكيد البنك.',
       errPay: 'تعذّر فتح صفحة الدفع. حاولي مرة أخرى أو راسلينا — طلبكِ محفوظ.',
       errMethod: 'تعذّر فتح الدفع بهذه الطريقة. اختاري طريقة أخرى أو راسلينا — طلبكِ محفوظ.',
+      errOption: 'الدفع بهذه العملة غير متاح الآن. اختاري خيارًا آخر أو راسلينا — طلبكِ محفوظ.',
       errBusy:
         'قد يكتمل الدفع عبر الرابط السابق. يمكنكِ تغيير طريقة الدفع بعد نحو {min} دقيقة. إذا كنتِ قد دفعتِ بالفعل فلا تدفعي مرة أخرى — ستتحدّث الحالة تلقائياً.',
     },

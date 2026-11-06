@@ -68,7 +68,8 @@ import {
   str,
 } from '@/lib/admik'
 import { getCatalog } from '@/lib/admik-catalog'
-import { getPaymentProviders } from '@/lib/admik-payments'
+import { getPaymentOptions, getPaymentProviders } from '@/lib/admik-payments'
+import { parseOption } from '@/lib/pay-options'
 import { itemsRefusal, parseItems } from '@/lib/checkout-items'
 import { slugFate } from '@/lib/catalog-snapshot'
 import { validEmail, validName, validPhone, type OrderCreated } from '@/lib/checkout'
@@ -240,7 +241,10 @@ export async function POST(request: Request): Promise<Response> {
   if (isOnlinePayment(method)) {
     // На повтор оформления (тот же Idempotency-Key, админка вернула прежний
     // заказ) админка отдаёт ту же живую ссылку, а не создаёт второй платёж.
-    const pay = await initPayment(request, lang, number, accessToken, provider, country)
+    // Вариант оплаты (пачка 11: рубли, доллары, евро) — с ним провайдера решает
+    // админка, а ссылку сверяем с провайдером варианта из списка страны.
+    const option = parseOption(body.paymentOption, await getPaymentOptions(country))
+    const pay = await initPayment(request, lang, number, accessToken, provider, country, option)
     // Заказ уже создан, и отменять его из-за неудавшейся инициации оплаты
     // нельзя. Витрина покажет «заказ принят» с «не удалось открыть оплату» и
     // кнопкой повтора — покупатель повторит сам, а в журнале останется причина.
@@ -255,7 +259,7 @@ export async function POST(request: Request): Promise<Response> {
           : 'ответ без ссылки'
         : `${pay.status} ${pay.code}`
       console.error(
-        `[checkout] заказ ${number} создан, но ссылку на оплату получить не удалось (${provider ?? 'способ по умолчанию'}: ${why})`,
+        `[checkout] заказ ${number} создан, но ссылку на оплату получить не удалось (${option ? `вариант ${option.id}` : (provider ?? 'способ по умолчанию')}: ${why})`,
       )
     }
   }

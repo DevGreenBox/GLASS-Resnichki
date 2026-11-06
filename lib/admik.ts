@@ -461,12 +461,20 @@ export async function initPayment(
   accessToken: string,
   provider?: string,
   country?: string,
+  /**
+   * Вариант оплаты (пачка 11, `parseOption` в lib/pay-options): `id` уходит
+   * полем `option`, а `provider` — тот, каким админка обещала его выдать
+   * (`GET /payments/options`): им проверяется ссылка, как выбранный способ
+   * раньше. Провайдер варианта неизвестен — проверки нет, способ решает админка.
+   */
+  option?: { id: string; provider?: string },
 ): Promise<AdmikResult<AdmikPayment>> {
-  const req = paymentInitRequest(paymentInitBody(request, lang, number, accessToken), provider, country)
+  const req = paymentInitRequest(paymentInitBody(request, lang, number, accessToken), provider, country, option?.id)
   const res = await admik<AdmikPayment>(req.path, { method: 'POST', body: req.body })
-  if (res.ok && provider && res.data?.provider !== provider) {
+  const expected = option ? option.provider : provider
+  if (res.ok && expected && res.data?.provider !== expected) {
     console.error(
-      `[pay] заказ ${number}: просили ${provider}, админка выдала ссылку способом ${typeof res.data?.provider === 'string' ? res.data.provider : '—'} — ссылку не отдаём`,
+      `[pay] заказ ${number}: просили ${expected}${option ? ` (вариант ${option.id})` : ''}, админка выдала ссылку способом ${typeof res.data?.provider === 'string' ? res.data.provider : '—'} — ссылку не отдаём`,
     )
     return { ok: false, status: 422, code: 'invalid' }
   }

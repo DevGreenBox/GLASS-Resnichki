@@ -91,9 +91,19 @@ describe('resolveWith: по копии соответствия не судят 
     assert.deepEqual(got, { ok: true, lines: [{ variantId: 'v-10', qty: 1 }], stale: ['dune'] })
     assert.deepEqual(r.calls, [true])
   })
-  it('П-1: заказ, свежее не удалось, а в копии позиции нет — 502 «повторите», а не «снято»', async () => {
+  it('П-1: заказ, свежее не удалось, а в копии позиции нет — 502 «повторите» с её названием, а не «снято»', async () => {
     const r = refs(stale, stale)
-    assert.deepEqual(await resolveWith(item, two, r.ref, { fresh: true }), { ok: false, code: 'upstream', slugs: [] })
+    assert.deepEqual(await resolveWith(item, two, r.ref, { fresh: true }), { ok: false, code: 'upstream', slugs: ['dune'] })
+  })
+  it('третье ревью: расчёт, в копии позиции нет и свежее не удалось — 502 с её названием', async () => {
+    const r = refs(stale, stale)
+    assert.deepEqual(await resolveWith(item, two, r.ref), { ok: false, code: 'upstream', slugs: ['dune'] })
+    assert.deepEqual(r.calls, [false, true])
+  })
+  it('третье ревью: одна позиция не развернулась по копии, а по другой админка не ответила вовсе — без названий', async () => {
+    const ref = async (slug: string) => (slug === 'dune' ? stale : ({ ok: false, code: 'upstream' } as RefGot))
+    const got = await resolveWith([{ slug: 'dune', sku: 'D-14D', qty: 1 }, { slug: 'tulum', sku: 'T-1', qty: 1 }], two, ref)
+    assert.deepEqual(got, { ok: false, code: 'upstream', slugs: [] })
   })
   it('П-1: заказ, свежее пришло и позиции в нём нет — «снято» (422), как раньше', async () => {
     const r = refs(stale, toRef(OLD))

@@ -26,7 +26,7 @@ const LIMIT = 10
  * Переходы внутри сайта вкладку не перезагружают, поэтому ключ доживает и до
  * «заказ принят» после оформления.
  */
-const memory = new Map<string, { token: string; at: number; country?: string; lang?: Locale }>()
+const memory = new Map<string, { token: string; at: number; country?: string; lang?: Locale; option?: string }>()
 
 /**
  * `country` — страна, с которой заказ оформляли. Способы онлайн-оплаты у
@@ -40,8 +40,18 @@ const memory = new Map<string, { token: string; at: number; country?: string; la
  * на `/orders/<номер>` без языка, и сервер выбирает его по заголовку браузера;
  * страница заказа по `lang` переводит покупателя на язык заказа (`orderLang`).
  * Языка в заказе админки тоже нет — на другом устройстве остаётся язык браузера.
+ *
+ * `option` — вариант оплаты, выбранный на оформлении (пачка 11: `card_rub`,
+ * `card_usd`, `card_eur`): «Оплатить заново» начинает с него, если оплату ещё
+ * не начинали (ссылку не выдали). Начинали — вариант известен по валюте
+ * оплаты в заказе админки, и он важнее.
  */
-export type SavedOrder = { number: string; token: string; at: number; country?: string; lang?: Locale }
+export type SavedOrder = { number: string; token: string; at: number; country?: string; lang?: Locale; option?: string }
+
+/** Код варианта оплаты по форме договора — как `isOptionId` в lib/pay-options (импорт здесь — только типы). */
+function isOption(v: unknown): v is string {
+  return typeof v === 'string' && /^card_[a-z]{3}$/.test(v)
+}
 
 /**
  * Языки витрины — для проверки того, что лежит в хранилище. Список свой, а
@@ -71,15 +81,20 @@ function read(): SavedOrder[] {
   }
 }
 
-export function saveOrder(number: string, token: string, country?: string, lang?: Locale): void {
+export function saveOrder(number: string, token: string, country?: string, lang?: Locale, option?: string): void {
   if (!number || !token) return
   const saved = read()
-  // Ссылка из письма приходит без страны и языка: сохранённые при оформлении
-  // повторное сохранение ключа не стирает.
+  // Ссылка из письма приходит без страны, языка и варианта оплаты: сохранённые
+  // при оформлении повторное сохранение ключа не стирает.
   const before = saved.find((o) => o.number === number)
   const known = country || memory.get(number)?.country || before?.country
   const said = [lang, memory.get(number)?.lang, before?.lang].find(isLang)
-  const place = { ...(known ? { country: known } : {}), ...(said ? { lang: said } : {}) }
+  const chose = [option, memory.get(number)?.option, before?.option].find(isOption)
+  const place = {
+    ...(known ? { country: known } : {}),
+    ...(said ? { lang: said } : {}),
+    ...(chose ? { option: chose } : {}),
+  }
   // Время — первого знакомства браузера с заказом, а не последнего сохранения
   // ключа: открытая ссылка из письма не делает недельный заказ «только что
   // оформленным» в блоке на пустой корзине (`recentOrders`).
@@ -108,6 +123,12 @@ export function orderCountry(number: string): string | null {
 export function orderLang(number: string): Locale | null {
   const lang = memory.get(number)?.lang ?? read().find((o) => o.number === number)?.lang
   return isLang(lang) ? lang : null
+}
+
+/** Вариант оплаты, выбранный на оформлении в этом браузере; нет или не по форме — `null`. */
+export function orderOption(number: string): string | null {
+  const option = memory.get(number)?.option ?? read().find((o) => o.number === number)?.option
+  return isOption(option) ? option : null
 }
 
 export function lastOrder(): SavedOrder | null {

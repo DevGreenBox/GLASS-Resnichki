@@ -1,0 +1,235 @@
+/**
+ * Варианты оплаты покупательницы: в рублях, в долларах, в евро (пачка 11,
+ * решение владельца 06.11.2026, договор Storefront API — 11-vybor-oplaty.md).
+ *
+ * Чем платить, решает покупательница, а не страна доставки: у неё может быть
+ * карта российского банка, а живёт она где угодно, и наоборот. Варианты
+ * присылает админка (`GET /payments/options?country=`): «картой российского
+ * банка или СБП — в рублях» (Продамус `AC|SBP`, позже — Т-Банк, это решает
+ * настройка админки) и, если включены и курс известен, «иностранной картой — в
+ * долларах / в евро» (Продамус). Сумма в валюте — из расчёта корзины
+ * (`totals.foreign` в `/cart/quote`), с подписью курса «по курсу ЦБ на ДД.ММ»
+ * или «по курсу магазина».
+ *
+ * Без иностранных вариантов (настройка админки пуста, админка старее пачки 11
+ * и ручки нет) витрина выглядит как раньше: выбор способа по провайдеру или
+ * его название (`choiceShown`).
+ *
+ * Правила без сети и без React — их исполняет `node --test`. Импортов нет.
+ */
+
+/** Вариант «в рублях»: в него же сводится всё, что не валюта. */
+export const RUB_OPTION = 'card_rub'
+
+export type RateSource = 'cbr' | 'manual'
+
+/** Курс рубля: `value` рублей за единицу валюты; `date` — `YYYY-MM-DD`; `source` — ЦБ или курс магазина. */
+export type Rate = { value: number; date: string; source: RateSource }
+
+/** Вариант оплаты из админки — в порядке показа. Иностранный — только с курсом. */
+export type PayOption = { id: string; currency: string; provider: string; rate?: Rate }
+
+/** Варианты по странам оформления на сайте и без страны — как списки способов (`CountryProviders`). */
+export type CountryOptions = { byCountry: Record<string, PayOption[]>; rest: PayOption[] }
+
+export const NO_COUNTRY_OPTIONS: CountryOptions = { byCountry: {}, rest: [] }
+
+/** Сумма заказа в валюте варианта (`/cart/quote`, `totals.foreign`): её спишет банк. */
+export type ForeignTotal = { amount: number; rate: Rate }
+export type ForeignTotals = Record<string, ForeignTotal>
+
+/** Оплата заказа в валюте (`GET /orders/:number`): сумма в валюте оплаты и курс, если пришёл. */
+export type OrderPayment = { currency: string; amount: number; rate?: Rate }
+
+/** Код варианта по форме договора: `card_rub`, `card_usd`, `card_eur`. Остальное — мусор. */
+export function isOptionId(v: unknown): v is string {
+  return typeof v === 'string' && /^card_[a-z]{3}$/.test(v)
+}
+
+const CURRENCY = /^[A-Z]{3}$/
+const DAY = /^\d{4}-\d{2}-\d{2}$/
+
+/** Число из ответа админки: NUMERIC приходит строкой («92.1234»). Не число или не больше нуля — `null`. */
+function positive(v: unknown): number | null {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v) : NaN
+  return Number.isFinite(n) && n > 0 ? n : null
+}
+
+/** Курс из ответа админки; не по форме — `null`, и иностранный вариант не показывается. */
+export function parseRate(raw: unknown): Rate | null {
+  const r = (raw ?? {}) as { value?: unknown; date?: unknown; source?: unknown }
+  const value = positive(r.value)
+  if (value === null || typeof r.date !== 'string' || !DAY.test(r.date)) return null
+  return { value, date: r.date, source: r.source === 'manual' ? 'manual' : 'cbr' }
+}
+
+/**
+ * Ответ `GET /payments/options` → варианты в порядке админки; не ответ по
+ * договору (нет списка `options`) — `null`: тогда витрина живёт, как раньше,
+ * по списку способов. Вариант не по форме, с неизвестным провайдером или
+ * повтором — пропускается. Иностранный (не рубли) без курса — пропускается:
+ * «показываются, только если курс известен».
+ */
+export function parseOptions(raw: unknown, isProvider: (v: unknown) => boolean): PayOption[] | null {
+  const list = (raw as { options?: unknown } | null | undefined)?.options
+  if (!Array.isArray(list)) return null
+  const out: PayOption[] = []
+  for (const item of list) {
+    const o = (item ?? {}) as { id?: unknown; currency?: unknown; provider?: unknown; rate?: unknown }
+    if (!isOptionId(o.id) || out.some((x) => x.id === o.id)) continue
+    if (typeof o.currency !== 'string' || !CURRENCY.test(o.currency) || !isProvider(o.provider)) continue
+    if (o.currency === 'RUB') {
+      out.push({ id: o.id, currency: 'RUB', provider: o.provider as string })
+      continue
+    }
+    const rate = parseRate(o.rate)
+    if (rate) out.push({ id: o.id, currency: o.currency, provider: o.provider as string, rate })
+  }
+  return out
+}
+
+/**
+ * Суммы в валюте из расчёта (`totals.foreign`: `{ USD: { amount, rate, date,
+ * source } }`). Сумма — строка с центами («25.37»). Не по форме — валюты нет.
+ */
+export function parseForeign(raw: unknown): ForeignTotals | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const out: ForeignTotals = {}
+  for (const [currency, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!CURRENCY.test(currency) || currency === 'RUB') continue
+    const v = (value ?? {}) as { amount?: unknown; rate?: unknown; date?: unknown; source?: unknown }
+    const amount = positive(v.amount)
+    const rate = parseRate({ value: v.rate, date: v.date, source: v.source })
+    if (amount !== null && rate) out[currency] = { amount, rate }
+  }
+  return Object.keys(out).length ? out : undefined
+}
+
+/** Оплата в валюте у заказа; рубли или не по форме — `null` (страница пишет, как раньше). */
+export function parseOrderPayment(raw: unknown): OrderPayment | null {
+  const p = (raw ?? {}) as { currency?: unknown; amount?: unknown; rate?: unknown }
+  if (typeof p.currency !== 'string' || !CURRENCY.test(p.currency) || p.currency === 'RUB') return null
+  const amount = positive(p.amount)
+  if (amount === null) return null
+  const rate = parseRate(p.rate)
+  return { currency: p.currency, amount, ...(rate ? { rate } : {}) }
+}
+
+/**
+ * Варианты для страны покупательницы — как `providersFor`: есть список страны
+ * — он и страна; нет — список «остальных стран», без страны.
+ */
+export function optionsFor(all: CountryOptions, country: string | null | undefined): PayOption[] {
+  const code = typeof country === 'string' ? country.trim().toUpperCase() : ''
+  return code && Object.prototype.hasOwnProperty.call(all.byCountry, code) ? all.byCountry[code] : all.rest
+}
+
+/**
+ * Показывать ли блок «Как будете платить». Только когда есть из чего выбрать
+ * и среди вариантов есть иностранный: один рублёвый вариант — это то, что
+ * витрина показывала и раньше, и она выглядит, как раньше (способ по
+ * провайдеру или его название).
+ */
+export function choiceShown(options: readonly PayOption[]): boolean {
+  return options.length >= 2 && options.some((o) => o.currency !== 'RUB')
+}
+
+/** Какой вариант отмечен: выбранный, пока он есть, иначе первый (порядок админки). */
+export function pickOption(options: readonly PayOption[], picked: string | null | undefined): string {
+  if (picked && options.some((o) => o.id === picked)) return picked
+  return options[0]?.id ?? ''
+}
+
+/** Вариант по валюте оплаты заказа — чтобы «Оплатить заново» начинал с того же. */
+export function optionOfCurrency(options: readonly PayOption[], currency: string | null | undefined): string | null {
+  const c = currency || 'RUB'
+  return options.find((o) => o.currency === c)?.id ?? null
+}
+
+/**
+ * Рубли → валюта по правилу админки: рубли / курс, округление ВВЕРХ до
+ * цента. Считается в копейках и центах целыми, чтобы 0,1 + 0,2 не дали
+ * лишний цент.
+ */
+export function foreignCharge(rub: number, rate: number): number {
+  const kopecks = Math.round(rub * 100)
+  // Курс до 4 знаков: в десятитысячных он целый.
+  const r = Math.round(rate * 10_000)
+  if (r <= 0) return 0
+  // центы = ceil(копейки / курс) = ceil(копейки * 10000 / r)
+  return Math.ceil((kopecks * 10_000) / r - 1e-9) / 100
+}
+
+/**
+ * Сколько спишет банк этим вариантом: рубли — итог расчёта; валюта — сумма из
+ * расчёта (`foreign`), а её нет (расчёт старее, кнопка «Оплатить заново» без
+ * расчёта) — пересчёт по курсу варианта тем же правилом, что у админки.
+ * Курса нет вовсе — `null`.
+ */
+export function optionCharge(
+  option: PayOption,
+  rubTotal: number,
+  foreign?: ForeignTotals,
+): { amount: number; currency: string; rate?: Rate } | null {
+  if (option.currency === 'RUB') return { amount: rubTotal, currency: 'RUB' }
+  const from = foreign?.[option.currency]
+  if (from) return { amount: from.amount, currency: option.currency, rate: from.rate }
+  if (!option.rate) return null
+  return { amount: foreignCharge(rubTotal, option.rate.value), currency: option.currency, rate: option.rate }
+}
+
+/** «2026-11-06» → «06.11» — для «по курсу ЦБ на 06.11». */
+export function rateDay(date: string): string {
+  const m = DAY.exec(date) ? date.split('-') : null
+  return m ? `${m[2]}.${m[1]}` : date
+}
+
+/**
+ * С какого варианта начинает «Оплатить заново»: оплату начинали — с варианта
+ * её валюты (`current`, из заказа админки: он важнее), иначе — с выбранного на
+ * оформлении в этом браузере (`saved`), иначе первый. Вариант, которого больше
+ * нет в списке, не отмечается — отмечен первый (`pickOption`).
+ */
+export function startOption(
+  options: readonly PayOption[],
+  current: string | null | undefined,
+  saved: string | null | undefined,
+): string {
+  const known = (id: string | null | undefined) => Boolean(id) && options.some((o) => o.id === id)
+  return pickOption(options, known(current) ? current : saved)
+}
+
+/**
+ * Вариант из тела запроса браузера → вариант для выдачи ссылки (`initPayment`).
+ * Не по форме (`card_xxx`) — `undefined`, и ссылка просится, как раньше. По
+ * форме — уходит в админку всегда: выбрала покупательница доллары — молча
+ * выдать ей рубли нельзя, даже если варианты страны сейчас не прочитаны;
+ * выключенный вариант админка отвергнет сама (`422 option_unavailable`).
+ * Провайдер — из вариантов страны (`options`), если вариант среди них: им
+ * проверяется выданная ссылка.
+ */
+export function parseOption(raw: unknown, options: readonly PayOption[]): { id: string; provider?: string } | undefined {
+  if (!isOptionId(raw)) return undefined
+  const found = options.find((o) => o.id === raw)
+  return found ? { id: found.id, provider: found.provider } : { id: raw }
+}
+
+/**
+ * Админка отказала в варианте: выключен или курса нет (договор —
+ * `422 option_unavailable`). Код — в `code` или `reason` ошибки: какое поле
+ * выберет админка, договор не уточняет, а смысл один.
+ */
+export function optionUnavailable(res: { status: number; detail?: { code?: string; reason?: string } }): boolean {
+  return res.status === 422 && (res.detail?.code === 'option_unavailable' || res.detail?.reason === 'option_unavailable')
+}
+
+/**
+ * Строка об оплате в валюте у заказа: деньги пришли (`paid`, и после возврата
+ * — платили же) — «Оплачено: $25.37 (2 300 ₽ по курсу …)»; ждём банк
+ * (`pending`) — «К оплате: …»; отказ банка и прочее — строки нет: следующая
+ * попытка пойдёт по новому курсу, и прежняя сумма только запутала бы.
+ */
+export function paymentLineKind(paymentStatus: string): 'paid' | 'due' | null {
+  if (paymentStatus === 'paid' || paymentStatus === 'refunded') return 'paid'
+  return paymentStatus === 'pending' ? 'due' : null
+}

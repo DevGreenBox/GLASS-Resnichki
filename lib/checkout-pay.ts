@@ -539,15 +539,25 @@ export function payStartProvider(list: PaymentProviders, current: string | null,
  *
  * `country` — та же страна, по которой витрина взяла список способов
  * (`providersFor`). Без неё админка проверяет способ по правилу `*`.
+ *
+ * `option` — вариант оплаты, выбранный покупательницей (пачка 11: `card_rub`,
+ * `card_usd`, `card_eur`; lib/pay-options). С ним провайдера решает админка, и
+ * `provider` не уходит: способ и валюту назначает вариант. Нет поля — как
+ * раньше, рубли.
  */
 export function paymentInitRequest(
   base: Record<string, string>,
   provider?: string,
   country?: string,
+  option?: string,
 ): { path: '/payments/init'; body: Record<string, string> } {
   return {
     path: '/payments/init',
-    body: { ...base, ...(provider ? { provider } : {}), ...(country ? { country } : {}) },
+    body: {
+      ...base,
+      ...(option ? { option } : provider ? { provider } : {}),
+      ...(country ? { country } : {}),
+    },
   }
 }
 
@@ -607,6 +617,12 @@ export type PayFailure =
   | { kind: 'review' }
   /** Этим способом не вышло, а рядом есть другой. */
   | { kind: 'method' }
+  /**
+   * Выбранный вариант оплаты (пачка 11: в долларах, в евро) сейчас недоступен
+   * — выключен или курса нет. Не «не удалось открыть оплату», а «выберите
+   * другой вариант»: рубли, скорее всего, открываются.
+   */
+  | { kind: 'option' }
   /** Слишком много запросов (429): повторить через `seconds`. */
   | { kind: 'rate'; seconds: number }
   | { kind: 'pay' }
@@ -643,6 +659,7 @@ export function payFailure(
     if (previous === PRODAMUS) return { kind: 'review' }
     return locked ? { kind: 'progress' } : { kind: 'conflict' }
   }
+  if (p.error === 'option') return { kind: 'option' }
   if (canChoose && p.error === 'invalid') return { kind: 'method' }
   return { kind: 'pay' }
 }

@@ -144,17 +144,24 @@ export async function resolveWith(
       // Расчёт: по копии позиция не разворачивается — копия могла не знать новый вариант: ждём свежее.
       // У заказа свежее уже ждали: `stale` значит «свежее не удалось», и копия — запасной путь.
       if (!opts.fresh && got.ok && got.stale && !lineFor(got.ref, item, local)) got = await ref(item.slug, true)
-      if (!got.ok) return { slug: item.slug, line: null, code: got.code, retryAfter: got.retryAfter, stale: false }
+      if (!got.ok) return { slug: item.slug, line: null, code: got.code, retryAfter: got.retryAfter, stale: false, named: false }
       const line = lineFor(got.ref, item, local)
-      if (!line) return { slug: item.slug, line: null, code: got.stale ? 'upstream' : 'unavailable', stale: false }
-      return { slug: item.slug, line, code: null, stale: got.stale === true }
+      // По копии не развернулась, а свежего нет — «повторите» именно про эту позицию (её и назовём).
+      if (!line) return { slug: item.slug, line: null, code: got.stale ? 'upstream' : 'unavailable', stale: false, named: got.stale === true }
+      return { slug: item.slug, line, code: null, stale: got.stale === true, named: false }
     }),
   )
 
   const broken = resolved.find((r) => r.code && r.code !== 'unavailable')
   if (broken?.code) {
+    /* «Повторите» с названиями — когда каждая такая позиция не развернулась
+       по копии соответствия (третье ревью 9а8): покупательница видит, какую
+       убрать, если сбой карточки затянется. Админка не ответила вовсе — без
+       названий: перечислять позиции при упавшей админке значит врать. */
+    const failed = resolved.filter((r) => r.code === broken.code)
+    const slugs = broken.code === 'upstream' && failed.every((r) => r.named) ? [...new Set(failed.map((r) => r.slug))] : []
     // Срок у `rate` (429) — дальше, в `Retry-After` ответа ручки (lib/admik, `resolveFail`).
-    return { ok: false, code: broken.code, slugs: [], ...('retryAfter' in broken && broken.retryAfter ? { retryAfter: broken.retryAfter } : {}) }
+    return { ok: false, code: broken.code, slugs, ...('retryAfter' in broken && broken.retryAfter ? { retryAfter: broken.retryAfter } : {}) }
   }
   const bad = resolved.filter((r) => r.line === null).map((r) => r.slug)
   if (bad.length) return { ok: false, code: 'unavailable', slugs: bad }
