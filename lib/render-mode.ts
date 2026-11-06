@@ -30,14 +30,34 @@
  * Импортов нет — модуль исполняет `node --test`.
  */
 
-type WorkStore = { isStaticGeneration?: unknown }
+type WorkStore = { isStaticGeneration?: unknown; page?: unknown }
 type StaticStoreHook = { __nextGetStaticStore?: () => { getStore?: () => WorkStore | undefined } | undefined }
+
+/** Хранилище работы Next, которое отдаёт подменённый `fetch`, — или `undefined`. */
+function workStore(fetchFn: unknown): WorkStore | undefined {
+  const hook = (fetchFn as StaticStoreHook | undefined)?.__nextGetStaticStore
+  return typeof hook === 'function' ? hook()?.getStore?.() : undefined
+}
 
 /** `true` — запрос покупательницы, `false` — сборка или перерисовка ISR, `null` — не видно. */
 export function liveRender(fetchFn: unknown = globalThis.fetch): boolean | null {
-  const hook = (fetchFn as StaticStoreHook | undefined)?.__nextGetStaticStore
-  if (typeof hook !== 'function') return null
-  const store = hook()?.getStore?.()
+  const store = workStore(fetchFn)
   if (!store || typeof store.isStaticGeneration !== 'boolean') return null
   return !store.isStaticGeneration
+}
+
+/**
+ * Ручка (`route.ts`) на запросе покупательницы — `true` (повторное ревью 9а8).
+ * Ловушка Next 16.2.12: в ручке ответ ЖДЁТ фоновые обновления кэша данных
+ * перед концом (шаблон `app-route.js` отдаёт `pendingWaitUntil` в
+ * `sendResponse`, а `pipe-readable.js` ждёт его перед `res.end()`): протухшая
+ * запись, обновляемая без нашего `signal`, держала бы ответ до 300 с (отсюда
+ * «failed to pipe response» пачки 9а6). На страницах так не бывает — у них
+ * обновления уходят во внутренний `waitUntil` сервера. Поэтому в ручках на
+ * запросе кэш данных не читается вовсе (lib/admik, `admik`). Статическая ручка
+ * (`sitemap.xml`) в сборке и перерисовке — не запрос: ей кэш данных можно.
+ */
+export function liveRouteHandler(fetchFn: unknown = globalThis.fetch): boolean {
+  const store = workStore(fetchFn)
+  return store?.isStaticGeneration === false && typeof store.page === 'string' && store.page.endsWith('/route')
 }

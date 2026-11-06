@@ -38,6 +38,7 @@ import { paymentInitRequest, readRefusal, refusalRetryAfter, type PromoReason, t
 import { BUDGETS, SHARED_KEY, clientIp, limiter, sharedLimiter, type LimitRoute, type SharedRoute } from './rate-limit'
 import { Lanes, ReadLog, catalogTtl, goneWindow, readFresh, readLive } from './catalog-snapshot'
 import { withDeadline } from './deadline'
+import { liveRouteHandler } from './render-mode'
 import { REF_WAIT_MS, refOf, resolveWith, type AdmikLine, type RefGot } from './item-refs'
 import { loggedPath } from './log-path'
 import { LogGate, skippedNote } from './log-gate'
@@ -221,6 +222,30 @@ function logFailure(method: string, path: string, kind: string, message: string,
   else console.error(message, detail + note)
 }
 
+/** Ручки, которым кэш данных уже запрещали, — строка в журнал одна на вид адреса. */
+const routeCacheWarned = processState('admik.route-cache-warned', () => new Set<string>())
+
+/**
+ * Защита от ловушки Next (повторное ревью 9а8): ручка на запросе покупательницы
+ * просит кэш данных — `true`, и запрос пойдёт мимо него. В ручках Next 16.2.12
+ * ответ ждёт фоновые обновления протухших записей перед концом (lib/render-mode,
+ * `liveRouteHandler`), а они идут без нашего таймаута. Сейчас ни одна ручка
+ * кэш данных не читает (каталог — `getCatalog(…, 'route')`, соответствия и
+ * способы оплаты — мимо кэша), это стережёт lib/route-cache.test.ts; эта
+ * проверка — на случай косвенного пути через общий код.
+ */
+function routeRefusesCache(path: string): boolean {
+  if (!liveRouteHandler()) return false
+  const kind = pathKind(path)
+  if (!routeCacheWarned.has(kind)) {
+    routeCacheWarned.add(kind)
+    console.error(
+      `[admik] ${loggedPath(path)}: кэш данных в ручке на запросе — читаем мимо него: ответ ручки ждал бы его фоновое обновление (lib/render-mode, liveRouteHandler)`,
+    )
+  }
+  return true
+}
+
 /** Вид адреса для журнала: карточка и заказ — без своего slug и номера. */
 function pathKind(path: string): string {
   return loggedPath(path).replace(/^\/(products|orders)\/[^/]+/, '/$1/*')
@@ -290,7 +315,11 @@ export async function admik<T>(
      * всех посетителей и меняются не на каждый клик.
      * Без этого поля запрос не кэшируется вовсе — так и нужно расчёту
      * корзины, статусу заказа и адресам СДЭК.
-
+     *
+     * В ручке на запросе покупательницы поле не действует — запрос идёт мимо
+     * кэша данных (повторное ревью 9а8; lib/render-mode, `liveRouteHandler`):
+     * в ручках Next 16.2.12 ответ ждёт фоновое обновление протухшей записи, а
+     * оно идёт без нашего таймаута, до 300 с.
      */
     revalidate?: number
     /** Метка кэша — чтобы сбросить каталог целиком одним `revalidateTag`. */
@@ -329,6 +358,7 @@ export async function admik<T>(
   if (init?.body !== undefined) headers['content-type'] = 'application/json'
 
   const timeoutMs = init?.timeoutMs ?? TIMEOUT_MS
+  const viaCache = init?.revalidate !== undefined && !routeRefusesCache(path)
   let res: Response
   let payload: Envelope | null
   try {
@@ -341,9 +371,9 @@ export async function admik<T>(
         // меняются, а ответ на чужую корзину в кэше — это чужие данные. Каталог
         // наоборот: он общий и просит кэша — тогда и только тогда приходит
         // `revalidate`.
-        ...(init?.revalidate === undefined
-          ? { cache: 'no-store' as const }
-          : { next: { revalidate: init.revalidate, tags: init.tags } }),
+        ...(viaCache && init?.revalidate !== undefined
+          ? { next: { revalidate: init.revalidate, tags: init.tags } }
+          : { cache: 'no-store' as const }),
         signal: init?.signal
           ? AbortSignal.any([init.signal, AbortSignal.timeout(timeoutMs)])
           : AbortSignal.timeout(timeoutMs),
@@ -354,7 +384,7 @@ export async function admik<T>(
     // 9а8 после ревью, Р-2): обновляя протухшую запись, Next наш `signal` не
     // передаёт, и в перерисовке ISR запрос к зависшей админке держал отрисовку
     // до 300 с. Мимо кэша (`no-store`) `signal` доходит и так.
-    ;({ r: res, payload } = init?.revalidate === undefined ? await work : await withDeadline(work, timeoutMs))
+    ;({ r: res, payload } = viaCache ? await withDeadline(work, timeoutMs) : await work)
   } catch (e) {
     // Покупатель ушёл сам — это не сбой админки, и в журнал ему не место.
     // Ответ всё равно никто не прочтёт; 499 — «клиент закрыл запрос».
@@ -489,7 +519,8 @@ const refs = processState('admik.ref-reads', () => new ReadLog())
 /**
  * Места фоновых обновлений — одни на процесс для каталога, реквизитов и
  * соответствий slug → uuid (lib/catalog-snapshot, `Lanes`, пачка 9а8 после
- * ревью): не больше 8 обновлений к админке одновременно.
+ * ревью): не больше 8 обновлений к админке одновременно и ещё 2 места —
+ * только первоочередным (список, реквизиты, лента; П-2 повторного ревью).
  */
 const lanes = processState('admik.refresh-lanes', () => new Lanes())
 

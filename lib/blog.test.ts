@@ -23,13 +23,30 @@ let asked: (string | number)[] = []
 let logged: string[] = []
 
 const how = (init?: Init) => init?.next?.revalidate ?? init?.cache ?? '?'
-const scripted = (async (_url: unknown, init?: Init) => {
+/**
+ * Подменённый fetch с хуком хранилища Next (lib/render-mode): `isStaticGeneration`
+ * ложно — запрос покупательницы, правда — перерисовка ISR, без хука — «не видно».
+ */
+type Hooked = typeof fetch & { __nextGetStaticStore?: () => { getStore: () => { isStaticGeneration: boolean } } }
+const hooked = (fn: (url: unknown, init?: Init) => Promise<Response>, isStaticGeneration: boolean | null = false): typeof fetch => {
+  // Новая функция на каждый вызов: хук не должен перейти к другим подменам.
+  const f = ((url: unknown, init?: Init) => fn(url, init)) as unknown as Hooked
+  if (isStaticGeneration !== null) f.__nextGetStaticStore = () => ({ getStore: () => ({ isStaticGeneration }) })
+  return f
+}
+const script = async (_url: unknown, init?: Init) => {
   asked.push(how(init))
   const step = steps.shift()
   if (!step) throw new Error('лишний запрос')
   if (step instanceof Error) throw step
   return step
-}) as typeof fetch
+}
+const scripted = hooked(script)
+/** Висящая админка: ответа нет никогда (и signal она не слышит). */
+const silent = hooked((_url: unknown, init?: Init) => {
+  asked.push(how(init))
+  return new Promise<Response>(() => {})
+})
 
 const realFetch = globalThis.fetch
 const realError = console.error
@@ -122,10 +139,10 @@ describe('getBlogPosts: сбой админки — пустая лента, а 
 
   it('9а+: админка не ответила за 2,5 с — без повтора, худший случай 2,5 с, а не 5', async () => {
     // Этот шаг ждёт, пока витрина сама бросит запрос по своему ожиданию.
-    globalThis.fetch = ((_url: unknown, init?: Init) => {
+    globalThis.fetch = hooked((_url: unknown, init?: Init) => {
       asked.push(how(init))
       return new Promise((_, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))))
-    }) as typeof fetch
+    })
     const started = Date.now()
     assert.deepEqual(await getBlogPosts(), [])
     assert.ok(Date.now() - started < 4000)
@@ -135,10 +152,7 @@ describe('getBlogPosts: сбой админки — пустая лента, а 
 
   it('9а8, риск 4: запрос, который наш signal не слышит (Next обновляет протухшую запись без него), — тоже не дольше 2,5 с', async () => {
     // Как фоновое обновление Next: signal не передан, ответа нет никогда.
-    globalThis.fetch = ((_url: unknown, init?: Init) => {
-      asked.push(how(init))
-      return new Promise(() => {})
-    }) as typeof fetch
+    globalThis.fetch = silent
     const started = Date.now()
     assert.deepEqual(await getBlogPosts(), [])
     const took = Date.now() - started
@@ -157,10 +171,7 @@ describe('getBlogPosts: сбой админки — пустая лента, а 
 
 describe('9а8 после ревью: лента в памяти процесса, как каталог на запросе', () => {
   it('лента висит, копии нет: 50 одновременных просмотров — один запрос к админке, у всех «Пока пусто»', async () => {
-    globalThis.fetch = ((_url: unknown, init?: Init) => {
-      asked.push(how(init))
-      return new Promise(() => {})
-    }) as typeof fetch
+    globalThis.fetch = silent
     const started = Date.now()
     const all = await Promise.all(Array.from({ length: 50 }, () => getBlogPosts()))
     assert.ok(Date.now() - started < 4_000)
@@ -180,10 +191,7 @@ describe('9а8 после ревью: лента в памяти процесс�
 
   it('лента висит, есть удачная копия старше срока: 50 просмотров — копия сразу, к админке одно обновление в фоне', async () => {
     remember([post], 400_000)
-    globalThis.fetch = ((_url: unknown, init?: Init) => {
-      asked.push(how(init))
-      return new Promise(() => {})
-    }) as typeof fetch
+    globalThis.fetch = silent
     const started = Date.now()
     const all = await Promise.all(Array.from({ length: 50 }, () => getBlogPosts()))
     assert.ok(Date.now() - started < 1_000, 'копия — без ожидания')
@@ -211,13 +219,16 @@ describe('9а8 после ревью: лента в памяти процесс�
 
   it('перерисовка ISR — через кэш данных, как раньше: срок 300 с, повтор — 15 с', async () => {
     // Хранилище Next с признаком пререндера (lib/render-mode).
-    const isr = (async (url: unknown, init?: Init) => scripted(url as string, init as RequestInit)) as typeof fetch & {
-      __nextGetStaticStore?: () => { getStore: () => { isStaticGeneration: boolean } }
-    }
-    isr.__nextGetStaticStore = () => ({ getStore: () => ({ isStaticGeneration: true }) })
-    globalThis.fetch = isr
+    globalThis.fetch = hooked(script, true)
     steps = [new Response('bad gateway', { status: 502 }), ok({ data: [post] })]
     assert.equal((await getBlogPosts()).length, 1)
     assert.deepEqual(asked, [300, 15])
+  })
+
+  it('не видно, какой это рендер (нет хука Next), — через кэш данных, как у каталога и реквизитов', async () => {
+    globalThis.fetch = hooked(script, null)
+    steps = [ok({ data: [post] })]
+    assert.equal((await getBlogPosts()).length, 1)
+    assert.deepEqual(asked, [300])
   })
 })
