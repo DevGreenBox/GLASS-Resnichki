@@ -206,7 +206,7 @@ export function DonePayment({
   // Оплата в валюте (пачка 11) — своей строкой. Тогда, как и при выборе
   // варианта у кнопки (суммы — под вариантами), «≈ в валюте витрины» и «банк
   // спишет рубли» не к месту.
-  const paidLine = order?.payment ? paymentLine(lang, order.payment, order) : null
+  const paidLine = order?.payment ? paymentLine(lang, order.payment, order, situation?.kind === 'open') : null
   const approx =
     order && situation?.kind === 'open' && isPayable(order) && !order.payment && !choiceShown(optList)
       ? (total?.approx ?? null)

@@ -131,8 +131,10 @@ export function paymentLine(
   lang: Locale,
   payment: OrderPayment,
   order: { grandTotal: number; currency: string; paymentStatus: string },
+  /** Заказ открыт (не закрыт и не на проверке): только тогда «К оплате». */
+  open = true,
 ): string | null {
-  const kind = paymentLineKind(order.paymentStatus)
+  const kind = paymentLineKind(order.paymentStatus, open)
   if (!kind) return null
   const s = CONTENT[lang].checkout.status
   const rub = formatAmount(order.grandTotal, order.currency, lang)

@@ -184,3 +184,15 @@ describe('С-1: «Оплатить заново» с вариантами — с
     assert.equal(optionLocked(false, true, 'card_rub'), false)
   })
 })
+
+describe('С-2: «К оплате» в валюте — только у открытого заказа', () => {
+  it('отменён, на проверке, поздние деньги — «К оплате» нет; «Оплачено» остаётся', () => {
+    assert.equal(paymentLineKind('pending', false), null)
+    assert.equal(paymentLineKind('paid', false), 'paid')
+    assert.equal(paymentLineKind('refunded', false), 'paid')
+  })
+  it('открытый заказ ждёт банк — «К оплате»', () => {
+    assert.equal(paymentLineKind('pending', true), 'due')
+    assert.equal(paymentLineKind('pending'), 'due')
+  })
+})

@@ -286,7 +286,11 @@ export function OrderStatusView({
   // уже пришли. Оплата в валюте (пачка 11) — своей строкой: «Оплачено: 25,37 $
   // (2 300 ₽ по курсу …)». Тогда, как и при выборе варианта у кнопки (суммы —
   // под вариантами), «≈ в валюте витрины» и «банк спишет рубли» не к месту.
-  const paidLine = state.kind === 'ok' && state.order.payment ? paymentLine(lang, state.order.payment, state.order) : null
+  // «К оплате» — только у открытого заказа (С-2); «Оплачено» — всегда.
+  const paidLine =
+    state.kind === 'ok' && state.order.payment
+      ? paymentLine(lang, state.order.payment, state.order, situation?.kind === 'open')
+      : null
   const approx =
     state.kind === 'ok' &&
     situation?.kind === 'open' &&

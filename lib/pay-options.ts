@@ -242,8 +242,12 @@ export function optionLocked(choice: boolean, held: boolean, previous: string | 
  * — платили же) — «Оплачено: $25.37 (2 300 ₽ по курсу …)»; ждём банк
  * (`pending`) — «К оплате: …»; отказ банка и прочее — строки нет: следующая
  * попытка пойдёт по новому курсу, и прежняя сумма только запутала бы.
+ * «К оплате» — только у открытого заказа (`open`, lib/order-facts
+ * `orderSituation`; ревью сдачи, С-2): у отменённого это неправда, а у оплаты
+ * на проверке и у денег после отмены — подсказка заплатить второй раз, ровно
+ * против блока над строкой. «Оплачено» — при любой ситуации.
  */
-export function paymentLineKind(paymentStatus: string): 'paid' | 'due' | null {
+export function paymentLineKind(paymentStatus: string, open = true): 'paid' | 'due' | null {
   if (paymentStatus === 'paid' || paymentStatus === 'refunded') return 'paid'
-  return paymentStatus === 'pending' ? 'due' : null
+  return paymentStatus === 'pending' && open ? 'due' : null
 }
