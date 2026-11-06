@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useId, useRef, useState } from 'react'
-import { CONTENT, type Seller } from '@/lib/content'
+import { CONTENT, type ShopContacts } from '@/lib/content'
 import { formatAmount, type Locale } from '@/lib/i18n'
 import { orderToken } from '@/lib/orders-store'
 import { NO_PROVIDERS, canChooseProvider, type PaymentProviders } from '@/lib/checkout'
@@ -128,8 +128,12 @@ export function PayButton({
   amount?: string
   /** Банк только что отказал: отметить другой способ, если он есть. */
   refused?: boolean
-  /** Телефон и почта магазина — для «оплата проверяется, свяжитесь с магазином». */
-  contacts?: Pick<Seller, 'phone' | 'email'>
+  /**
+   * Контакты магазина — для «оплата проверяется, свяжитесь с магазином» и под
+   * «сменить способ можно через N мин»: той, у кого карты в этой валюте нет,
+   * ждать не обязательно (С-4 сквозной проверки).
+   */
+  contacts?: ShopContacts
   /** Своё сообщение у кнопки появилось или ушло — родитель уберёт свою тревогу. */
   onError?: (shown: boolean) => void
   /** Варианты оплаты страны заказа (пачка 11): в рублях, в долларах, в евро. */
@@ -334,6 +338,9 @@ export function PayButton({
           {error}
         </p>
       ) : null}
+      {/* Сменить вариант пока нельзя (busy) — объяснение выше и живой человек
+          рядом: подождать не обязательно, можно договориться с менеджером. */}
+      {error && held && contacts ? <SellerContacts lang={lang} contacts={contacts} className="mt-4" /> : null}
     </div>
   )
 }
