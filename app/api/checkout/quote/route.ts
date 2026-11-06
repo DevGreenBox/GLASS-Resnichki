@@ -29,6 +29,7 @@ import { promoKindOf } from '@/lib/checkout-pay'
 import { lineName } from '@/lib/catalog'
 import { DEFAULT_LOCALE, LOCALES } from '@/lib/i18n'
 import { staleRefused } from '@/lib/item-refs'
+import { parseForeign } from '@/lib/pay-options'
 
 /** Ответ админки: суммы — строки NUMERIC, чтобы не терять копейки. */
 type AdmikQuote = {
@@ -42,9 +43,17 @@ type AdmikQuote = {
   delivery?: { free?: unknown; cost?: unknown; available?: unknown; calculated?: unknown }
   fulfillable?: unknown
   issues?: { index?: unknown; code?: unknown }[]
+  /**
+   * Итог в валюте иностранных вариантов оплаты (пачка 11, договор —
+   * `totals.foreign`). Суммы у админки лежат прямо в `data`, поэтому читаем и
+   * `data.foreign`, и `data.totals.foreign`.
+   */
+  foreign?: unknown
+  totals?: { foreign?: unknown }
 }
 
 function toQuote(raw: AdmikQuote): Quote {
+  const foreign = parseForeign(raw.totals?.foreign ?? raw.foreign)
   return {
     itemsTotal: money(raw.itemsTotal),
     discountTotal: money(raw.discountTotal),
@@ -83,6 +92,8 @@ function toQuote(raw: AdmikQuote): Quote {
       index: Math.trunc(Number(i.index)) || 0,
       code: typeof i.code === 'string' ? i.code : 'unknown',
     })),
+    // Нет иностранных вариантов — поля нет вовсе: расчёт тот же, что раньше.
+    ...(foreign ? { foreign } : {}),
   }
 }
 

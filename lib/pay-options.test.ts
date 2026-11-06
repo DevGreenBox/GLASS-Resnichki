@@ -1,0 +1,169 @@
+/**
+ * Варианты оплаты покупательницы — в рублях, в долларах, в евро (пачка 11):
+ * разбор ответа админки, суммы в валюте, «без иностранных — как раньше».
+ */
+
+import { describe, it } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  NO_COUNTRY_OPTIONS,
+  RUB_OPTION,
+  choiceShown,
+  foreignCharge,
+  optionCharge,
+  optionOfCurrency,
+  optionUnavailable,
+  optionsFor,
+  paymentLineKind,
+  parseForeign,
+  parseOption,
+  parseOptions,
+  parseOrderPayment,
+  parseRate,
+  pickOption,
+  rateDay,
+  startOption,
+  type PayOption,
+} from './pay-options.ts'
+
+const provider = (v: unknown) => v === 'prodamus' || v === 'tbank'
+const rate = { value: '92.1234', date: '2026-11-06', source: 'cbr' }
+const RUB: PayOption = { id: 'card_rub', currency: 'RUB', provider: 'prodamus' }
+const USD: PayOption = { id: 'card_usd', currency: 'USD', provider: 'prodamus', rate: { value: 92.1234, date: '2026-11-06', source: 'cbr' } }
+const EUR: PayOption = { id: 'card_eur', currency: 'EUR', provider: 'prodamus', rate: { value: 99.5, date: '2026-11-06', source: 'manual' } }
+
+describe('parseOptions: ответ GET /payments/options', () => {
+  it('рубли и валюты по договору, в порядке админки', () => {
+    const got = parseOptions(
+      {
+        options: [
+          { id: 'card_rub', currency: 'RUB', provider: 'prodamus' },
+          { id: 'card_usd', currency: 'USD', provider: 'prodamus', rate },
+          { id: 'card_eur', currency: 'EUR', provider: 'prodamus', rate: { value: 99.5, date: '2026-11-06', source: 'manual' } },
+        ],
+      },
+      provider,
+    )
+    assert.deepEqual(got, [RUB, USD, EUR])
+  })
+  it('иностранный без курса или с курсом не по форме — не показывается', () => {
+    const got = parseOptions(
+      {
+        options: [
+          RUB,
+          { id: 'card_usd', currency: 'USD', provider: 'prodamus' },
+          { id: 'card_eur', currency: 'EUR', provider: 'prodamus', rate: { value: '0', date: '2026-11-06' } },
+        ],
+      },
+      provider,
+    )
+    assert.deepEqual(got, [RUB])
+  })
+  it('мусор, неизвестный провайдер и повтор — пропускаются; не ответ по договору — null', () => {
+    const got = parseOptions(
+      {
+        options: [RUB, RUB, { id: 'USD', currency: 'USD', provider: 'prodamus', rate }, { id: 'card_usd', currency: 'USD', provider: 'paypal', rate }, null],
+      },
+      provider,
+    )
+    assert.deepEqual(got, [RUB])
+    assert.equal(parseOptions({ providers: ['tbank'] }, provider), null)
+    assert.equal(parseOptions(null, provider), null)
+  })
+})
+
+describe('parseRate, parseForeign, parseOrderPayment', () => {
+  it('курс: строка NUMERIC, дата ГГГГ-ММ-ДД, источник ЦБ или магазин', () => {
+    assert.deepEqual(parseRate(rate), USD.rate)
+    assert.deepEqual(parseRate({ value: 99.5, date: '2026-11-06', source: 'manual' }), EUR.rate)
+    assert.equal(parseRate({ value: '92', date: '06.11.2026' }), null)
+    assert.equal(parseRate({ value: 'abc', date: '2026-11-06' }), null)
+  })
+  it('суммы в валюте из расчёта; рубли и мусор — мимо', () => {
+    assert.deepEqual(parseForeign({ USD: { amount: '25.37', rate: '92.1234', date: '2026-11-06', source: 'cbr' }, RUB: { amount: '2300' }, eur: {} }), {
+      USD: { amount: 25.37, rate: USD.rate },
+    })
+    assert.equal(parseForeign({}), undefined)
+    assert.equal(parseForeign(null), undefined)
+  })
+  it('оплата заказа в валюте; рубли — null (страница как раньше)', () => {
+    assert.deepEqual(parseOrderPayment({ currency: 'USD', amount: '25.37', rate }), { currency: 'USD', amount: 25.37, rate: USD.rate })
+    assert.deepEqual(parseOrderPayment({ currency: 'EUR', amount: 23.12 }), { currency: 'EUR', amount: 23.12 })
+    assert.equal(parseOrderPayment({ currency: 'RUB', amount: '2300' }), null)
+    assert.equal(parseOrderPayment(undefined), null)
+  })
+})
+
+describe('выбор варианта', () => {
+  it('без иностранных вариантов блока нет — витрина выглядит, как раньше', () => {
+    assert.equal(choiceShown([]), false)
+    assert.equal(choiceShown([RUB]), false)
+    assert.equal(choiceShown([RUB, USD]), true)
+    assert.equal(choiceShown([RUB, USD, EUR]), true)
+  })
+  it('варианты по стране — как списки способов; нет страны — «остальные страны»', () => {
+    const all = { byCountry: { KZ: [RUB, USD] }, rest: [RUB] }
+    assert.deepEqual(optionsFor(all, 'kz'), [RUB, USD])
+    assert.deepEqual(optionsFor(all, 'AE'), [RUB])
+    assert.deepEqual(optionsFor(NO_COUNTRY_OPTIONS, 'RU'), [])
+  })
+  it('отмечен выбранный, пока он есть, иначе первый; по валюте оплаты заказа — тот же вариант', () => {
+    assert.equal(pickOption([RUB, USD], 'card_usd'), 'card_usd')
+    assert.equal(pickOption([RUB], 'card_usd'), RUB_OPTION)
+    assert.equal(pickOption([], 'card_usd'), '')
+    assert.equal(optionOfCurrency([RUB, USD, EUR], 'EUR'), 'card_eur')
+    assert.equal(optionOfCurrency([RUB, USD], null), 'card_rub')
+    assert.equal(optionOfCurrency([RUB], 'USD'), null)
+  })
+  it('«Оплатить заново»: начинали — вариант валюты оплаты, нет — выбранный на оформлении, нет — первый', () => {
+    assert.equal(startOption([RUB, USD, EUR], 'card_eur', 'card_usd'), 'card_eur')
+    assert.equal(startOption([RUB, USD, EUR], null, 'card_usd'), 'card_usd')
+    assert.equal(startOption([RUB, USD], 'card_eur', 'card_usd'), 'card_usd')
+    assert.equal(startOption([RUB, USD], 'card_eur', 'card_eur'), 'card_rub')
+    assert.equal(startOption([RUB, USD], null, null), 'card_rub')
+  })
+})
+
+describe('parseOption, optionUnavailable: граница ручек', () => {
+  it('вариант по форме уходит всегда, провайдер — из вариантов страны; не по форме — как раньше', () => {
+    assert.deepEqual(parseOption('card_usd', [RUB, USD]), { id: 'card_usd', provider: 'prodamus' })
+    assert.deepEqual(parseOption('card_eur', [RUB, USD]), { id: 'card_eur' })
+    assert.deepEqual(parseOption('card_eur', []), { id: 'card_eur' })
+    for (const bad of [undefined, null, '', 'USD', 'card_USD', 'card_usd ', 42, ['card_usd']]) {
+      assert.equal(parseOption(bad, [RUB, USD]), undefined)
+    }
+  })
+  it('422 option_unavailable — в code или в reason; прочий 422 и иной статус — нет', () => {
+    assert.equal(optionUnavailable({ status: 422, detail: { code: 'option_unavailable' } }), true)
+    assert.equal(optionUnavailable({ status: 422, detail: { code: 'validation_error', reason: 'option_unavailable' } }), true)
+    assert.equal(optionUnavailable({ status: 422, detail: { code: 'validation_error' } }), false)
+    assert.equal(optionUnavailable({ status: 409, detail: { code: 'option_unavailable' } }), false)
+    assert.equal(optionUnavailable({ status: 422 }), false)
+  })
+})
+
+describe('суммы в валюте', () => {
+  it('рубли / курс, округление вверх до цента — как у админки', () => {
+    assert.equal(foreignCharge(2300, 92.1234), 24.97)
+    assert.equal(foreignCharge(9200, 92), 100)
+    assert.equal(foreignCharge(9201, 92), 100.02)
+    assert.equal(foreignCharge(0.3, 0.1), 3)
+  })
+  it('сумма варианта — из расчёта, а без него — по курсу варианта; рубли — итог', () => {
+    const foreign = { USD: { amount: 25.37, rate: USD.rate! } }
+    assert.deepEqual(optionCharge(USD, 2300, foreign), { amount: 25.37, currency: 'USD', rate: USD.rate })
+    assert.deepEqual(optionCharge(EUR, 2300), { amount: 23.12, currency: 'EUR', rate: EUR.rate })
+    assert.deepEqual(optionCharge(RUB, 2300, foreign), { amount: 2300, currency: 'RUB' })
+    assert.equal(optionCharge({ id: 'card_usd', currency: 'USD', provider: 'prodamus' }, 2300), null)
+  })
+  it('дата курса — ДД.ММ', () => {
+    assert.equal(rateDay('2026-11-06'), '06.11')
+  })
+  it('строка об оплате в валюте: пришли деньги — «Оплачено», ждём банк — «К оплате», отказ — нет', () => {
+    assert.equal(paymentLineKind('paid'), 'paid')
+    assert.equal(paymentLineKind('refunded'), 'paid')
+    assert.equal(paymentLineKind('pending'), 'due')
+    assert.equal(paymentLineKind('failed'), null)
+    assert.equal(paymentLineKind(''), null)
+  })
+})

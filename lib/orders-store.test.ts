@@ -11,6 +11,7 @@ import {
   browserOrders,
   orderCountry,
   orderLang,
+  orderOption,
   orderToken,
   pickOrders,
   pickRecent,
@@ -119,6 +120,22 @@ describe('orders-store', () => {
     assert.equal(orderLang('GLS-2026-000111'), null)
     data.set('glass.orders.v1', JSON.stringify([{ number: 'GLS-2026-000112', token: 'tok-112', at: 1, lang: 'de' }]))
     assert.equal(orderLang('GLS-2026-000112'), null)
+  })
+
+  it('вариант оплаты с оформления хранится рядом с ключом; ссылка из письма его не стирает (пачка 11)', () => {
+    fakeStorage()
+    saveOrder('GLS-2026-000113', 'tok-113', 'KZ', 'ru', 'card_usd')
+    saveOrder('GLS-2026-000113', 'tok-113')
+    assert.equal(orderOption('GLS-2026-000113'), 'card_usd')
+  })
+
+  it('хранилище запрещено — вариант держит память; не по форме — варианта нет', () => {
+    denyStorage()
+    saveOrder('GLS-2026-000114', 'tok-114', 'RU', 'en', 'card_eur')
+    assert.equal(orderOption('GLS-2026-000114'), 'card_eur')
+    saveOrder('GLS-2026-000115', 'tok-115', 'RU', 'en', 'USD')
+    assert.equal(orderOption('GLS-2026-000115'), null)
+    assert.equal(orderOption('GLS-2026-000116'), null)
   })
 
   it('пустой номер или ключ не сохраняются', () => {

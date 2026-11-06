@@ -272,6 +272,14 @@ describe('paymentInitRequest: куда просить ссылку', () => {
     assert.equal('country' in paymentInitRequest(base, 'prodamus').body, false)
     assert.equal('country' in paymentInitRequest(base, 'prodamus', undefined).body, false)
   })
+  it('вариант оплаты (пачка 11) уходит полем option, и провайдера тогда решает админка', () => {
+    const req = paymentInitRequest(base, 'prodamus', 'KZ', 'card_usd')
+    assert.equal(req.path, '/payments/init')
+    assert.equal(req.body.option, 'card_usd')
+    assert.equal(req.body.country, 'KZ')
+    assert.equal('provider' in req.body, false)
+    assert.equal('option' in paymentInitRequest(base, 'prodamus', 'KZ').body, false)
+  })
 })
 
 describe('paymentCountry: страна покупателя для списка способов и выдачи ссылки', () => {
@@ -362,6 +370,10 @@ describe('payFailure: отказ выдать ссылку → что сказа
   it('422 — другой способ, только если есть из чего выбрать', () => {
     assert.deepEqual(payFailure(422, { error: 'invalid' }, true), { kind: 'method' })
     assert.deepEqual(payFailure(422, { error: 'invalid' }, false), { kind: 'pay' })
+  })
+  it('вариант оплаты недоступен (пачка 11) — «выберите другой вариант», есть выбор или нет', () => {
+    assert.deepEqual(payFailure(422, { error: 'option' }, true), { kind: 'option' })
+    assert.deepEqual(payFailure(422, { error: 'option' }, false), { kind: 'option' })
   })
   it('сеть и прочее — общая ошибка', () => {
     assert.deepEqual(payFailure(502, { error: 'upstream' }, true), { kind: 'pay' })

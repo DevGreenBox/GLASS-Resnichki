@@ -13,6 +13,7 @@
 import { admik, failJson, money, okJson, overLimit } from '@/lib/admik'
 import { isProviderCode, type OrderState } from '@/lib/checkout'
 import { lineName } from '@/lib/catalog'
+import { parseOrderPayment } from '@/lib/pay-options'
 
 export const dynamic = 'force-dynamic'
 
@@ -35,6 +36,15 @@ type AdmikOrderState = {
   delivery?: { type?: unknown; city?: unknown; track?: unknown }
   items?: { name?: unknown; sku?: unknown; qty?: unknown; unitPrice?: unknown; lineTotal?: unknown; isGift?: unknown }[]
   createdAt?: unknown
+  /**
+   * Оплата в валюте (пачка 11, договор: «у оплаты — `currency`, `amount`»):
+   * объект `payment` или плоские `paymentCurrency`, `paymentAmount`,
+   * `paymentRate` — как отдаст админка; рубли — полей нет.
+   */
+  payment?: { currency?: unknown; amount?: unknown; rate?: unknown }
+  paymentCurrency?: unknown
+  paymentAmount?: unknown
+  paymentRate?: unknown
 }
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '')
@@ -97,5 +107,9 @@ export async function GET(
     })),
     createdAt: text(raw.createdAt),
   }
+  const payment = parseOrderPayment(
+    raw.payment ?? { currency: raw.paymentCurrency, amount: raw.paymentAmount, rate: raw.paymentRate },
+  )
+  if (payment) state.payment = payment
   return okJson(state)
 }

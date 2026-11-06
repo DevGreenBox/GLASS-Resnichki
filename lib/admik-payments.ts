@@ -52,6 +52,7 @@ import { paymentCountry } from './checkout-pay'
 import { servedOnline } from './checkout-delivery'
 import { COUNTRIES } from './i18n'
 import { RefreshCache } from './ttl-cache'
+import { parseOptions, type CountryOptions, type PayOption } from './pay-options'
 
 if (typeof window !== 'undefined') {
   throw new Error('lib/admik-payments: серверный модуль не должен попадать в браузер')
@@ -127,5 +128,47 @@ export const getPaymentProviders = cache(async (country?: string): Promise<Payme
 export async function getCountryProviders(): Promise<CountryProviders> {
   const codes = COUNTRIES.map((c) => c.code).filter(servedOnline)
   const [rest, ...lists] = await Promise.all([getPaymentProviders(), ...codes.map((c) => getPaymentProviders(c))])
+  return { byCountry: Object.fromEntries(codes.map((c, i) => [c, lists[i]])), rest }
+}
+
+/* ─── Варианты оплаты: в рублях, в долларах, в евро (пачка 11) ──────────────
+
+   `GET /payments/options?country=XX` (договор — 11-vybor-oplaty.md): чем
+   платить, выбирает покупательница — картой российского банка в рублях или
+   иностранной картой в долларах или евро; иностранные варианты админка
+   присылает, только когда они включены и курс известен (lib/pay-options).
+   Память та же, что у списков способов: минута на страну, одно обновление на
+   страну, при сбое — прежний ответ. Ручки нет (404: админка старее пачки 11)
+   — пустой список, и он тоже запоминается на минуту: витрина выглядит, как
+   раньше, и не спрашивает админку о том, чего та не умеет, на каждой отрисовке. */
+
+const OPTIONS_MEMO = Symbol.for('glass.payment-options')
+
+function optionsMemo(): RefreshCache<PayOption[]> {
+  const g = globalThis as { [OPTIONS_MEMO]?: RefreshCache<PayOption[]> }
+  return (g[OPTIONS_MEMO] ??= new RefreshCache<PayOption[]>(TTL_MS, RETRY_MS, Date.now, (key, ageMs) =>
+    console.warn(
+      `[admik] /payments/options${key ? `?country=${key}` : ''}: варианты не обновились — отдаём прежние (${Math.round(ageMs / 1000)} с), повтор через ${RETRY_MS / 1000} с`,
+    ),
+  ))
+}
+
+/** Ответ админки → варианты; 404 — вариантов нет (пусто, запоминается); сбой и мусор — `undefined`. */
+async function fetchOptions(code: string | undefined): Promise<PayOption[] | undefined> {
+  const res = await admik<unknown>(`/payments/options${code ? `?country=${code}` : ''}`, { timeoutMs: TIMEOUT_MS })
+  if (!res.ok) return res.status === 404 ? [] : undefined
+  return parseOptions(res.data, isProviderCode) ?? undefined
+}
+
+/** Варианты оплаты для покупательницы из `country`; неизвестны — пусто (витрина как раньше). */
+export const getPaymentOptions = cache(async (country?: string): Promise<PayOption[]> => {
+  const code = paymentCountry(country)
+  return (await optionsMemo().load(code ?? '', () => fetchOptions(code))) ?? []
+})
+
+/** Варианты всех стран оформления на сайте и без страны — для оформления и «Оплатить заново». */
+export async function getCountryOptions(): Promise<CountryOptions> {
+  const codes = COUNTRIES.map((c) => c.code).filter(servedOnline)
+  const [rest, ...lists] = await Promise.all([getPaymentOptions(), ...codes.map((c) => getPaymentOptions(c))])
   return { byCountry: Object.fromEntries(codes.map((c, i) => [c, lists[i]])), rest }
 }
