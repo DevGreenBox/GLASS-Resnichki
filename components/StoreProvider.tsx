@@ -1,7 +1,16 @@
 'use client'
 
 import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
-import { COUNTRIES, CURRENCIES, type Currency, type Locale, pickCountry, shownPrice } from '@/lib/i18n'
+import {
+  COUNTRIES,
+  CURRENCIES,
+  NO_RATES,
+  type Currency,
+  type Locale,
+  type ShopRates,
+  pickCountry,
+  shownPrice,
+} from '@/lib/i18n'
 import { useCatalog } from '@/components/CatalogProvider'
 import { STORE_KEY, dropSent, parseStore, rereadStore, type StoreSignal } from '@/lib/store-sync'
 import { storedPromo } from '@/lib/checkout-pay'
@@ -71,6 +80,12 @@ type Store = {
    * строка.
    */
   price: (rub: number) => string
+  /**
+   * Курсы админки (`GET /payments/options` → `rates`, сквозная проверка сдачи,
+   * С-1): по ним — цены, итог корзины и фильтр цены; курса валюты нет —
+   * запасной, и подпись «ориентировочно» (lib/i18n, `rateKind`).
+   */
+  rates: ShopRates
   count: number
   /** Растёт при каждом добавлении. Нужен, чтобы счётчик в шапке отозвался. */
   addedAt: number
@@ -89,7 +104,16 @@ function youngFor(listTtl: number): { now: number; ms: number } {
   return { now: Date.now(), ms: (listTtl + 60) * 1000 }
 }
 
-export function StoreProvider({ locale, children }: { locale: Locale; children: React.ReactNode }) {
+export function StoreProvider({
+  locale,
+  rates = NO_RATES,
+  children,
+}: {
+  locale: Locale
+  /** Курсы валют из админки; страница их читает на сервере (lib/admik-rates). */
+  rates?: ShopRates
+  children: React.ReactNode
+}) {
   /* Каталог нужен при чтении хранилища: строки, которым больше нечего
      соответствовать, выбрасываются. Когда админка не ответила, каталога у нас
      нет — и чистить нечем: иначе первая же недоступность админки опустошила бы
@@ -378,12 +402,13 @@ export function StoreProvider({ locale, children }: { locale: Locale; children: 
       // Цена 0 — в админке её не проставили. Показывать «0 ₽» — врать
       // покупателю, а рамка «— ЦЕНА —» — пометка для заказчика: цены просто
       // нет. Такой товар витрина и не продаёт (`admik-catalog`).
-      price: (rub: number) => (rub > 0 ? shownPrice(rub, currency, locale) : ''),
+      price: (rub: number) => (rub > 0 ? shownPrice(rub, currency, locale, rates) : ''),
+      rates,
       count: cart.reduce((n, l) => n + l.qty, 0),
       addedAt,
       ready,
     }),
-    [cart, favorites, currency, country, promo, add, setQty, remove, clear, toggleFavorite, setCountry, applyPromo, locale, ready, addedAt, regionAsked],
+    [cart, favorites, currency, country, promo, add, setQty, remove, clear, toggleFavorite, setCountry, applyPromo, locale, ready, addedAt, regionAsked, rates],
   )
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>

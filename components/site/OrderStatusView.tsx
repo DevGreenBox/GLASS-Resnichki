@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { CONTENT, type ShopContacts } from '@/lib/content'
-import { INTL_LOCALE, chargeAmounts, formatAmount, type Locale } from '@/lib/i18n'
+import { INTL_LOCALE, approxKey, chargeAmounts, formatAmount, rateKind, type Locale } from '@/lib/i18n'
 import { useStore } from '@/components/StoreProvider'
 import { orderCountry, orderLang, orderOption, orderToken, saveOrder } from '@/lib/orders-store'
 import type { ApiErrorCode, CountryProviders, OrderState } from '@/lib/checkout'
@@ -134,7 +134,7 @@ export function OrderStatusView({
 }) {
   const t = CONTENT[lang]
   const s = t.checkout.status
-  const { currency } = useStore()
+  const { currency, rates } = useStore()
   const router = useRouter()
   const pathname = usePathname()
   const params = useSearchParams()
@@ -280,7 +280,7 @@ export function OrderStatusView({
 
   // Суммы заказа — в его валюте, как пришли из админки, без пересчёта.
   const money = (value: number, orderCurrency: string) => formatAmount(value, orderCurrency, lang)
-  const total = state.kind === 'ok' ? chargeAmounts(state.order.grandTotal, state.order.currency, currency, lang) : null
+  const total = state.kind === 'ok' ? chargeAmounts(state.order.grandTotal, state.order.currency, currency, lang, rates) : null
   // Справочная сумма — только у заказа, который ждёт оплаты: у оплаченного
   // она лишь «менялась» бы вместе с валютой в шапке, у проверяемого деньги
   // уже пришли. Оплата в валюте (пачка 11) — своей строкой: «Оплачено: 25,37 $
@@ -551,7 +551,7 @@ export function OrderStatusView({
                   справочно и кто пересчитает рубли. */}
               {approx ? (
                 <>
-                  <p className="t-label t-muted pt-2 text-end">{t.checkout.approx.replace('{sum}', approx)}</p>
+                  <p className="t-label t-muted pt-2 text-end">{t.checkout[approxKey(rateKind(currency, rates))].replace('{sum}', approx)}</p>
                   <p className="t-label t-muted pt-2">{t.checkout.currencyNote.replace('{cur}', currency)}</p>
                 </>
               ) : null}

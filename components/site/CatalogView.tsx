@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { CONTENT } from '@/lib/content'
-import { RATES, plural, type Locale, formatLength } from '@/lib/i18n'
+import { plural, rateMult, type Locale, formatLength } from '@/lib/i18n'
 import { CATEGORIES, type Variant } from '@/lib/catalog'
 import { useCatalog } from '@/components/CatalogProvider'
 import { useStore } from '@/components/StoreProvider'
@@ -63,7 +63,7 @@ export function CatalogView({ lang }: { lang: Locale }) {
   const sp = useSearchParams()
   const qs = sp.toString()
   const { products, ok } = useCatalog()
-  const { currency } = useStore()
+  const { currency, rates } = useStore()
   const sheet = useRef<HTMLDialogElement>(null)
 
   /* Значения фильтров и границы цены считаются из того, что сейчас в каталоге
@@ -205,7 +205,7 @@ export function CatalogView({ lang }: { lang: Locale }) {
      В URL диапазон всегда в рублях — базовой валюте прайса, иначе ссылка
      значила бы разное у покупателя в Москве и в Дубае. В поле показываем
      пересчёт, курс тот же, что у цен. */
-  const rate = RATES[currency]
+  const rate = rateMult(currency, rates)
   const toView = (rub: number) => Math.round(rub * rate)
   const toRub = (view: number) => Math.round(view / rate)
 

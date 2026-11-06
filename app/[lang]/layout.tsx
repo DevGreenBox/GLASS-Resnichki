@@ -5,6 +5,7 @@ import { notFound } from 'next/navigation'
 import { CONTENT } from '@/lib/content'
 import { DIR, LOCALES, isLocale } from '@/lib/i18n'
 import { getCatalog } from '@/lib/admik-catalog'
+import { getShopRates } from '@/lib/admik-rates'
 import { Reveal } from '@/components/Reveal'
 import { CatalogProvider } from '@/components/CatalogProvider'
 import { StoreProvider } from '@/components/StoreProvider'
@@ -111,7 +112,9 @@ export default async function RootLayout({
      корзина и избранное сверяют с ним свои строки, и живут они в макете. На
      одной отрисовке это один сбор каталога (`cache`), а между отрисовками —
      кэш запросов, поэтому страница не ходит в админку на каждый переход. */
-  const catalog = await getCatalog(lang)
+  // Курсы валют админки — вместе с каталогом (С-1 сквозной проверки): цены в $,
+  // €, AED и тенге по ним сходятся с суммой к оплате.
+  const [catalog, rates] = await Promise.all([getCatalog(lang), getShopRates()])
 
   return (
     <html
@@ -146,7 +149,7 @@ export default async function RootLayout({
           the finish review, the verdict, and DESIGN.md
         */}
         <CatalogProvider products={catalog.products} ok={catalog.ok} complete={catalog.complete} unread={catalog.unread} listTtl={catalog.listTtl}>
-          <StoreProvider locale={lang}>
+          <StoreProvider locale={lang} rates={rates}>
             {children}
             <RegionGate lang={lang} />
           </StoreProvider>

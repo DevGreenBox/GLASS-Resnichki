@@ -7,7 +7,9 @@ import { CONTENT } from '@/lib/content'
 import {
   COUNTRIES,
   SHOP_CURRENCY,
+  approxKey,
   chargeAmounts,
+  rateKind,
   formatAmount,
   formatLength,
   type Locale,
@@ -71,7 +73,7 @@ export function CartView({ lang }: { lang: Locale }) {
   // Тексты промокода общие с оформлением: причины отказа, «Считаем…», сбой.
   const co = t.checkout
   const { products, ok, complete } = useCatalog()
-  const { cart, setQty, remove, add, promo, applyPromo, clearPromo, price, currency, country, setCountry, ready } =
+  const { cart, setQty, remove, add, promo, applyPromo, clearPromo, price, currency, country, setCountry, ready, rates } =
     useStore()
   // Удаление обратимо: диалог подтверждения на каждый товар раздражает,
   // а необратимое удаление в один клик — потерянный заказ.
@@ -238,7 +240,7 @@ export function CartView({ lang }: { lang: Locale }) {
   const total = subtotal - discount
   // Сводка — в рублях, как спишет банк; под итогом — справочно в валюте витрины.
   const rub = (value: number) => formatAmount(value, SHOP_CURRENCY, lang)
-  const { charge, approx } = chargeAmounts(total, SHOP_CURRENCY, currency, lang)
+  const { charge, approx } = chargeAmounts(total, SHOP_CURRENCY, currency, lang, rates)
   // Под итогом: «банк спишет рубли» — только где оплата на сайте; в страну
   // через менеджера сумму и способ оплаты называет он (`totalNote`).
   const note = totalNote(country, currency !== SHOP_CURRENCY)
@@ -571,7 +573,7 @@ export function CartView({ lang }: { lang: Locale }) {
             {/* Цены на витрине не в рублях: итог выше — рубли, которые спишет
                 банк, здесь — та же сумма справочно, и кто пересчитает рубли. */}
             {approx && !priceless && !counting ? (
-              <p className="t-label t-muted pt-2 text-end">{co.approx.replace('{sum}', approx)}</p>
+              <p className="t-label t-muted pt-2 text-end">{co[approxKey(rateKind(currency, rates))].replace('{sum}', approx)}</p>
             ) : null}
             {note === 'manager' ? (
               <p className="t-label t-muted pt-2">{co.managerNote}</p>

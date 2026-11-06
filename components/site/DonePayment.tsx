@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { CONTENT, type ShopContacts } from '@/lib/content'
-import { chargeAmounts, type Locale } from '@/lib/i18n'
+import { approxKey, chargeAmounts, rateKind, type Locale } from '@/lib/i18n'
 import { useStore } from '@/components/StoreProvider'
 import { orderCountry, orderOption, orderToken } from '@/lib/orders-store'
 import { NO_COUNTRY_PROVIDERS, isPayable, type CountryProviders, type OrderState } from '@/lib/checkout'
@@ -123,7 +123,7 @@ export function DonePayment({
 }) {
   const p = CONTENT[lang].checkout.pay
   const d = CONTENT[lang].checkout.done
-  const { currency, ready } = useStore()
+  const { currency, ready, rates } = useStore()
   const [order, setOrder] = useState<OrderState | null>(null)
   /** Лежит ли в браузере ключ к заказу; показываем после `ready` — до него разметка серверная. */
   const [keyHere] = useState(() => (typeof window === 'undefined' ? null : orderToken(number) !== null))
@@ -202,7 +202,7 @@ export function DonePayment({
   const cancelled = situation?.kind === 'closed' ? situation.closed : null
   // Сумма заказа без пересчёта; справочная — только пока заказ ждёт оплаты
   // (у проверяемого деньги уже пришли: пересчитывать нечего).
-  const total = order ? chargeAmounts(order.grandTotal, order.currency, currency, lang) : null
+  const total = order ? chargeAmounts(order.grandTotal, order.currency, currency, lang, rates) : null
   // Оплата в валюте (пачка 11) — своей строкой. Тогда, как и при выборе
   // варианта у кнопки (суммы — под вариантами), «≈ в валюте витрины» и «банк
   // спишет рубли» не к месту.
@@ -304,7 +304,7 @@ export function DonePayment({
           {paidLine ? <p className="t-label pt-2 max-w-xl">{paidLine}</p> : null}
           {approx ? (
             <>
-              <p className="t-label t-muted pt-2">{CONTENT[lang].checkout.approx.replace('{sum}', approx)}</p>
+              <p className="t-label t-muted pt-2">{CONTENT[lang].checkout[approxKey(rateKind(currency, rates))].replace('{sum}', approx)}</p>
               <p className="t-label t-muted max-w-xl pt-2">
                 {CONTENT[lang].checkout.currencyNote.replace('{cur}', currency)}
               </p>

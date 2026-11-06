@@ -125,3 +125,14 @@ describe('Телефон на оформлении: подпись называ�
     })
   }
 })
+
+describe('Справочная сумма подписана честно (сквозная проверка сдачи, С-1)', () => {
+  for (const lang of LOCALES) {
+    it(`${lang}: по курсу ЦБ, по курсу магазина, ориентировочно — три подписи с {sum}`, () => {
+      const c = CONTENT[lang].checkout
+      for (const text of [c.approx, c.approxCbr, c.approxRough]) assert.match(text, /\{sum\}/)
+      assert.doesNotMatch(c.approxRough, /курсу магазина|shop’s rate|سعر المتجر/)
+      assert.match(c.approxRough, /ориентировочно|approximate|تقريب/)
+    })
+  }
+})

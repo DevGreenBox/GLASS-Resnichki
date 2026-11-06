@@ -9,7 +9,9 @@ import { CONTENT, providerText, type ShopContacts } from '@/lib/content'
 import {
   COUNTRIES,
   SHOP_CURRENCY,
+  approxKey,
   chargeAmounts,
+  rateKind,
   countryTo,
   formatAmount,
   formatLength,
@@ -173,7 +175,7 @@ export function CheckoutView({
   const t = CONTENT[lang]
   const c = t.checkout
   const router = useRouter()
-  const { cart, promo, applyPromo, clearPromo, currency, country, setCountry, ready, clear, remove } = useStore()
+  const { cart, promo, applyPromo, clearPromo, currency, country, setCountry, ready, clear, remove, rates } = useStore()
   // Каталог — языка этой страницы, из провайдера. Раньше оформление читало
   // общий для всего сервера массив, который каждая отрисовка перезаписывала
   // каталогом своего языка: при одновременных /ru/checkout и /en/… названия
@@ -635,7 +637,7 @@ export function CheckoutView({
    */
   const money = (value: number) => formatAmount(value, quote?.currency ?? SHOP_CURRENCY, lang)
   // Итог на текущий выбор — сумма списания и справочная в валюте витрины.
-  const totalLine = fresh ? chargeAmounts(fresh.grandTotal, fresh.currency, currency, lang) : null
+  const totalLine = fresh ? chargeAmounts(fresh.grandTotal, fresh.currency, currency, lang, rates) : null
   // Выбран вариант в валюте — банк спишет её, а не рубли: сумма из расчёта
   // (`totals.foreign`), её нет — по курсу варианта тем же правилом, что у
   // админки. Тогда «≈ в валюте витрины» и «банк спишет рубли» не к месту.
@@ -1762,7 +1764,7 @@ export function CheckoutView({
               </>
             ) : null}
             {totalLine?.approx && !inCurrency ? (
-              <p className="t-label t-muted pt-2 text-end">{c.approx.replace('{sum}', totalLine.approx)}</p>
+              <p className="t-label t-muted pt-2 text-end">{c[approxKey(rateKind(currency, rates))].replace('{sum}', totalLine.approx)}</p>
             ) : null}
             {note === 'manager' ? (
               <p className="t-label t-muted pt-2">{c.managerNote}</p>

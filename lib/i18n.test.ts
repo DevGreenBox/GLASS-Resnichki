@@ -26,7 +26,14 @@ import {
   pageHref,
   preferredLocale,
   shownPrice,
+  approxKey,
+  convertRub,
+  parseShopRates,
+  rateKind,
+  rateMult,
+  RATES,
 } from './i18n.ts'
+import { foreignCharge } from './pay-options.ts'
 
 describe('shownPrice: цена прайса в валюте витрины', () => {
   it('в рублях — как есть, без «≈»: это и есть сумма списания', () => {
@@ -231,5 +238,51 @@ describe('«Другая страна» в выборе страны (пачка
       assert.notEqual(pickCountry('he-IL', lang), OTHER_COUNTRY)
       assert.notEqual(pickCountry('de-OTHER', lang), OTHER_COUNTRY)
     }
+  })
+})
+
+describe('Курсы витрины из админки (сквозная проверка сдачи, С-1): цена на карточке сходится с суммой к оплате', () => {
+  const rates = parseShopRates({
+    USD: { value: '82.1400', date: '2026-11-07', source: 'cbr' },
+    EUR: { value: '95.00', date: '2026-11-07', source: 'manual' },
+    AED: { value: '22.3650', date: '2026-11-07', source: 'cbr' },
+    XXX: { value: '1', date: '2026-11-07', source: 'cbr' },
+    KZT: { value: 'мусор', date: '2026-11-07', source: 'cbr' },
+    BYN: { value: '27.5', date: 'вчера', source: 'cbr' },
+  })
+  it('разбор: только валюты витрины с курсом и датой по форме; источник — cbr или manual', () => {
+    assert.deepEqual(Object.keys(rates).sort(), ['AED', 'EUR', 'USD'])
+    assert.deepEqual(rates.USD, { value: 82.14, date: '2026-11-07', source: 'cbr' })
+    assert.equal(rates.EUR?.source, 'manual')
+    assert.deepEqual(parseShopRates(null), {})
+    assert.deepEqual(parseShopRates([1, 2]), {})
+  })
+  it('пересчёт по курсу админки — тем же правилом, что сумма к оплате (вверх до цента)', () => {
+    assert.equal(convertRub(890, 'USD', rates), foreignCharge(890, 82.14))
+    assert.equal(convertRub(890, 'USD', rates), 10.84)
+    assert.equal(convertRub(1640, 'EUR', rates), foreignCharge(1640, 95))
+    assert.equal(formatPrice(890, 'USD', 'en', rates), '$10.84')
+    const shown = shownPrice(890, 'USD', 'en', rates)
+    assert.ok(shown.startsWith('≈') && shown.endsWith('$10.84'), shown)
+  })
+  it('курса в админке нет — запасной зашитый; подпись — «ориентировочно», а не «по курсу магазина»', () => {
+    assert.equal(convertRub(1000, 'KZT', rates), 1000 * RATES.KZT)
+    assert.equal(rateKind('KZT', rates), 'rough')
+    assert.equal(rateKind('USD', rates), 'cbr')
+    assert.equal(rateKind('EUR', rates), 'manual')
+    assert.equal(rateKind('RUB', rates), null)
+    assert.equal(approxKey('rough'), 'approxRough')
+    assert.equal(approxKey('cbr'), 'approxCbr')
+    assert.equal(approxKey('manual'), 'approx')
+    // Без курсов вовсе — как раньше, по зашитым.
+    assert.equal(formatPrice(1290, 'AED', 'ru'), formatPrice(1290, 'AED', 'ru', {}))
+  })
+  it('множитель для фильтра цены — тот же курс', () => {
+    assert.equal(rateMult('USD', rates), 1 / 82.14)
+    assert.equal(rateMult('KZT', rates), RATES.KZT)
+    assert.equal(rateMult('RUB', rates), 1)
+  })
+  it('справочная сумма у итога — по курсу админки', () => {
+    assert.equal(chargeAmounts(1640, 'RUB', 'USD', 'ru', rates).approx, shownPrice(1640, 'USD', 'ru', rates))
   })
 })

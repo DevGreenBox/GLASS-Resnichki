@@ -6,6 +6,8 @@
  * описывает витрину ОАЭ, а арабская версия — это именно она.
  */
 
+import { foreignCharge } from './pay-options.ts'
+
 export const LOCALES = ['ru', 'en', 'ar'] as const
 export type Locale = (typeof LOCALES)[number]
 export const DEFAULT_LOCALE: Locale = 'ru'
@@ -27,8 +29,11 @@ export const CURRENCIES = ['RUB', 'BYN', 'USD', 'EUR', 'KZT', 'AED'] as const
 export type Currency = (typeof CURRENCIES)[number]
 
 /**
- * Курсы — демонстрационные и намеренно зафиксированы.
- * Реальные тянутся из бэкенда: одна точка подстановки — `RATES`.
+ * Курсы — ЗАПАСНЫЕ: витрина считает цены по курсам админки (`ShopRates`,
+ * `GET /payments/options` → `rates`, сквозная проверка сдачи, С-1), а эти —
+ * только когда курса валюты там нет (админка старее или курс неизвестен).
+ * Тогда справочная сумма подписана «ориентировочно» (`rateKind` → `rough`),
+ * а не «по курсу магазина».
  *
  * Белорусский рубль поставлен по курсу ЦБ на 21.10.2026 (27,74 ₽ за 1 BYN),
  * остальные пришли из первой вёрстки и с тех пор разошлись с жизнью на
@@ -48,6 +53,62 @@ export const RATES: Record<Currency, number> = {
 }
 
 /**
+ * Курс валюты из админки (`GET /payments/options` → `rates`): сколько рублей
+ * за единицу валюты, на какую дату и чей — ЦБ (`cbr`) или ручной магазина
+ * (`manual`, вкладка «Курсы валют»). Тем же курсом админка считает сумму к
+ * оплате в валюте — поэтому цена на карточке, в корзине и в шапке с ней
+ * сходится.
+ */
+export type ShopRate = { value: number; date: string; source: 'cbr' | 'manual' }
+export type ShopRates = Readonly<Partial<Record<Currency, ShopRate>>>
+export const NO_RATES: ShopRates = Object.freeze({})
+
+/** Ответ админки → курсы валют витрины; не по форме — валюты нет (запасной курс). */
+export function parseShopRates(raw: unknown): ShopRates {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return NO_RATES
+  const out: Partial<Record<Currency, ShopRate>> = {}
+  for (const cur of CURRENCIES) {
+    if (cur === 'RUB' || !Object.hasOwn(raw, cur)) continue
+    const r = (raw as Record<string, unknown>)[cur] as { value?: unknown; date?: unknown; source?: unknown } | null
+    const n = typeof r?.value === 'number' ? r.value : typeof r?.value === 'string' && r.value.trim() ? Number(r.value) : NaN
+    if (!Number.isFinite(n) || n <= 0 || typeof r?.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(r.date)) continue
+    out[cur] = { value: n, date: r.date, source: r.source === 'manual' ? 'manual' : 'cbr' }
+  }
+  return out
+}
+
+/** Чей курс у валюты витрины: ЦБ, магазина или запасной (`rough`); рубли и незнакомая — `null`. */
+export type RateKind = 'cbr' | 'manual' | 'rough'
+export function rateKind(currency: string, rates: ShopRates = NO_RATES): RateKind | null {
+  if (currency === SHOP_CURRENCY || !Object.hasOwn(RATES, currency)) return null
+  return rates[currency as Currency]?.source ?? 'rough'
+}
+
+/** Подпись справочной суммы в словаре оформления — по чьему курсу она посчитана. */
+export function approxKey(kind: RateKind | null): 'approx' | 'approxCbr' | 'approxRough' {
+  return kind === 'cbr' ? 'approxCbr' : kind === 'manual' ? 'approx' : 'approxRough'
+}
+
+/**
+ * Рубли → валюта витрины. По курсу админки — тем же правилом, что сумма к
+ * оплате (рубли / курс, вверх до цента, `foreignCharge`); в тенге — вверх до
+ * целого. Курса нет — по запасному `RATES`, как раньше.
+ */
+export function convertRub(rub: number, currency: Currency, rates: ShopRates = NO_RATES): number {
+  if (currency === 'RUB') return rub
+  const r = rates[currency]
+  if (r) return currency === 'KZT' ? Math.ceil(rub / r.value - 1e-9) : foreignCharge(rub, r.value)
+  return rub * RATES[currency]
+}
+
+/** Сколько единиц валюты за рубль — для пересчёта границ фильтра цены. */
+export function rateMult(currency: Currency, rates: ShopRates = NO_RATES): number {
+  if (currency === 'RUB') return 1
+  const r = rates[currency]
+  return r ? 1 / r.value : RATES[currency]
+}
+
+/**
  * Локаль форматирования — из выбранного языка, а не из валюты.
  * Экспортируется, чтобы дата заказа и суммы считались по одной и той же
  * локали: два списка языков разъехались бы на первой же правке.
@@ -59,12 +120,12 @@ export const INTL_LOCALE: Record<Locale, string> = { ru: 'ru-RU', en: 'en-US', a
  * Intl сам ставит символ, разделители и позицию знака под язык — в арабской
  * версии это важнее всего, там порядок другой.
  */
-export function formatPrice(rub: number, currency: Currency, locale: Locale): string {
+export function formatPrice(rub: number, currency: Currency, locale: Locale, rates: ShopRates = NO_RATES): string {
   // Валюта приходит из хранилища браузера, а там бывает что угодно: валюта,
   // снятая с витрины, или пустая строка. Курса к ней нет — цена была `NaN`, а
   // пустой код ронял отрисовку (`RangeError`, аудит E-13). Такая — в рублях.
   const cur: Currency = Object.hasOwn(RATES, currency) ? currency : 'RUB'
-  const value = rub * RATES[cur]
+  const value = convertRub(rub, cur, rates)
   return new Intl.NumberFormat(INTL_LOCALE[locale], {
     style: 'currency',
     currency: cur,
@@ -103,8 +164,8 @@ export const SHOP_CURRENCY = 'RUB'
  * Между «≈» и числом — неразрывный пробел: знак не должен уезжать на другую
  * строку от суммы, к которой относится.
  */
-export function shownPrice(rub: number, currency: Currency, locale: Locale): string {
-  const value = formatPrice(rub, currency, locale)
+export function shownPrice(rub: number, currency: Currency, locale: Locale, rates: ShopRates = NO_RATES): string {
+  const value = formatPrice(rub, currency, locale, rates)
   // Валюта без курса (`formatPrice` показал её в рублях) — без «≈»: это рубли.
   return currency === SHOP_CURRENCY || !Object.hasOwn(RATES, currency) ? value :`≈ ${value}`
 }
@@ -125,10 +186,11 @@ export function chargeAmounts(
   valueCurrency: string,
   shown: Currency,
   locale: Locale,
+  rates: ShopRates = NO_RATES,
 ): { charge: string; approx: string | null } {
   return {
     charge: formatAmount(value, valueCurrency, locale),
-    approx: valueCurrency === SHOP_CURRENCY && shown !== SHOP_CURRENCY ? shownPrice(value, shown, locale) : null,
+    approx: valueCurrency === SHOP_CURRENCY && shown !== SHOP_CURRENCY ? shownPrice(value, shown, locale, rates) : null,
   }
 }
 
