@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ShopContacts } from '@/lib/content'
 import { CONTENT } from '@/lib/content'
 import { OTHER_COUNTRY, type Locale } from '@/lib/i18n'
@@ -86,6 +86,11 @@ export function ManagerOrderForm({
   /** Поле, которое не прошло проверку (в браузере или в ручке). */
   const [bad, setBad] = useState<ManagerField | null>(null)
   const inflight = useRef<AbortController | null>(null)
+  /** «Заявка принята» — в фокус: кнопка, на которой он был, исчезает вместе с формой. */
+  const okRef = useRef<HTMLParagraphElement | null>(null)
+  useEffect(() => {
+    if (result?.ok) okRef.current?.focus()
+  }, [result])
 
   async function send() {
     if (sending) return
@@ -118,7 +123,7 @@ export function ManagerOrderForm({
   if (result?.ok) {
     return (
       <div className="mt-8 max-w-xl">
-        <p className="t-h3" role="status">
+        <p ref={okRef} className="t-h3" role="status" tabIndex={-1}>
           {t.ok}
         </p>
         <p className="t-label t-muted mt-6">{t.okDirect}</p>

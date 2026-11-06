@@ -1559,7 +1559,11 @@ export function CheckoutView({
                   disabled={sending}
                   onClick={() => {
                     flushSync(() => setViaManager(true))
-                    document.getElementById('mo-title')?.focus()
+                    // Заявка встаёт выше кнопки (на месте адреса): фокус и экран —
+                    // к её заголовку, иначе на телефоне видна середина формы.
+                    const title = document.getElementById('mo-title')
+                    title?.focus({ preventScroll: true })
+                    title?.scrollIntoView({ block: 'center' })
                   }}
                 >
                   {MANAGER_ORDER_UI[lang].offerButton}
