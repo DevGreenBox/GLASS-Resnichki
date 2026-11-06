@@ -404,7 +404,19 @@ export function OrderStatusView({
                     <>
                       {state.order.delivery.address ? <bdi>{state.order.delivery.address}</bdi> : null}
                       {state.order.delivery.address && state.order.delivery.pvzCode ? ' · ' : null}
-                      {state.order.delivery.pvzCode ? <bdi dir="ltr">{state.order.delivery.pvzCode}</bdi> : null}
+                      {/* Адреса нет (админка старее) — код с подписью, а не голый
+                          «MSK2» (С-3 сквозной проверки). */}
+                      {state.order.delivery.pvzCode ? (
+                        state.order.delivery.address || state.order.delivery.type !== 'pvz' ? (
+                          <bdi dir="ltr">{state.order.delivery.pvzCode}</bdi>
+                        ) : (
+                          <>
+                            {s.pointCode.split('{code}')[0]}
+                            <bdi dir="ltr">{state.order.delivery.pvzCode}</bdi>
+                            {s.pointCode.split('{code}')[1] ?? ''}
+                          </>
+                        )
+                      ) : null}
                     </>
                   }
                 />
@@ -419,6 +431,8 @@ export function OrderStatusView({
                     </a>
                   }
                 />
+              ) : track?.kind === 'plain' ? (
+                <Cell label={s.track} value={<bdi dir="ltr">{track.number}</bdi>} />
               ) : track?.kind === 'soon' ? (
                 <Cell label={s.track} value={<span className="t-label t-muted">{s.trackSoon}</span>} />
               ) : null}
@@ -426,6 +440,15 @@ export function OrderStatusView({
                 <Cell label={s.placed} value={formatDate(state.order.createdAt, lang)} />
               ) : null}
             </dl>
+
+            {/* По договорённости (С-2): трека СДЭК не будет — кто и как везёт,
+                скажет менеджер; контакты сразу, у закрытого заказа — свой блок. */}
+            {method === 'arranged' && !cancelled ? (
+              <div className="mt-8 max-w-xl">
+                <p className="t-label t-muted">{s.arrangedNote}</p>
+                {contacts ? <SellerContacts lang={lang} contacts={contacts} className="mt-4" /> : null}
+              </div>
+            ) : null}
 
             {/* Онлайн-оплата не прошла или не начиналась — заказ сохранён, и
                 его можно оплатить отсюда, не оформляя заново. Вслух сразу —

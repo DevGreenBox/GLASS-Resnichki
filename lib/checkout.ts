@@ -212,6 +212,12 @@ export type OrderState = {
     address?: string | null
     pvzCode?: string | null
     pointType?: PointType | null
+    /**
+     * Доставка по договорённости с менеджером (ручной заказ без СДЭК; админка
+     * 10в2 — `delivery.arranged`): не «Курьер СДЭК» и без обещания трека.
+     * Поля нет — админка старее, как раньше.
+     */
+    arranged?: boolean
   }
   items: QuoteLine[]
   createdAt: string

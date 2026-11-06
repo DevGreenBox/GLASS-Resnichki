@@ -725,9 +725,14 @@ type Dict = {
        * отслеживание СДЭК, а пока номера нет — `trackSoon`.
        */
       method: string
-      methods: { courier: string; pvz: string; postamat: string; pickup: string }
+      /** `arranged` — доставка по договорённости с менеджером (ручной заказ, С-2 сквозной проверки). */
+      methods: { courier: string; pvz: string; postamat: string; pickup: string; arranged: string }
+      /** Под способом «по договорённости»: трека СДЭК не будет, срок и способ согласует менеджер. */
+      arrangedNote: string
       address: string
       point: string
+      /** Пункт выдачи без адреса — код с подписью, а не голый «MSK2» (С-3). `{code}` — код. */
+      pointCode: string
       trackSoon: string
       trackOpen: string
       /**
@@ -1334,7 +1339,16 @@ const ru: Dict = {
       kept: 'Учтена в новом заказе',
       review: 'На проверке',
       method: 'Способ доставки',
-      methods: { courier: 'Курьер СДЭК', pvz: 'Пункт выдачи СДЭК', postamat: 'Постамат СДЭК', pickup: 'Самовывоз' },
+      methods: {
+        courier: 'Курьер СДЭК',
+        pvz: 'Пункт выдачи СДЭК',
+        postamat: 'Постамат СДЭК',
+        pickup: 'Самовывоз',
+        arranged: 'По договорённости с менеджером',
+      },
+      arrangedNote:
+        'Доставку этого заказа менеджер согласует с вами — способ, срок и номер для отслеживания он сообщит сам. Вопросы — по контактам ниже.',
+      pointCode: 'пункт выдачи СДЭК, код {code}',
       address: 'Адрес доставки',
       point: 'Пункт выдачи',
       trackSoon: 'Номер появится, когда служба доставки его присвоит.',
@@ -1914,7 +1928,16 @@ const en: Dict = {
       kept: 'Applied to a new order',
       review: 'Under review',
       method: 'Delivery method',
-      methods: { courier: 'CDEK courier', pvz: 'CDEK pick-up point', postamat: 'CDEK parcel locker', pickup: 'Pick-up from the shop' },
+      methods: {
+        courier: 'CDEK courier',
+        pvz: 'CDEK pick-up point',
+        postamat: 'CDEK parcel locker',
+        pickup: 'Pick-up from the shop',
+        arranged: 'Arranged with our manager',
+      },
+      arrangedNote:
+        'Our manager will arrange delivery of this order with you — they will tell you the method, the timing and a tracking number. Questions — use the contacts below.',
+      pointCode: 'CDEK pick-up point, code {code}',
       address: 'Delivery address',
       point: 'Pick-up point',
       trackSoon: 'The number will appear once the delivery service assigns it.',
@@ -2496,7 +2519,16 @@ const ar: Dict = {
       kept: 'محتسَب في طلب جديد',
       review: 'قيد المراجعة',
       method: 'طريقة التوصيل',
-      methods: { courier: 'مندوب CDEK', pvz: 'نقطة استلام CDEK', postamat: 'خزانة استلام CDEK', pickup: 'الاستلام من المتجر' },
+      methods: {
+        courier: 'مندوب CDEK',
+        pvz: 'نقطة استلام CDEK',
+        postamat: 'خزانة استلام CDEK',
+        pickup: 'الاستلام من المتجر',
+        arranged: 'بالاتفاق مع مدير المتجر',
+      },
+      arrangedNote:
+        'سيتّفق معكِ المدير على توصيل هذا الطلب — وسيخبركِ بالطريقة والموعد ورقم التتبّع. للأسئلة — استخدمي جهات الاتصال أدناه.',
+      pointCode: 'نقطة استلام CDEK، الرمز {code}',
       address: 'عنوان التوصيل',
       point: 'نقطة الاستلام',
       trackSoon: 'سيظهر الرقم عندما تخصّصه شركة التوصيل.',

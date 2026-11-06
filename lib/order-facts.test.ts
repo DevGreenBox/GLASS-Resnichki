@@ -338,3 +338,23 @@ describe('doneLeadShown — «мы свяжемся, чтобы подтверд
     assert.equal(lead(true, null, false), false)
   })
 })
+
+describe('Доставка «по договорённости» (сквозная проверка сдачи, С-2)', () => {
+  const arranged = { type: 'courier', typeLabel: 'По договорённости', city: null, track: null, arranged: true }
+  it('arranged: true — разбирается; без поля или не true — поля нет (админка старее — как раньше)', () => {
+    assert.equal(orderDeliveryOf({ type: 'courier', arranged: true }).arranged, true)
+    assert.equal('arranged' in orderDeliveryOf({ type: 'courier' }), false)
+    assert.equal('arranged' in orderDeliveryOf({ type: 'courier', arranged: 'yes' }), false)
+  })
+  it('способ — «по договорённости», а не «Курьер СДЭК»', () => {
+    assert.equal(deliveryMethod(arranged), 'arranged')
+    assert.equal(deliveryMethod({ type: 'courier' }), 'courier')
+  })
+  it('обещания трека СДЭК нет; номер, если менеджер его дал, — без ссылки на СДЭК', () => {
+    assert.equal(trackView(order({ paymentStatus: 'paid', delivery: arranged })), null)
+    assert.deepEqual(trackView(order({ paymentStatus: 'paid', delivery: { ...arranged, track: 'RA123456789RU' } })), {
+      kind: 'plain',
+      number: 'RA123456789RU',
+    })
+  })
+})

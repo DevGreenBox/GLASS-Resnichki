@@ -87,9 +87,11 @@ export function orderFactsOf(raw: Record<string, unknown>): OrderFacts {
  * запасная, витрина называет способ сама (`deliveryMethod`). Трек длиннее 64
  * знаков — не номер накладной, а что-то другое: не показываем.
  */
-export function orderDeliveryOf(raw: unknown): Required<OrderDelivery> {
+export function orderDeliveryOf(raw: unknown): Required<Omit<OrderDelivery, 'arranged'>> & Pick<OrderDelivery, 'arranged'> {
   const d = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {}
   return {
+    // По договорённости (С-2 сквозной проверки) — только явное `true`.
+    ...(d.arranged === true ? { arranged: true } : {}),
     type: typeof d.type === 'string' ? d.type : '',
     typeLabel: typeof d.typeLabel === 'string' ? d.typeLabel : '',
     city: line(d.city, 200),
@@ -253,8 +255,11 @@ export const CDEK_TRACK_URL = 'https://www.cdek.ru/ru/tracking?order_id='
 export function trackView(
   order: Pick<OrderState, 'status' | 'paymentStatus' | 'paymentMethod' | 'deliveryStatus' | 'delivery'> &
     Partial<Pick<OrderState, 'paymentUnderReview'>>,
-): { kind: 'link'; number: string; href: string } | { kind: 'soon' } | null {
+): { kind: 'link'; number: string; href: string } | { kind: 'plain'; number: string } | { kind: 'soon' } | null {
   const track = order.delivery.track
+  // По договорённости (С-2): везёт не СДЭК — номер без ссылки на СДЭК, а пока
+  // его нет — без «номер появится»: его сообщит менеджер.
+  if (order.delivery.arranged === true) return track ? { kind: 'plain', number: track } : null
   if (track) return { kind: 'link', number: track, href: `${CDEK_TRACK_URL}${encodeURIComponent(track)}` }
   if (closedStatus(order.status) || order.paymentUnderReview === true) return null
   if (order.delivery.type !== 'courier' && order.delivery.type !== 'pvz') return null
@@ -267,8 +272,9 @@ export function trackView(
 
 /** Способ доставки словами витрины; незнакомый тип — `null` (тогда подпись админки). */
 export function deliveryMethod(
-  delivery: Pick<OrderDelivery, 'type'> & Partial<Pick<OrderDelivery, 'pointType'>>,
-): 'courier' | 'pvz' | 'postamat' | 'pickup' | null {
+  delivery: Pick<OrderDelivery, 'type'> & Partial<Pick<OrderDelivery, 'pointType' | 'arranged'>>,
+): 'courier' | 'pvz' | 'postamat' | 'pickup' | 'arranged' | null {
+  if (delivery.arranged === true) return 'arranged'
   switch (delivery.type) {
     case 'courier':
       return 'courier'
