@@ -204,6 +204,23 @@ type Envelope = { data?: unknown; error?: { code?: string; message?: string } }
  */
 const quiet = processState('admik.log-gate', () => new LogGate())
 
+/**
+ * Строка сбоя в журнал: у чтений — одна вида в минуту (`quiet`), у записи —
+ * каждая (пачка 9а8 после ревью, мелочь 2): `POST /orders` и `/payments/init`
+ * без ответа или с 5xx — это заказ или ссылка, которых покупательница не
+ * получила, и для разбора «оформляла, а заказа нет» нужна строка на каждое
+ * событие. Чтение — GET и расчёт корзины (`POST /cart/quote`: заказа он не
+ * создаёт; так же их делит и лимит ключа админки).
+ */
+function logFailure(method: string, path: string, kind: string, message: string, detail?: string): void {
+  const read = method === 'GET' || loggedPath(path) === '/cart/quote'
+  const gate = read ? quiet.pass(kind) : { skipped: 0 }
+  if (!gate) return
+  const note = skippedNote(gate, quiet.windowMs)
+  if (detail === undefined) console.error(message + note)
+  else console.error(message, detail + note)
+}
+
 /** Вид адреса для журнала: карточка и заказ — без своего slug и номера. */
 function pathKind(path: string): string {
   return loggedPath(path).replace(/^\/(products|orders)\/[^/]+/, '/$1/*')
@@ -217,7 +234,7 @@ function pathKind(path: string): string {
  * («оформление не подключено»), а в журнал пишем, что именно отказало:
  * иначе магазин молча перестаёт продавать.
  */
-function mapError(status: number, code: string | undefined, path: string): ApiErrorCode {
+function mapError(status: number, code: string | undefined, path: string, method = 'GET'): ApiErrorCode {
   switch (status) {
     case 400:
       return 'bad-request'
@@ -244,9 +261,13 @@ function mapError(status: number, code: string | undefined, path: string): ApiEr
       console.error(`[admik] ${loggedPath(path)}: ответ 429 — лимит ключа витрины в админке исчерпан`)
       return 'rate'
     default: {
-      // Сбой админки (5xx) — одна строка вида в минуту (М-1, пачка 9а8).
-      const gate = quiet.pass(`status ${pathKind(path)} ${status} ${code ?? '—'}`)
-      if (gate) console.error(`[admik] ${loggedPath(path)}: ответ ${status} (${code ?? '—'})${skippedNote(gate, quiet.windowMs)}`)
+      // Сбой админки (5xx): у чтений — одна строка вида в минуту (М-1, пачка 9а8), у записи — каждая.
+      logFailure(
+        method,
+        path,
+        `status ${pathKind(path)} ${status} ${code ?? '—'}`,
+        `[admik] ${loggedPath(path)}: ответ ${status} (${code ?? '—'})`,
+      )
       return 'upstream'
     }
   }
@@ -337,11 +358,18 @@ export async function admik<T>(
     // Покупатель ушёл сам — это не сбой админки, и в журнал ему не место.
     // Ответ всё равно никто не прочтёт; 499 — «клиент закрыл запрос».
     if (init?.signal?.aborted) return { ok: false, status: 499, code: 'upstream' }
-    // Сеть, таймаут, упавший контейнер админки. Подробность — в журнал (одна
-    // строка вида в минуту, М-1), покупателю — «не дозвонились».
+    // Сеть, таймаут, упавший контейнер админки. Подробность — в журнал (у
+    // чтений — одна строка вида в минуту, М-1; у записи — каждая), покупателю —
+    // «не дозвонились».
     const why = e instanceof Error ? e.message : String(e)
-    const gate = quiet.pass(`noanswer ${pathKind(path)} ${why}`)
-    if (gate) console.error(`[admik] ${loggedPath(path)}: нет ответа`, why + skippedNote(gate, quiet.windowMs))
+    const method = init?.method ?? 'GET'
+    logFailure(
+      method,
+      path,
+      `noanswer ${pathKind(path)} ${why}`,
+      `[admik] ${loggedPath(path)}: нет ответа`,
+      why,
+    )
     const timedOut = (e as { name?: unknown } | null)?.name === 'TimeoutError'
     return { ok: false, status: 502, code: 'upstream', ...(timedOut ? { timedOut: true as const } : {}) }
   }
@@ -351,7 +379,7 @@ export async function admik<T>(
     return {
       ok: false,
       status: res.status,
-      code: mapError(res.status, payload?.error?.code, path),
+      code: mapError(res.status, payload?.error?.code, path, init?.method ?? 'GET'),
       ...(retryAfter ? { retryAfter } : {}),
       detail: readRefusal(payload?.error),
     }
