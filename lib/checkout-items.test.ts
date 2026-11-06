@@ -5,7 +5,7 @@
 
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { itemsRefusal, parseItems, quoteIssues } from './checkout-items.ts'
+import { itemsRefusal, parseItems, quoteIssues, stockLeft } from './checkout-items.ts'
 import { goneRefusal } from './checkout-pay.ts'
 import { CONTENT } from './content.ts'
 import { LOCALES } from './i18n.ts'
@@ -119,6 +119,54 @@ describe('quoteIssues: причины расчёта по позициям', () 
   })
 })
 
+describe('stockLeft: сколько осталось — по `issues[].available` (пачка 10г, Н5)', () => {
+  const items = [{ slug: 'dune' }, { slug: 'tulum' }, { slug: 'dune' }, { slug: 'kit' }]
+  it('админка назвала остаток — «осталось N» у этой позиции', () => {
+    assert.deepEqual(stockLeft([{ index: 1, code: 'out_of_stock', available: 2 }], items), { tulum: 2 })
+  })
+  it('остатка нет совсем (0), поля нет или не число — без числа: просто «нет в наличии»', () => {
+    assert.deepEqual(
+      stockLeft(
+        [
+          { index: 1, code: 'out_of_stock', available: 0 },
+          { index: 3, code: 'out_of_stock' },
+          { index: 0, code: 'out_of_stock', available: Number.NaN },
+        ],
+        items,
+      ),
+      {},
+    )
+  })
+  it('один товар двумя вариантами — число неоднозначно, не пишем (С-3)', () => {
+    assert.deepEqual(
+      stockLeft(
+        [
+          { index: 0, code: 'out_of_stock', available: 1 },
+          { index: 2, code: 'out_of_stock', available: 3 },
+        ],
+        items,
+      ),
+      {},
+    )
+  })
+  it('снято с продажи и номер вне корзины — не остаток', () => {
+    assert.deepEqual(
+      stockLeft(
+        [
+          { index: 1, code: 'inactive', available: 5 },
+          { index: 9, code: 'out_of_stock', available: 5 },
+        ],
+        items,
+      ),
+      {},
+    )
+  })
+  it('дробное — вниз, отрицательное — как «нет»', () => {
+    assert.deepEqual(stockLeft([{ index: 1, code: 'out_of_stock', available: 2.7 }], items), { tulum: 2 })
+    assert.deepEqual(stockLeft([{ index: 1, code: 'out_of_stock', available: -1 }], items), {})
+  })
+})
+
 describe('тексты A-11', () => {
   for (const lang of LOCALES) {
     it(`${lang}: «снято с продажи» и «нет в наличии» — с местом для названий`, () => {
@@ -127,6 +175,8 @@ describe('тексты A-11', () => {
       assert.equal(c.errStockItems.split('{items}').length, 2)
       // Остаток не называем: админка отдаёт только код.
       assert.doesNotMatch(c.errGoneItems, /\d/)
+      // Сколько осталось — своим хвостом после названия, с местом для числа (Н5).
+      assert.equal(c.stockLeft.split('{n}').length, 2)
     })
   }
 })

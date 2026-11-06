@@ -93,6 +93,7 @@ const GONE_CODES = new Set(['inactive', 'product_not_found', 'variant_not_found'
  *
  * Значения — slug-и, без повторов: один товар двумя вариантами назван один
  * раз. Номер вне корзины или незнакомый код — `other`: тогда общий текст.
+ * Сколько осталось (с пачки 10б админки — `issues[].available`) — `stockLeft`.
  */
 export function quoteIssues(
   issues: readonly { index: number; code: string }[],
@@ -109,4 +110,33 @@ export function quoteIssues(
     else other = true
   }
   return { stock: [...stock], gone: [...gone], other }
+}
+
+/**
+ * Сколько единиц можно заказать — по позициям без остатка (пачка 10г, Н5):
+ * с пачки 10б админка у `out_of_stock` отдаёт `available` — сколько этого
+ * товара или варианта можно заказать всего, на все строки корзины с ним
+ * (docs/21 §2). Витрина пишет «Нет в наличии: Ресницы (осталось 2 шт.)»
+ * вместо «уменьшите количество» вслепую.
+ *
+ * Ключ — slug, как у `quoteIssues`. Число — только когда оно однозначно:
+ * у товара одна строка без остатка и админка назвала остаток больше нуля.
+ * Ноль — «нет совсем»: числа не пишем, текст «нет в наличии» и так верен.
+ * Один товар двумя вариантами — остаток у каждого свой, а название в тексте
+ * одно (С-3): числа не пишем, чтобы не назвать чужое.
+ */
+export function stockLeft(
+  issues: readonly { index: number; code: string; available?: number }[],
+  items: readonly { slug: string }[],
+): Record<string, number> {
+  const seen = new Map<string, number | null>()
+  for (const issue of issues) {
+    const item = items[issue.index]
+    if (!item || issue.code !== 'out_of_stock') continue
+    const n = typeof issue.available === 'number' && Number.isFinite(issue.available) ? Math.floor(issue.available) : null
+    seen.set(item.slug, seen.has(item.slug) ? null : n)
+  }
+  const left: Record<string, number> = {}
+  for (const [slug, n] of seen) if (n !== null && n > 0) left[slug] = n
+  return left
 }

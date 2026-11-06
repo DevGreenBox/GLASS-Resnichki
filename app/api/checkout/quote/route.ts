@@ -41,7 +41,7 @@ type AdmikQuote = {
   promo?: { applied?: unknown; code?: unknown; discount?: unknown; reason?: unknown; kind?: unknown }
   delivery?: { free?: unknown; cost?: unknown; available?: unknown; calculated?: unknown }
   fulfillable?: unknown
-  issues?: { index?: unknown; code?: unknown }[]
+  issues?: { index?: unknown; code?: unknown; available?: unknown }[]
 }
 
 function toQuote(raw: AdmikQuote): Quote {
@@ -82,6 +82,10 @@ function toQuote(raw: AdmikQuote): Quote {
     issues: (raw.issues ?? []).map((i) => ({
       index: Math.trunc(Number(i.index)) || 0,
       code: typeof i.code === 'string' ? i.code : 'unknown',
+      // Сколько можно заказать (пачка 10б админки, Н5): «осталось N» вместо «уменьшите».
+      ...(typeof i.available === 'number' && Number.isFinite(i.available) && i.available >= 0
+        ? { available: Math.floor(i.available) }
+        : {}),
     })),
   }
 }

@@ -81,7 +81,12 @@ export type Quote = {
   delivery: { free: boolean; cost: number; available: boolean; calculated?: boolean }
   /** Все позиции в наличии — можно оформлять. */
   fulfillable: boolean
-  issues: { index: number; code: string }[]
+  /**
+   * `available` — у `out_of_stock` (пачка 10б админки, Н5): сколько этого
+   * товара или варианта можно заказать всего; поля нет — остаток не назван
+   * (`stockLeft`, lib/checkout-items).
+   */
+  issues: { index: number; code: string; available?: number }[]
 }
 
 export type Customer = { name: string; email: string; phone: string }

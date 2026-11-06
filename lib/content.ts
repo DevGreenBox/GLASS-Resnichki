@@ -565,6 +565,11 @@ type Dict = {
      */
     errStockItems: string
     /**
+     * После названия позиции без остатка, когда админка назвала остаток
+     * (`stockLeft`, пачка 10г, Н5): «Нет в наличии: Ресницы (осталось 2 шт.)».
+     */
+    stockLeft: string
+    /**
      * Позиции сняты с продажи (`inactive`, `product_not_found`,
      * `variant_not_found` в расчёте; slug не из каталога, аудит A-11): уменьшение
      * количества не поможет, только убрать. `{items}` — названия через запятую.
@@ -1204,6 +1209,7 @@ const ru: Dict = {
     errPromo: 'Промокод не подходит к этому заказу. Уберите его или проверьте условия акции.',
     errOff: 'Оформление заказа пока не подключено. Напишите нам — соберём заказ вручную.',
     errStockItems: 'Нет в наличии: {items}. Уберите позицию или уменьшите количество в корзине.',
+    stockLeft: '(осталось {n} шт.)',
     errGoneItems: 'Сняты с продажи: {items}. Уберите их в корзине — остальное можно оформить.',
     partialSend: 'Часть товаров не загрузилась — в заказ они не войдут и останутся в корзине. Итог — без них.',
     sendWithout: 'Оформить без них',
@@ -1768,6 +1774,7 @@ const en: Dict = {
     errPromo: 'The promo code does not apply to this order. Remove it or check the terms of the offer.',
     errOff: 'Checkout is not connected yet. Write to us and we will put the order together by hand.',
     errStockItems: 'Out of stock: {items}. Remove the item or lower the quantity in the cart.',
+    stockLeft: '(only {n} left)',
     errGoneItems: 'No longer on sale: {items}. Remove them in the cart — the rest can still be ordered.',
     partialSend: 'Some items did not load — they will not be in the order and will stay in your cart. The total does not include them.',
     sendWithout: 'Place the order without them',
@@ -2337,6 +2344,7 @@ const ar: Dict = {
     errPromo: 'رمز الخصم لا ينطبق على هذا الطلب. احذفيه أو تحقّقي من شروط العرض.',
     errOff: 'إتمام الطلب غير موصول بعد. راسلينا وسنجمع الطلب يدوياً.',
     errStockItems: 'غير متوفر: {items}. احذفي المنتج أو قلّلي الكمية في السلة.',
+    stockLeft: '(المتبقي: {n})',
     errGoneItems: 'لم تعد معروضة للبيع: {items}. احذفيها من السلة — ويمكنكِ طلب الباقي.',
     partialSend: 'لم يُحمَّل بعض المنتجات — لن تدخل في الطلب وستبقى في سلتكِ. المجموع لا يشملها.',
     sendWithout: 'أتمّي الطلب من دونها',
