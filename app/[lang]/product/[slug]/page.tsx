@@ -29,7 +29,8 @@ import { SellerContacts } from '@/components/site/SellerContacts'
  * до витрины по истечении кэша каталога (ADMIK_CATALOG_TTL).
  */
 export async function generateStaticParams() {
-  const { products } = await getCatalog(DEFAULT_LOCALE)
+  // Через кэш данных: страницы, собранные следом, читают те же записи (ревью 9а8, мелочь 6).
+  const { products } = await getCatalog(DEFAULT_LOCALE, 'params')
   return LOCALES.flatMap((lang) => products.map((p) => ({ lang, slug: p.slug })))
 }
 

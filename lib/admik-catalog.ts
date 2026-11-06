@@ -641,11 +641,14 @@ export async function shortenForGaps(snapshot: CatalogSnapshot, slug?: string): 
  *
  * `from` — `route` у ручек расчёта и заказа: всегда запрос покупательницы.
  * `page` — страницы и макет: запрос это или перерисовка ISR, решает
- * `liveMode` (пачка 9а8).
+ * `liveMode` (пачка 9а8). `params` — `generateStaticParams` на сборке: всегда
+ * через кэш данных (ревью 9а8, мелочь 6). Next считает её «не пререндером»
+ * (`supportsDynamicResponse`), и она читала весь каталог лишним кругом мимо
+ * кэша данных: записей для страниц, собираемых следом, этот круг не оставлял.
  */
-export const getCatalog = cache(async (lang: Locale, from: 'page' | 'route' = 'page'): Promise<CatalogSnapshot> => {
+export const getCatalog = cache(async (lang: Locale, from: 'page' | 'route' | 'params' = 'page'): Promise<CatalogSnapshot> => {
   // Запрос покупательницы — из памяти процесса, перерисовка ISR — через кэш данных (см. `read`).
-  const live = from === 'route' || liveMode()
+  const live = from === 'route' || (from === 'page' && liveMode())
   const list = await listSlugs(lang, live)
   if (!list.ok && list.slugs.length === 0) {
     // Сбой списка «затянувшимся» срок не отменяет (`listPageTtl`).
