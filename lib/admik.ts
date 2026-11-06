@@ -36,7 +36,7 @@ import type { Product } from './catalog'
 import { isProviderCode, type ApiErrorCode, type CheckoutItem, type DeliveryChoice } from './checkout'
 import { paymentInitRequest, readRefusal, refusalRetryAfter, type PromoReason, type RefusalDetail } from './checkout-pay'
 import { BUDGETS, SHARED_KEY, clientIp, limiter, sharedLimiter, type LimitRoute, type SharedRoute } from './rate-limit'
-import { Lanes, ReadLog, readFresh, readLive } from './catalog-snapshot'
+import { Lanes, ReadLog, catalogTtl, goneWindow, readFresh, readLive } from './catalog-snapshot'
 import { withDeadline } from './deadline'
 import { REF_WAIT_MS, refOf, resolveWith, type AdmikLine, type RefGot } from './item-refs'
 import { loggedPath } from './log-path'
@@ -476,6 +476,8 @@ export function money(v: unknown): number {
    (пачка 9а8 после ревью, Р-1): правила — lib/item-refs (`resolveWith`). */
 
 const REF_TTL_MS = 10 * 60 * 1000
+/** Окно памяти 404 — то же, что у каталога (мелочь 4 ревью): минута, но не дольше срока кэша каталога. */
+const REF_GONE_MS = goneWindow(catalogTtl(process.env.ADMIK_CATALOG_TTL))
 /** Повтор после быстрого сбоя — с коротким ожиданием, как у каталога. */
 const REF_RETRY_TIMEOUT_MS = 4_000
 // Одна на процесс, а не на копию модуля: ручки расчёта и заказа собраны в
@@ -503,8 +505,8 @@ async function productRef(slug: string, fresh: boolean): Promise<RefGot> {
   const ask = (retry: null | 'same' | 'short') =>
     admik<unknown>(path, retry === null ? {} : { timeoutMs: REF_RETRY_TIMEOUT_MS })
   const got = fresh
-    ? await readFresh(refs, path, ask, { youngMs: REF_TTL_MS, waitMs: REF_WAIT_MS })
-    : await readLive(refs, path, ask, { youngMs: REF_TTL_MS, lanes })
+    ? await readFresh(refs, path, ask, { youngMs: REF_TTL_MS, waitMs: REF_WAIT_MS, goneMs: REF_GONE_MS })
+    : await readLive(refs, path, ask, { youngMs: REF_TTL_MS, goneMs: REF_GONE_MS, lanes })
   return refOf(got, fresh)
 }
 

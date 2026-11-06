@@ -13,6 +13,10 @@ import {
   LIVE_FLIGHT,
   Lanes,
   REFRESH_LANES,
+  asAnswer,
+  catalogTtl,
+  goneWindow,
+  readOnRequest,
   NEGATIVE_MS,
   ReadLog,
   PERSIST_MS,
@@ -544,6 +548,90 @@ describe('9а8 после ревью, мелочь 1: фоновые обнов�
     release()
     await Promise.all(runs)
     assert.equal(asked, 0)
+  })
+})
+
+describe('9а8 после ревью: правила памяти (мелочи 3, 4, 5, 7) и ответ реквизитов', () => {
+  const card = { slug: 'dune', name: 'DUNE' }
+  type A = { ok: boolean; status?: number; code?: string; data?: unknown; fetchedAt?: number }
+
+  it('мелочь 3: 404 страницы списка — сбой, а не «товаров нет»: копия списка видна, памяти 404 нет', async () => {
+    const log = new ReadLog()
+    const list = [{ slug: 'dune' }]
+    log.answer('l', 0, list, 0)
+    let asked = 0
+    const notFound = async (): Promise<A> => (asked++, { ok: false, code: 'not-found' })
+    const got = await readThrough(log, 'l', notFound, { list: true, valid: Array.isArray, now: () => 1_000 })
+    assert.deepEqual(got, { kind: 'good', data: list, miss: { kind: 'upstream', persistent: false } })
+    // Быстрый сбой — с одним повтором, как у списка всегда.
+    assert.equal(asked, 2)
+    assert.deepEqual(log.copy('l', 1_000), { at: 0, data: list })
+    // После окна отрицательного кэша спрашиваем снова — не через минуту памяти 404.
+    await readThrough(log, 'l', notFound, { list: true, valid: Array.isArray, now: () => 1_000 + NEGATIVE_MS + 10 })
+    assert.equal(asked, 4)
+    // У карточки 404 — по-прежнему «товара нет».
+    assert.equal(missOf({ ok: false, code: 'not-found' }), null)
+    assert.deepEqual(missOf({ ok: false, code: 'not-found' }, undefined, true), { kind: 'upstream' })
+  })
+
+  it('мелочь 4: срок кэша и окно 404 — одно правило: минута, но не дольше срока', () => {
+    assert.equal(catalogTtl(undefined), 300)
+    assert.equal(catalogTtl('20'), 20)
+    assert.equal(catalogTtl('abc'), 300)
+    assert.equal(catalogTtl('-5'), 300)
+    assert.equal(goneWindow(300), GONE_MS)
+    assert.equal(goneWindow(20), 20_000)
+    assert.equal(goneWindow(0), 0)
+  })
+
+  it('мелочь 5: ответ чтения на запросе не снимает пометку проверки перерисовки ISR', async () => {
+    const log = new ReadLog()
+    log.answer('p', 0, card, 0)
+    // Перерисовка ISR проверяет адрес (её запрос висит).
+    log.start('p', 1_000)
+    // Чтение на запросе (своя пометка) ответило.
+    await readThrough(log, 'p', async (): Promise<A> => ({ ok: true, data: card, fetchedAt: 1_500 }), {
+      flight: LIVE_FLIGHT + 'p',
+      now: () => 1_500,
+    })
+    // Пометка ISR на месте: её читатели получают копию, а не встают за висящим запросом.
+    assert.deepEqual(log.before('p', 2_000), { good: card })
+    assert.equal(log.before('p', 2_000, GONE_MS, LIVE_FLIGHT + 'p'), null)
+  })
+
+  it('мелочь 7: срок кэша 0 — каждое чтение на запросе к админке (свежее), а не копия', async () => {
+    const log = new ReadLog()
+    let asked = 0
+    const ask = async (): Promise<A> => (asked++, { ok: true, data: card, fetchedAt: 1_000 })
+    for (const now of [1_000, 1_001, 1_002]) {
+      assert.equal((await readOnRequest(log, 'p', ask, { youngMs: 0, now: () => now })).kind, 'fresh')
+    }
+    assert.equal(asked, 3)
+    // Срок больше нуля — молодая копия без запроса.
+    assert.equal((await readOnRequest(log, 'p', ask, { youngMs: 60_000, now: () => 1_003 })).kind, 'young')
+    assert.equal(asked, 3)
+  })
+
+  it('реквизиты (getSettings): копия любого возраста — как удачный ответ, сбой без запроса — 502', async () => {
+    assert.deepEqual(asAnswer({ kind: 'young', data: { a: 1 } }), { ok: true, status: 200, data: { a: 1 } })
+    assert.deepEqual(asAnswer({ kind: 'good', data: { a: 1 } }), { ok: true, status: 200, data: { a: 1 } })
+    assert.deepEqual(asAnswer({ kind: 'fresh', res: { ok: false, status: 404, code: 'not-found' } }), {
+      ok: false,
+      status: 404,
+      code: 'not-found',
+    })
+    assert.deepEqual(asAnswer({ kind: 'miss', res: null, miss: { kind: 'timeout', persistent: false, cached: true } }), {
+      ok: false,
+      status: 502,
+      code: 'upstream',
+    })
+    // Настройки висят, копия протухла: ответ сразу копией, обновление в фоне.
+    const log = new ReadLog()
+    log.answer('/settings', 0, { contacts: { phone: '1' } }, 0)
+    const started = Date.now()
+    const got = await readOnRequest(log, '/settings', () => new Promise<A>(() => {}), { youngMs: 300_000, now: () => 400_000 })
+    assert.ok(Date.now() - started < 1_000)
+    assert.deepEqual(asAnswer(got), { ok: true, status: 200, data: { contacts: { phone: '1' } } })
   })
 })
 

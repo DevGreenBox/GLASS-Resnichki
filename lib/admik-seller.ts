@@ -32,7 +32,7 @@
 
 import { cache } from 'react'
 import { admik, type AdmikResult } from './admik'
-import { Lanes, ReadLog, readLive } from './catalog-snapshot'
+import { Lanes, ReadLog, asAnswer, catalogTtl, goneWindow, readOnRequest } from './catalog-snapshot'
 import { SELLER, type Seller } from './content'
 import { processState } from './process-state'
 import { liveRender } from './render-mode'
@@ -42,10 +42,7 @@ if (typeof window !== 'undefined') {
 }
 
 /** Сколько секунд витрина живёт на кэше реквизитов — столько же, сколько каталог. */
-const TTL = (() => {
-  const raw = Number(process.env.ADMIK_CATALOG_TTL)
-  return Number.isFinite(raw) && raw >= 0 ? Math.trunc(raw) : 300
-})()
+const TTL = catalogTtl(process.env.ADMIK_CATALOG_TTL)
 
 /** Ответ `GET /settings` — только то, что витрина показывает. */
 type AdmikSettings = {
@@ -85,15 +82,14 @@ const RETRY_TIMEOUT_MS = 4_000
  */
 const getSettings = cache(async (): Promise<AdmikResult<AdmikSettings>> => {
   if (liveRender() !== true) return admik<AdmikSettings>('/settings', { revalidate: TTL, tags: ['settings'] })
-  const got = await readLive(
+  const got = await readOnRequest(
     reads,
     '/settings',
     (retry) => admik<AdmikSettings>('/settings', retry === null ? {} : { timeoutMs: RETRY_TIMEOUT_MS }),
-    { youngMs: TTL * 1000, lanes },
+    // Окно 404 и срок «без кэша» при 0 — те же правила, что у каталога (мелочи 4 и 7 ревью).
+    { youngMs: TTL * 1000, goneMs: goneWindow(TTL), lanes },
   )
-  if (got.kind === 'fresh') return got.res
-  if (got.kind === 'miss') return got.res ?? { ok: false, status: 502, code: 'upstream' }
-  return { ok: true, status: 200, data: got.data as AdmikSettings }
+  return asAnswer(got) as AdmikResult<AdmikSettings>
 })
 
 const text = (v: unknown): string | null =>

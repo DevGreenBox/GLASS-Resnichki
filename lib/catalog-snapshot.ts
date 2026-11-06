@@ -36,17 +36,23 @@
  * `valid` — годится ли тело ответа 200: у карточки — не пусто, у страницы
  * списка — массив. Ответ 200 не того тела — `upstream` с `badBody`: Next
  * кладёт в кэш любой 200, и такой ответ живёт там полный срок (`retryNow`).
+ *
+ * `list` — страница списка товаров (пачка 9а8 после ревью, мелочь 3): её 404 —
+ * не «товаров нет», а сбой (не тот префикс, чужой прокси, админка ещё не подняла
+ * ручку): `upstream`, с повтором и прежней копией списка. Иначе один такой ответ
+ * стирал копию и минуту держал «каталог недоступен» в памяти 404.
  */
 export type Miss = { kind: 'upstream' | 'timeout' | 'rate' | 'refused'; retryAfter?: number; badBody?: true }
 
 export function missOf(
   res: { ok: boolean; code?: string; data?: unknown; timedOut?: boolean; retryAfter?: number },
   valid: (data: unknown) => boolean = (d) => d !== null && d !== undefined,
+  list = false,
 ): Miss | null {
   if (res.ok) return valid(res.data) ? null : { kind: 'upstream', badBody: true }
   switch (res.code) {
     case 'not-found':
-      return null
+      return list ? { kind: 'upstream' } : null
     case 'upstream':
       return { kind: res.timedOut ? 'timeout' : 'upstream' }
     case 'rate':
@@ -111,6 +117,25 @@ export const GOOD_MAX = 2_000
  * Срок задаёт вызывающий (lib/admik-catalog — не дольше срока кэша каталога).
  */
 export const GONE_MS = 60_000
+
+/**
+ * Срок кэша каталога в секундах из `ADMIK_CATALOG_TTL` (по умолчанию 5 минут):
+ * одно правило для каталога, реквизитов и соответствий slug → uuid.
+ */
+export function catalogTtl(raw: string | undefined): number {
+  const n = Number(raw)
+  return Number.isFinite(n) && n >= 0 ? Math.trunc(n) : 300
+}
+
+/**
+ * Окно памяти 404 при сроке кэша `ttl` секунд (пачка 9а8 после ревью, мелочь 4):
+ * минута, но не дольше срока кэша — одно правило везде. Иначе при сроке меньше
+ * минуты вернувшийся в продажу товар каталог уже показывал бы, а расчёт ещё
+ * до минуты отвечал бы «снято».
+ */
+export function goneWindow(ttl: number): number {
+  return Math.min(ttl * 1000, GONE_MS)
+}
 
 /**
  * Старше этого копию не показываем (пачка 9а5): долгий сбой админки не должен
@@ -246,7 +271,6 @@ export class ReadLog {
    * время исходного ответа); копия меняется, только если `at` новее.
    */
   answer(key: string, started: number, data: unknown, at = started): void {
-    this.done(key, started)
     const g = this.good.get(key)
     const gone = this.gone.get(key)
     // Удачный ответ, начатый раньше более нового «товара нет», снятый товар не
@@ -284,7 +308,6 @@ export class ReadLog {
    * (`good`, если был) и затянулся ли сбой.
    */
   fail(key: string, started: number, now: number, miss: Miss): { good?: { data: unknown }; persistent: boolean } {
-    this.done(key, started)
     const g = this.good.get(key)
     const prev = this.bad.get(key)
     const first = prev?.first ?? started
@@ -418,10 +441,10 @@ export async function readThrough<R extends Answer>(
 
   async function askAdmin(): Promise<Result> {
     let res = await ask(null)
-    let miss = missOf(res, opts.valid)
+    let miss = missOf(res, opts.valid, opts.list)
     if (miss && retryNow(miss, log.persistent(key, now()), opts.list)) {
       res = await ask(miss.badBody ? 'short' : 'same')
-      miss = missOf(res, opts.valid)
+      miss = missOf(res, opts.valid, opts.list)
     }
     if (!miss) {
       const at = res.fetchedAt ?? started
@@ -576,6 +599,37 @@ export async function readLive<R extends Answer>(
   }
   const miss = early && 'miss' in early ? early.miss : undefined
   return { kind: 'good', data: copy.data, ...(miss ? { miss } : {}) }
+}
+
+/**
+ * Чтение на запросе покупательницы со сроком кэша `youngMs` (пачка 9а8): срок
+ * больше нуля — `readLive` (копия сначала, обновление в фоне); срок 0 — «без
+ * кэша» (мелочь 7 ревью): каждое чтение — к админке через `readThrough` со
+ * склейкой `LIVE_FLIGHT`, копия из памяти — только при сбое, как до пачки при
+ * `revalidate: 0`. Иначе с нулевым сроком каждое чтение, кроме первого, было бы
+ * копией: каталог никогда не свежий, корзины не чистятся, новинка в расчёте — 502.
+ */
+export function readOnRequest<R extends Answer>(
+  log: ReadLog,
+  key: string,
+  ask: (retry: null | 'same' | 'short') => Promise<R>,
+  opts: Parameters<typeof readLive<R>>[3],
+): Promise<ReadResult<R> | { kind: 'young'; data: unknown }> {
+  return opts.youngMs > 0 ? readLive(log, key, ask, opts) : readThrough(log, key, ask, { ...opts, flight: LIVE_FLIGHT + key })
+}
+
+/**
+ * Чтение → ответ в виде ответа админки — для тех, кому судить по копии не о чем
+ * (реквизиты продавца, lib/admik-seller): копия любого возраста (до
+ * `GOOD_MAX_AGE_MS`) — как удачный ответ; сбой с ответом — он сам; сбой без
+ * запроса (окно, склейка не дождалась) — 502 `upstream`.
+ */
+export function asAnswer<R extends Answer>(
+  got: ReadResult<R> | { kind: 'young'; data: unknown },
+): R | { ok: true; status: number; data: unknown } | { ok: false; status: number; code: 'upstream' } {
+  if (got.kind === 'fresh') return got.res
+  if (got.kind === 'miss') return got.res ?? { ok: false, status: 502, code: 'upstream' }
+  return { ok: true, status: 200, data: got.data }
 }
 
 /**

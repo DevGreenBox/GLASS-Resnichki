@@ -96,13 +96,14 @@ import { LogGate, skippedNote } from './log-gate'
 import { processState } from './process-state'
 import { liveRender } from './render-mode'
 import {
-  GONE_MS,
   Lanes,
   ReadLog,
+  catalogTtl,
+  goneWindow,
   listPageTtl,
   longerTtl,
   pageTtl,
-  readLive,
+  readOnRequest,
   readThrough,
   slugFate,
   snapshotState,
@@ -124,11 +125,8 @@ if (typeof window !== 'undefined') {
   throw new Error('lib/admik-catalog: серверный модуль не должен попадать в браузер')
 }
 
-/** Сколько секунд витрина живёт на кэше каталога. */
-const TTL = (() => {
-  const raw = Number(process.env.ADMIK_CATALOG_TTL)
-  return Number.isFinite(raw) && raw >= 0 ? Math.trunc(raw) : 300
-})()
+/** Сколько секунд витрина живёт на кэше каталога (lib/catalog-snapshot, `catalogTtl`). */
+const TTL = catalogTtl(process.env.ADMIK_CATALOG_TTL)
 
 /**
  * Повтор быстрого сбоя: ожидание короче общего (`TIMEOUT_MS` в lib/admik) —
@@ -140,11 +138,11 @@ const MISS_TTL = Math.min(TTL, 15)
 const MISS_TIMEOUT_MS = 4_000
 
 /**
- * Сколько помнится ответ «товара нет» (lib/catalog-snapshot, `GONE_MS`, пачка
+ * Сколько помнится ответ «товара нет» (lib/catalog-snapshot, `goneWindow`, пачка
  * 9а8, С-3): минута, но не дольше срока кэша каталога — товар, вернувшийся в
  * продажу, витрина видит не позже, чем увидела бы новый.
  */
-const GONE_TTL_MS = Math.min(TTL * 1000, GONE_MS)
+const GONE_TTL_MS = goneWindow(TTL)
 
 /**
  * Удачные ответы, сбои подряд, идущие проверки и склейка запросов адресов
@@ -440,15 +438,10 @@ async function read<T>(
   // Старше срока кэша и минуты запаса — протухшая запись кэша данных:
   // копия, а не свежее чтение (пачка 9а6). «Товара нет» помнится окно (9а8).
   const opts = { valid, list, staleMs: (TTL + 60) * 1000, goneMs: GONE_TTL_MS }
-  const got = live
-    ? await readLive(
-        reads,
-        path,
-        // Без `revalidate` — `cache: 'no-store'`: мимо кэша данных, с нашим таймаутом.
-        (retry) => admik<T>(path, retry === null ? {} : { timeoutMs: MISS_TIMEOUT_MS }),
-        { ...opts, youngMs: TTL * 1000, lanes },
-      )
-    : await readThrough(
+  // Без `revalidate` — `cache: 'no-store'`: мимо кэша данных, с нашим таймаутом.
+  const direct = (retry: null | 'same' | 'short') => admik<T>(path, retry === null ? {} : { timeoutMs: MISS_TIMEOUT_MS })
+  const got = !live
+    ? await readThrough(
         reads,
         path,
         (retry) =>
@@ -457,6 +450,8 @@ async function read<T>(
             : admik<T>(path, { revalidate: retry === 'short' ? MISS_TTL : TTL, tags: [TAG], timeoutMs: MISS_TIMEOUT_MS }),
         opts,
       )
+    : // Запрос покупательницы — память процесса; при сроке кэша 0 — каждое чтение к админке (`readOnRequest`).
+      await readOnRequest(reads, path, direct, { ...opts, youngMs: TTL * 1000, lanes })
   if (got.kind === 'young') return { res: { ok: true, status: 200, data: got.data as T }, miss: null }
   if (got.kind === 'fresh') return { res: got.res, miss: null }
   // Копия из памяти: показать можно, а судить по ней о составе каталога — нет
