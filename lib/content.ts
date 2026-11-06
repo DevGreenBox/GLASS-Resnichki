@@ -636,6 +636,24 @@ type Dict = {
       refundDue: string
       refunded: string
       /**
+       * Ячейка «Оплата» (lib/order-facts, `payCellOf`): деньги пришли после
+       * отмены и магазин учёл их в новом заказе; деньги пришли, не сошлись и
+       * ждут решения магазина (пачка 10а).
+       */
+      kept: string
+      review: string
+      /**
+       * Доставка заказа (С-4, Н8): способ словами витрины (подпись админки —
+       * только по-русски), адрес курьера или пункт выдачи, трек ссылкой на
+       * отслеживание СДЭК, а пока номера нет — `trackSoon`.
+       */
+      method: string
+      methods: { courier: string; pvz: string; postamat: string; pickup: string }
+      address: string
+      point: string
+      trackSoon: string
+      trackOpen: string
+      /**
        * Статусы заказа, оплаты и доставки по коду админки (аудит B-08): её
        * подписи — только по-русски. По-русски здесь те же слова, что у неё
        * (`lib/orders/labels.ts` админки): письмо и страница заказа не спорят.
@@ -688,6 +706,21 @@ type Dict = {
       returnRefund: string
       /** Заказ возвращён (`status: refunded`), деньги возвращены. */
       returnRefunded: string
+      /** Отменил магазин (`cancelReason: shop`, Н10). Рядом контакты магазина. */
+      cancelledShop: string
+      /**
+       * Деньги пришли за уже отменённый заказ (`latePayment`, Т1): вернём —
+       * контакты и без «Оформить заново»; вернули — «Оформить заново»; учтены
+       * в новом заказе — контакты.
+       */
+      lateRefund: string
+      lateRefunded: string
+      lateKept: string
+      /**
+       * Деньги пришли, но не сошлись и ждут решения магазина
+       * (`paymentUnderReview`, Н1): без «Оплатить» и без «обновится сам».
+       */
+      review: string
       /** «Оформить заново» — позиции отменённого заказа обратно в корзину. */
       reorder: string
       /**
@@ -1190,6 +1223,14 @@ const ru: Dict = {
       repeatCheck: 'Заказ уже создан — проверьте состав и адрес ниже. Если что-то не так, свяжитесь с магазином.',
       refundDue: 'Ожидает возврата',
       refunded: 'Возвращено',
+      kept: 'Учтена в новом заказе',
+      review: 'На проверке',
+      method: 'Способ доставки',
+      methods: { courier: 'Курьер СДЭК', pvz: 'Пункт выдачи СДЭК', postamat: 'Постамат СДЭК', pickup: 'Самовывоз' },
+      address: 'Адрес доставки',
+      point: 'Пункт выдачи',
+      trackSoon: 'Номер появится, когда служба доставки его присвоит.',
+      trackOpen: 'Отследить на сайте СДЭК',
       codes: {
         order: {
           new: 'Новый',
@@ -1244,6 +1285,15 @@ const ru: Dict = {
       returnRefund:
         'Заказ возвращён. Деньги вернём на карту — обычно в течение нескольких дней; если не пришли — свяжитесь с магазином.',
       returnRefunded: 'Заказ возвращён, деньги возвращены.',
+      cancelledShop: 'Заказ отменён магазином. Если вы не знаете почему или заказ ещё нужен — свяжитесь с магазином.',
+      lateRefund:
+        'Заказ был отменён, а оплата пришла уже после отмены. Деньги вернём тем же способом, которым вы платили, — повторно не платите. Если заказ ещё нужен или деньги не вернулись за несколько дней — свяжитесь с магазином.',
+      lateRefunded:
+        'Заказ был отменён, а оплата пришла после отмены — деньги вам вернули. Позиции можно вернуть в корзину и оформить заказ заново.',
+      lateKept:
+        'Оплата пришла после отмены заказа, и магазин учёл её в новом заказе — повторно платить не нужно. Магазин свяжется с вами; вопросы — по контактам ниже.',
+      review:
+        'Оплата пришла и проверяется магазином — повторно платить не нужно. Магазин свяжется с вами; если вопрос не решится в течение дня — свяжитесь с магазином.',
       reorder: 'Оформить заново',
       errReview:
         'Оплата по заказу проверяется — не платите повторно. Если вопрос не решится в течение дня, свяжитесь с магазином.',
@@ -1727,6 +1777,14 @@ const en: Dict = {
         'The order has already been placed — please check the items and address below. If anything is wrong, contact the shop.',
       refundDue: 'Awaiting refund',
       refunded: 'Refunded',
+      kept: 'Applied to a new order',
+      review: 'Under review',
+      method: 'Delivery method',
+      methods: { courier: 'CDEK courier', pvz: 'CDEK pick-up point', postamat: 'CDEK parcel locker', pickup: 'Pick-up from the shop' },
+      address: 'Delivery address',
+      point: 'Pick-up point',
+      trackSoon: 'The number will appear once the delivery service assigns it.',
+      trackOpen: 'Track on the CDEK website',
       codes: {
         order: {
           new: 'New',
@@ -1781,6 +1839,15 @@ const en: Dict = {
       returnRefund:
         'The order was returned. We will refund the money to your card — usually within a few days; if it has not arrived, contact the shop.',
       returnRefunded: 'The order was returned, the money has been refunded.',
+      cancelledShop: 'The shop has cancelled this order. If you don’t know why or still need the order, contact the shop.',
+      lateRefund:
+        'The order was cancelled, and your payment arrived after the cancellation. We will refund it the same way you paid — please do not pay again. If you still need the order or the money has not come back within a few days, contact the shop.',
+      lateRefunded:
+        'The order was cancelled, and the payment that arrived afterwards has been refunded to you. You can put the items back in the cart and place the order again.',
+      lateKept:
+        'Your payment arrived after the order was cancelled, and the shop has applied it to a new order — no need to pay again. The shop will contact you; for questions, use the contacts below.',
+      review:
+        'Your payment has arrived and the shop is checking it — no need to pay again. The shop will contact you; if it is not resolved within a day, contact the shop.',
       reorder: 'Order again',
       errReview:
         'The payment for this order is being checked — do not pay again. If it is not resolved within a day, contact the shop.',
@@ -2267,6 +2334,14 @@ const ar: Dict = {
       repeatCheck: 'الطلب مُنشأ بالفعل — تحقّقي من المنتجات والعنوان أدناه. إذا كان هناك خطأ، تواصلي مع المتجر.',
       refundDue: 'بانتظار الاسترداد',
       refunded: 'تم الاسترداد',
+      kept: 'محتسَب في طلب جديد',
+      review: 'قيد المراجعة',
+      method: 'طريقة التوصيل',
+      methods: { courier: 'مندوب CDEK', pvz: 'نقطة استلام CDEK', postamat: 'خزانة استلام CDEK', pickup: 'الاستلام من المتجر' },
+      address: 'عنوان التوصيل',
+      point: 'نقطة الاستلام',
+      trackSoon: 'سيظهر الرقم عندما تخصّصه شركة التوصيل.',
+      trackOpen: 'تتبّعي الشحنة على موقع CDEK',
       codes: {
         order: {
           new: 'جديد',
@@ -2321,6 +2396,15 @@ const ar: Dict = {
       returnRefund:
         'أُرجع الطلب. سنعيد المبلغ إلى بطاقتكِ — عادةً خلال بضعة أيام؛ وإن لم يصل فتواصلي مع المتجر.',
       returnRefunded: 'أُرجع الطلب، وأُعيد المبلغ.',
+      cancelledShop: 'ألغى المتجر الطلب. إذا لم تعرفي السبب أو ما زلتِ تحتاجين إلى الطلب، فتواصلي مع المتجر.',
+      lateRefund:
+        'أُلغي الطلب، ووصل الدفع بعد الإلغاء. سنعيد المبلغ بالطريقة نفسها التي دفعتِ بها — لا تدفعي مرة أخرى. إذا كنتِ ما زلتِ تحتاجين إلى الطلب أو لم يصل المبلغ خلال بضعة أيام، فتواصلي مع المتجر.',
+      lateRefunded:
+        'أُلغي الطلب، والدفع الذي وصل بعد الإلغاء أُعيد إليكِ. يمكنكِ إعادة المنتجات إلى السلة وإنشاء الطلب من جديد.',
+      lateKept:
+        'وصل دفعكِ بعد إلغاء الطلب، واحتسبه المتجر في طلب جديد — لا داعي للدفع مرة أخرى. سيتواصل معكِ المتجر؛ ولأي سؤال استخدمي جهات الاتصال أدناه.',
+      review:
+        'وصل دفعكِ والمتجر يراجعه — لا داعي للدفع مرة أخرى. سيتواصل معكِ المتجر؛ وإن لم تُحلّ المسألة خلال يوم فتواصلي مع المتجر.',
       reorder: 'اطلبي من جديد',
       errReview:
         'الدفع لهذا الطلب قيد المراجعة — لا تدفعي مرة أخرى. إذا لم تُحلّ المسألة خلال يوم فتواصلي مع المتجر.',

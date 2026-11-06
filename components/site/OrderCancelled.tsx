@@ -5,7 +5,8 @@ import { useRouter } from 'next/navigation'
 import { CONTENT, type Seller } from '@/lib/content'
 import type { Locale } from '@/lib/i18n'
 import type { QuoteLine } from '@/lib/checkout'
-import { reorderLines, type CancelKind } from '@/lib/checkout-pay'
+import { reorderLines } from '@/lib/checkout-pay'
+import { closedOffers, type ClosedKind } from '@/lib/order-facts'
 import { useCatalog } from '@/components/CatalogProvider'
 import { useStore } from '@/components/StoreProvider'
 import { SellerContacts } from '@/components/site/SellerContacts'
@@ -13,18 +14,24 @@ import { SellerContacts } from '@/components/site/SellerContacts'
 /**
  * Отменённый заказ: что с деньгами и «Оформить заново».
  *
- * Что сказать, решает оплата и способ (lib/checkout-pay, `cancelKind`):
- *   • онлайн-заказ без денег (автоотмена админки через два часа, docs/21 §2) —
- *     «Заказ отменён: оплата не поступила», резерв и промокод возвращены;
+ * Что сказать, решают поздние деньги, оплата и причина отмены
+ * (lib/order-facts, `orderSituation`):
+ *   • автоотмена (онлайн-оплата не поступила за срок, docs/21 §2) — «Заказ
+ *     отменён: оплата не поступила», резерв и промокод возвращены;
+ *   • отменил магазин (`cancelReason: shop`, Н10) — «отменён магазином» и
+ *     контакты; причина неизвестна или заказ без онлайн-оплаты — «Заказ отменён»;
  *   • деньги пришли, а заказ отменён (Продамус, возврат руками магазина) —
  *     «деньги вернём» и контакты магазина: если не пришли, спросить есть кого;
  *   • возврат отмечен — «деньги возвращены»;
- *   • заказ без онлайн-оплаты — просто «Заказ отменён»;
  *   • заказ возвращён (`status: refunded`) — «Заказ возвращён» и, как у
  *     отмены, «деньги возвращены» или, пока деньги у магазина, «деньги вернём»
- *     с контактами.
+ *     с контактами;
+ *   • деньги пришли уже после отмены (`latePayment`, Т1) — «вернём» с
+ *     контактами, «вернули» или «учтены в новом заказе» с контактами. Пока
+ *     деньги у магазина, «Оформить заново» нет: так платили второй раз.
  * Раньше «оплата не поступила» стояло у любой отмены — и у оплаченного
- * заказа, и у заказа «счётом», которого онлайн никто не оплачивал.
+ * заказа, и у заказа «счётом», которого онлайн никто не оплачивал, и у
+ * отменённого магазином, и у оплаченного уже после отмены.
  *
  * «Оформить заново» кладёт позиции заказа обратно в корзину — по артикулам,
  * через каталог витрины (`reorderLines`), — и ведёт в корзину: проверить
@@ -38,7 +45,7 @@ export function OrderCancelled({
   contacts = { phone: null, email: null },
 }: {
   lang: Locale
-  kind: CancelKind
+  kind: ClosedKind
   items: QuoteLine[]
   /** Телефон и почта магазина — к «деньги вернём»; нет — ссылка на контакты. */
   contacts?: Pick<Seller, 'phone' | 'email'>
@@ -49,21 +56,26 @@ export function OrderCancelled({
   const { products } = useCatalog()
   const { cart, add } = useStore()
   const back = reorderLines(items, products, cart)
-  const text = {
+  const offers = closedOffers(kind)
+  const text: Record<ClosedKind, string> = {
     unpaid: p.cancelled,
+    shop: p.cancelledShop,
+    plain: p.cancelledPlain,
     refund: p.cancelledRefund,
     refunded: p.cancelledRefunded,
-    closed: p.cancelledPlain,
     returnRefund: p.returnRefund,
     returnRefunded: p.returnRefunded,
-  }[kind]
+    lateRefund: p.lateRefund,
+    lateRefunded: p.lateRefunded,
+    lateKept: p.lateKept,
+  }
 
   return (
     <div className="max-w-xl">
-      <p className="t-lead">{text}</p>
-      {kind === 'unpaid' ? <p className="t-label t-muted mt-3">{p.cancelledNote}</p> : null}
-      {kind === 'refund' || kind === 'returnRefund' ? <SellerContacts lang={lang} contacts={contacts} /> : null}
-      {back.found > 0 ? (
+      <p className="t-lead">{text[kind]}</p>
+      {offers.note ? <p className="t-label t-muted mt-3">{p.cancelledNote}</p> : null}
+      {offers.contacts ? <SellerContacts lang={lang} contacts={contacts} /> : null}
+      {!offers.reorder ? null : back.found > 0 ? (
         <button
           type="button"
           className="btn btn-wide mt-6"

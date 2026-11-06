@@ -1,0 +1,304 @@
+/**
+ * Факты заказа с пачек 10а–10в админки (docs/21 §2, `GET /orders/:number`):
+ * поздние деньги, оплата на проверке, причина отмены, адрес и трек доставки.
+ * Порядок проверки — как в контракте: `latePayment` → `paymentUnderReview` →
+ * статусы с `cancelReason`. Запуск: `pnpm test`.
+ */
+
+import { describe, it } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  CDEK_TRACK_URL,
+  closedOffers,
+  deliveryMethod,
+  headlineStatus,
+  orderDeliveryOf,
+  orderFactsOf,
+  orderSituation,
+  payCellOf,
+  trackView,
+} from './order-facts.ts'
+
+type Order = Parameters<typeof orderSituation>[0] & Parameters<typeof trackView>[0]
+
+const order = (o: Partial<Order> = {}): Order => ({
+  status: 'new',
+  paymentStatus: 'pending',
+  paymentMethod: 'card',
+  deliveryStatus: 'pending',
+  delivery: { type: 'courier', city: 'Москва', track: null },
+  ...o,
+})
+
+describe('orderFactsOf — разбор добавочных полей на границе', () => {
+  it('знакомые значения — как есть', () => {
+    assert.deepEqual(orderFactsOf({ latePayment: 'refund_pending', paymentUnderReview: true, cancelReason: 'shop' }), {
+      latePayment: 'refund_pending',
+      paymentUnderReview: true,
+      cancelReason: 'shop',
+    })
+    assert.equal(orderFactsOf({ latePayment: 'kept' }).latePayment, 'kept')
+    assert.equal(orderFactsOf({ latePayment: 'refunded' }).latePayment, 'refunded')
+    assert.equal(orderFactsOf({ cancelReason: 'unpaid_timeout' }).cancelReason, 'unpaid_timeout')
+  })
+
+  it('незнакомое и мусор — как «нет»: null и false, а не текст в разметку', () => {
+    const f = orderFactsOf({ latePayment: 'whatever', paymentUnderReview: 'yes', cancelReason: 42 })
+    assert.equal(f.latePayment, null)
+    assert.equal(f.paymentUnderReview, false)
+    assert.equal(f.cancelReason, null)
+    // `constructor` — не значение из списка, хоть и есть у любого объекта.
+    assert.equal(orderFactsOf({ latePayment: 'constructor' }).latePayment, null)
+  })
+
+  it('поля причины нет вовсе — админка старее 10а: поля нет и у нас (прежний разбор)', () => {
+    const f = orderFactsOf({})
+    assert.equal(f.latePayment, null)
+    assert.equal(f.paymentUnderReview, false)
+    assert.equal('cancelReason' in f, false)
+    // null — админка ответила «причина неизвестна»: поле есть.
+    assert.equal(orderFactsOf({ cancelReason: null }).cancelReason, null)
+    assert.equal('cancelReason' in orderFactsOf({ cancelReason: null }), true)
+  })
+})
+
+describe('orderDeliveryOf — доставка заказа (С-4, Н8)', () => {
+  it('адрес, пункт выдачи, тип пункта и трек', () => {
+    assert.deepEqual(
+      orderDeliveryOf({
+        type: 'pvz',
+        typeLabel: 'ПВЗ',
+        city: 'Москва',
+        address: 'ул. Ленина, 10',
+        pvzCode: 'MSK123',
+        pointType: 'POSTAMAT',
+        track: '1234567890',
+      }),
+      {
+        type: 'pvz',
+        typeLabel: 'ПВЗ',
+        city: 'Москва',
+        address: 'ул. Ленина, 10',
+        pvzCode: 'MSK123',
+        pointType: 'POSTAMAT',
+        track: '1234567890',
+      },
+    )
+  })
+
+  it('пустые строки и мусор — null; доставки нет вовсе — пустая', () => {
+    assert.deepEqual(orderDeliveryOf({ type: 'courier', city: ' ', address: '', pvzCode: 7, pointType: 'X', track: '  ' }), {
+      type: 'courier',
+      typeLabel: '',
+      city: null,
+      address: null,
+      pvzCode: null,
+      pointType: null,
+      track: null,
+    })
+    assert.deepEqual(orderDeliveryOf(undefined), {
+      type: '',
+      typeLabel: '',
+      city: null,
+      address: null,
+      pvzCode: null,
+      pointType: null,
+      track: null,
+    })
+  })
+
+  it('трек и адрес — без пробелов по краям; трек длиннее 64 знаков — не трек', () => {
+    assert.equal(orderDeliveryOf({ track: ' 10209867 ' }).track, '10209867')
+    assert.equal(orderDeliveryOf({ track: '1'.repeat(65) }).track, null)
+    assert.equal(orderDeliveryOf({ address: '  Тверская, 1 ' }).address, 'Тверская, 1')
+  })
+})
+
+describe('orderSituation — порядок проверки: поздние деньги → проверка → статусы', () => {
+  it('деньги после отмены — не «оплата не поступила, оформите заново» (Т1)', () => {
+    const base = { status: 'cancelled', paymentStatus: 'pending', cancelReason: 'unpaid_timeout' as const }
+    assert.deepEqual(orderSituation(order({ ...base, latePayment: 'refund_pending' })), { kind: 'closed', closed: 'lateRefund' })
+    assert.deepEqual(orderSituation(order({ ...base, latePayment: 'refunded' })), { kind: 'closed', closed: 'lateRefunded' })
+    assert.deepEqual(orderSituation(order({ ...base, latePayment: 'kept' })), { kind: 'closed', closed: 'lateKept' })
+    // Возвращённый заказ с поздними деньгами — так же.
+    assert.deepEqual(orderSituation(order({ status: 'refunded', paymentStatus: 'failed', latePayment: 'refund_pending' })), {
+      kind: 'closed',
+      closed: 'lateRefund',
+    })
+  })
+
+  it('поздние деньги важнее проверки и причины отмены', () => {
+    assert.deepEqual(
+      orderSituation(order({ status: 'cancelled', latePayment: 'kept', paymentUnderReview: true, cancelReason: 'shop' })),
+      { kind: 'closed', closed: 'lateKept' },
+    )
+  })
+
+  it('поздние деньги у открытого заказа — не верим (контракт: у открытого всегда null)', () => {
+    assert.deepEqual(orderSituation(order({ latePayment: 'refund_pending' })), { kind: 'open' })
+  })
+
+  it('оплата на проверке — без «Оплатить» и без опроса (Н1)', () => {
+    assert.deepEqual(orderSituation(order({ paymentUnderReview: true })), { kind: 'review' })
+    assert.deepEqual(orderSituation(order({ paymentStatus: 'failed', paymentUnderReview: true })), { kind: 'review' })
+    // Уже оплачен или закрыт — признак не действует.
+    assert.deepEqual(orderSituation(order({ paymentStatus: 'paid', paymentUnderReview: true })), { kind: 'open' })
+    assert.deepEqual(orderSituation(order({ status: 'cancelled', paymentUnderReview: true, cancelReason: 'shop' })), {
+      kind: 'closed',
+      closed: 'shop',
+    })
+  })
+
+  it('причина отмены вместо «любая отмена = не оплачено» (Н10)', () => {
+    const cxl = (o: Partial<Order>) => orderSituation(order({ status: 'cancelled', ...o }))
+    assert.deepEqual(cxl({ cancelReason: 'unpaid_timeout' }), { kind: 'closed', closed: 'unpaid' })
+    assert.deepEqual(cxl({ cancelReason: 'shop' }), { kind: 'closed', closed: 'shop' })
+    // Причина неизвестна (старая запись) — нейтрально.
+    assert.deepEqual(cxl({ cancelReason: null }), { kind: 'closed', closed: 'plain' })
+    // Заказ «счётом», отменён магазином — тоже «отменил магазин».
+    assert.deepEqual(cxl({ paymentMethod: 'invoice', cancelReason: 'shop' }), { kind: 'closed', closed: 'shop' })
+    assert.deepEqual(cxl({ paymentMethod: 'invoice', cancelReason: null }), { kind: 'closed', closed: 'plain' })
+  })
+
+  it('поля причины нет (админка старее 10а) — прежний разбор по способу оплаты', () => {
+    assert.deepEqual(orderSituation(order({ status: 'cancelled' })), { kind: 'closed', closed: 'unpaid' })
+    assert.deepEqual(orderSituation(order({ status: 'cancelled', paymentMethod: 'invoice' })), {
+      kind: 'closed',
+      closed: 'plain',
+    })
+  })
+
+  it('деньги у магазина или возвращены — это важнее причины', () => {
+    assert.deepEqual(orderSituation(order({ status: 'cancelled', paymentStatus: 'paid', cancelReason: 'shop' })), {
+      kind: 'closed',
+      closed: 'refund',
+    })
+    assert.deepEqual(orderSituation(order({ status: 'cancelled', paymentStatus: 'refunded', cancelReason: 'shop' })), {
+      kind: 'closed',
+      closed: 'refunded',
+    })
+    assert.deepEqual(orderSituation(order({ status: 'refunded', paymentStatus: 'paid' })), {
+      kind: 'closed',
+      closed: 'returnRefund',
+    })
+    assert.deepEqual(orderSituation(order({ status: 'refunded', paymentStatus: 'refunded' })), {
+      kind: 'closed',
+      closed: 'returnRefunded',
+    })
+  })
+
+  it('открытый заказ — прежний разбор оплаты', () => {
+    assert.deepEqual(orderSituation(order()), { kind: 'open' })
+    assert.deepEqual(orderSituation(order({ paymentStatus: 'paid', status: 'paid' })), { kind: 'open' })
+  })
+})
+
+describe('closedOffers — что под текстом закрытого заказа', () => {
+  it('деньги ещё у магазина или решение за ним — контакты', () => {
+    for (const k of ['refund', 'returnRefund', 'shop', 'lateRefund', 'lateKept'] as const) {
+      assert.equal(closedOffers(k).contacts, true, k)
+    }
+    for (const k of ['unpaid', 'plain', 'refunded', 'returnRefunded', 'lateRefunded'] as const) {
+      assert.equal(closedOffers(k).contacts, false, k)
+    }
+  })
+
+  it('деньги пришли после отмены и ещё у магазина — без «Оформить заново»: иначе вторая оплата', () => {
+    assert.equal(closedOffers('lateRefund').reorder, false)
+    assert.equal(closedOffers('lateKept').reorder, false)
+    for (const k of ['unpaid', 'shop', 'plain', 'refund', 'refunded', 'returnRefund', 'returnRefunded', 'lateRefunded'] as const) {
+      assert.equal(closedOffers(k).reorder, true, k)
+    }
+  })
+
+  it('«резерв снят, можно оформить заново» — только у автоотмены', () => {
+    assert.equal(closedOffers('unpaid').note, true)
+    assert.equal(closedOffers('shop').note, false)
+    assert.equal(closedOffers('plain').note, false)
+  })
+})
+
+describe('payCellOf — ячейка «Оплата» в лад с блоком над ней', () => {
+  it('поздние деньги и проверка — свои подписи, а не «Ожидает»', () => {
+    const cell = (o: Partial<Order>) => payCellOf(order(o), orderSituation(order(o)))
+    assert.equal(cell({ status: 'cancelled', latePayment: 'refund_pending' }), 'refundDue')
+    assert.equal(cell({ status: 'cancelled', latePayment: 'refunded' }), 'refunded')
+    assert.equal(cell({ status: 'cancelled', latePayment: 'kept' }), 'kept')
+    assert.equal(cell({ paymentUnderReview: true }), 'review')
+  })
+
+  it('прочее — как раньше (`paymentCell`)', () => {
+    const cell = (o: Partial<Order>) => payCellOf(order(o), orderSituation(order(o)))
+    assert.equal(cell({ status: 'cancelled', paymentStatus: 'paid' }), 'refundDue')
+    assert.equal(cell({ status: 'cancelled', paymentStatus: 'refunded' }), 'refunded')
+    assert.equal(cell({ status: 'cancelled', cancelReason: 'shop' }), null)
+    assert.equal(cell({}), null)
+  })
+})
+
+describe('headlineStatus — крупный статус не «Новый» у оплаченного и доставленного (Н8)', () => {
+  const head = (o: Partial<Order>) => headlineStatus(order(o))
+  it('оплата и доставка двигают крупный статус вперёд', () => {
+    assert.equal(head({ status: 'new', paymentStatus: 'paid' }), 'paid')
+    assert.equal(head({ status: 'new', paymentStatus: 'paid', deliveryStatus: 'in_transit' }), 'shipped')
+    assert.equal(head({ status: 'new', paymentStatus: 'paid', deliveryStatus: 'delivered' }), 'delivered')
+    assert.equal(head({ status: 'awaiting_payment', paymentStatus: 'paid' }), 'paid')
+  })
+
+  it('статус заказа впереди — он и остаётся', () => {
+    assert.equal(head({ status: 'packed', paymentStatus: 'paid' }), 'packed')
+    assert.equal(head({ status: 'completed', paymentStatus: 'paid', deliveryStatus: 'delivered' }), 'completed')
+    assert.equal(head({ status: 'shipped', deliveryStatus: 'registered' }), 'shipped')
+  })
+
+  it('без оплаты, отменённый, возвращённый и незнакомый — как есть', () => {
+    assert.equal(head({ status: 'new' }), 'new')
+    assert.equal(head({ status: 'new', paymentStatus: 'authorized' }), 'new')
+    assert.equal(head({ status: 'cancelled', paymentStatus: 'paid', deliveryStatus: 'delivered' }), 'cancelled')
+    assert.equal(head({ status: 'refunded', deliveryStatus: 'returned' }), 'refunded')
+    assert.equal(head({ status: 'on_hold', paymentStatus: 'paid' }), 'on_hold')
+    // Посылка вернулась — вперёд статус не двигает.
+    assert.equal(head({ status: 'paid', paymentStatus: 'paid', deliveryStatus: 'returned' }), 'paid')
+  })
+})
+
+describe('trackView — трек ссылкой на СДЭК или «номер появится» (Н8, 10в)', () => {
+  const pvz = { type: 'pvz', city: 'Москва', track: null }
+  it('трек есть — ссылкой на отслеживание СДЭК, номер в адресе закодирован', () => {
+    assert.deepEqual(trackView(order({ delivery: { ...pvz, track: '1020 98/67' } })), {
+      kind: 'link',
+      number: '1020 98/67',
+      href: `${CDEK_TRACK_URL}1020%2098%2F67`,
+    })
+    assert.equal(CDEK_TRACK_URL, 'https://www.cdek.ru/ru/tracking?order_id=')
+  })
+
+  it('трека нет, накладная ещё не создана или без номера — «номер появится» у оплаченного или оплаты при получении', () => {
+    assert.deepEqual(trackView(order({ paymentStatus: 'paid', delivery: pvz })), { kind: 'soon' })
+    assert.deepEqual(trackView(order({ paymentStatus: 'paid', deliveryStatus: 'registered', delivery: pvz })), {
+      kind: 'soon',
+    })
+    assert.deepEqual(trackView(order({ paymentMethod: 'cod' })), { kind: 'soon' })
+    assert.deepEqual(trackView(order({ paymentMethod: 'cod', deliveryStatus: '' })), { kind: 'soon' })
+  })
+
+  it('не оплачен онлайн, на проверке, закрыт, самовывоз или посылка уже в пути без номера — строки нет', () => {
+    assert.equal(trackView(order()), null)
+    assert.equal(trackView(order({ paymentUnderReview: true })), null)
+    assert.equal(trackView(order({ status: 'cancelled', paymentStatus: 'paid' })), null)
+    assert.equal(trackView(order({ paymentMethod: 'cod', delivery: { type: 'pickup', city: null, track: null } })), null)
+    assert.equal(trackView(order({ paymentStatus: 'paid', deliveryStatus: 'in_transit' })), null)
+  })
+})
+
+describe('deliveryMethod — способ доставки словами витрины, а не подписью админки', () => {
+  it('курьер, пункт, постамат, самовывоз; незнакомый — null', () => {
+    assert.equal(deliveryMethod({ type: 'courier' }), 'courier')
+    assert.equal(deliveryMethod({ type: 'pvz' }), 'pvz')
+    assert.equal(deliveryMethod({ type: 'pvz', pointType: 'PVZ' }), 'pvz')
+    assert.equal(deliveryMethod({ type: 'pvz', pointType: 'POSTAMAT' }), 'postamat')
+    assert.equal(deliveryMethod({ type: 'pickup' }), 'pickup')
+    assert.equal(deliveryMethod({ type: 'drone' }), null)
+    assert.equal(deliveryMethod({ type: '' }), null)
+  })
+})

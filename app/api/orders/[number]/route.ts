@@ -8,11 +8,18 @@
  * Чужой или отсутствующий токен админка превращает в 404 намеренно: иначе по
  * разнице ответов можно перебрать номера заказов и узнать, какие существуют.
  * Витрина эту разницу тоже не делает.
+ *
+ * С пачек 10а–10в админка отдаёт и факты, без которых страница заказа вела в
+ * тупик: деньги после отмены (`latePayment`), оплату на проверке
+ * (`paymentUnderReview`), причину отмены (`cancelReason`), адрес, пункт
+ * выдачи и трек доставки. Каждое значение проверяется здесь, на границе
+ * (lib/order-facts): незнакомое — как «нет», а не текст в разметку.
  */
 
 import { admik, failJson, money, okJson, overLimit } from '@/lib/admik'
 import { isProviderCode, type OrderState } from '@/lib/checkout'
 import { lineName } from '@/lib/catalog'
+import { orderDeliveryOf, orderFactsOf } from '@/lib/order-facts'
 
 export const dynamic = 'force-dynamic'
 
@@ -32,9 +39,12 @@ type AdmikOrderState = {
   promoCode?: unknown
   paymentMethod?: unknown
   paymentProvider?: unknown
-  delivery?: { type?: unknown; city?: unknown; track?: unknown }
+  delivery?: unknown
   items?: { name?: unknown; sku?: unknown; qty?: unknown; unitPrice?: unknown; lineTotal?: unknown; isGift?: unknown }[]
   createdAt?: unknown
+  latePayment?: unknown
+  paymentUnderReview?: unknown
+  cancelReason?: unknown
 }
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '')
@@ -80,11 +90,7 @@ export async function GET(
     ...(raw.paymentProvider === undefined
       ? {}
       : { paymentProvider: isProviderCode(raw.paymentProvider) ? raw.paymentProvider : null }),
-    delivery: {
-      type: text(raw.delivery?.type),
-      city: typeof raw.delivery?.city === 'string' ? raw.delivery.city : null,
-      track: typeof raw.delivery?.track === 'string' ? raw.delivery.track : null,
-    },
+    delivery: orderDeliveryOf(raw.delivery),
     items: (raw.items ?? []).map((i) => ({
       // Без пустых частей варианта: «DUNE COCOA — микс 8–14 мм», а не
       // «…, изгиб —» — так строку собирает админка из своих данных.
@@ -96,6 +102,7 @@ export async function GET(
       isGift: i.isGift === true,
     })),
     createdAt: text(raw.createdAt),
+    ...orderFactsOf(raw),
   }
   return okJson(state)
 }

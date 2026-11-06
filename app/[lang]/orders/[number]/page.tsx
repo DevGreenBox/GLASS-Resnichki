@@ -55,8 +55,10 @@ export default async function OrderPage({
   const online = isOnlinePayment(paymentMethod())
   const providers = online ? await getCountryProviders() : NO_COUNTRY_PROVIDERS
   // Телефон и почта продавца — для «оплата проверяется, свяжитесь с магазином»
-  // у кнопки «Оплатить». Подвал зовёт тот же `getSeller` (React `cache`).
-  const seller = online ? await getSeller() : null
+  // у кнопки «Оплатить», для «отменён магазином», «деньги вернём» и «заказ не
+  // найден» — при любом способе оплаты (пачка 10г): в тупике нужен живой
+  // человек. Подвал зовёт тот же `getSeller` (React `cache`), лишнего запроса нет.
+  const seller = await getSeller()
 
   return (
     <>
@@ -69,7 +71,7 @@ export default async function OrderPage({
             lang={lang}
             number={number}
             providers={providers}
-            contacts={seller ? { phone: seller.phone, email: seller.email } : undefined}
+            contacts={{ phone: seller.phone, email: seller.email }}
           />
         </Suspense>
       </main>

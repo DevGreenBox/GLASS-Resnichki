@@ -13,6 +13,7 @@
 
 import type { Locale } from './i18n'
 import type { PromoKind, PromoReason } from './checkout-pay'
+import type { CancelReason, LatePayment, PointType } from './order-facts'
 
 /**
  * Способ доставки, который витрина умеет оформить.
@@ -180,9 +181,31 @@ export type OrderState = {
    * не начинали. Необязательно: админка до выбора способа поля не отдаёт.
    */
   paymentProvider?: string | null
-  delivery: { type: string; city: string | null; track: string | null }
+  /**
+   * Доставка. `track` — номер накладной СДЭК, как только СДЭК его присвоит
+   * (с 10в). С пачки 10б (С-4) — способ подписью админки (`typeLabel`, только
+   * по-русски), адрес, код пункта выдачи и его тип; полей нет — админка старее.
+   */
+  delivery: {
+    type: string
+    city: string | null
+    track: string | null
+    typeLabel?: string
+    address?: string | null
+    pvzCode?: string | null
+    pointType?: PointType | null
+  }
   items: QuoteLine[]
   createdAt: string
+  /**
+   * Деньги пришли за уже закрытый заказ (пачка 10а, docs/21 §2): вернём,
+   * вернули или учли в новом заказе. Правила — lib/order-facts.
+   */
+  latePayment?: LatePayment | null
+  /** Деньги пришли, но не сошлись и ждут решения магазина: «на проверке», без «Оплатить». */
+  paymentUnderReview?: boolean
+  /** Почему отменён: автоотмена без оплаты, магазин, `null` — неизвестно; поля нет — админка старее 10а. */
+  cancelReason?: CancelReason | null
 }
 
 /**

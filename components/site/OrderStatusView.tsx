@@ -11,9 +11,7 @@ import type { ApiErrorCode, CountryProviders, OrderState } from '@/lib/checkout'
 import { NO_COUNTRY_PROVIDERS, isApiError, isPayable } from '@/lib/checkout'
 import {
   FAST_POLLS,
-  cancelKind,
   orderPayNote,
-  paymentCell,
   paymentFlag,
   pollStep,
   providersFor,
@@ -23,7 +21,9 @@ import {
   waitFor,
 } from '@/lib/checkout-pay'
 import { usePageRestore } from '@/lib/page-restore'
+import { deliveryMethod, headlineStatus, orderSituation, payCellOf, trackView } from '@/lib/order-facts'
 import { OrderCancelled } from '@/components/site/OrderCancelled'
+import { OrderReview } from '@/components/site/OrderReview'
 import { PayButton } from '@/components/site/PayButton'
 import { SellerContacts } from '@/components/site/SellerContacts'
 
@@ -66,11 +66,22 @@ async function loadOrder(number: string, token: string | null, signal: AbortSign
  * Заказ «счётом» (онлайн-оплаты у страны не было) — «магазин свяжется с
  * вами», без кнопки «Оплатить».
  *
- * Отменённый заказ — что с деньгами и «Оформить заново»: позиции обратно в
- * корзину (`cancelKind`). Онлайн-заказ, который админка отменила без оплаты
- * (через два часа, docs/21 §2), — «оплата не поступила»; оплаченный и
- * отменённый — «деньги вернём» и контакты; заказ «счётом» — «заказ отменён».
- * Раньше под подписью «Отменён» не было ни слова, ни пути.
+ * Что с заказом — по фактам админки в порядке контракта (lib/order-facts,
+ * `orderSituation`, docs/21 §2): деньги пришли после отмены (`latePayment`,
+ * Т1) — «вернём», «вернули» или «учтены в новом заказе», а не «оплата не
+ * поступила, оформите заново»; оплата на проверке у магазина
+ * (`paymentUnderReview`, Н1) — «повторно платить не нужно», без «Оплатить» и
+ * без опроса; отменённый — что с деньгами и почему (`cancelReason`, Н10):
+ * автоотмена — «оплата не поступила» и «Оформить заново», магазин — «отменён
+ * магазином» и контакты, деньги у магазина — «деньги вернём» и контакты.
+ * Раньше под подписью «Отменён» не было ни слова, ни пути, а потом любая
+ * отмена читалась «оплата не поступила».
+ *
+ * Крупный статус — самый дальний из статуса заказа, оплаты и доставки
+ * (`headlineStatus`, Н8): у оплаченного и доставленного заказа он больше не
+ * «Новый». Под ним — способ доставки, адрес или пункт выдачи (С-4: «проверьте
+ * адрес ниже» было, а адреса не было) и трек ссылкой на отслеживание СДЭК,
+ * пока номера нет — «номер появится, когда служба доставки его присвоит».
  *
  * У кнопки «Оплатить» своё сообщение — «оплата не прошла» над ней прячется:
  * тревога на экране одна, и та, что новее.
@@ -188,6 +199,10 @@ export function OrderStatusView({
   // письма на другом устройстве — без страны (lib/checkout-pay, `providersFor`).
   // Читаем, когда заказ уже загружен: это бывает только в браузере.
   const pay = state.kind === 'ok' ? providersFor(providers, orderCountry(number)) : null
+  // Поздние деньги → проверка → статусы (lib/order-facts). Только открытый
+  // заказ дальше разбирается по оплате: у закрытого и проверяемого ни
+  // «Оплатить», ни опроса.
+  const situation = state.kind === 'ok' ? orderSituation(state.order) : null
   // Заказ «счётом» — онлайн-оплаты у него нет, магазин свяжется сам.
   const contact = state.kind === 'ok' && shopContacts(state.order)
   // Тихо перечитываем заказ, когда оплату начинали: уведомление банка приходит
@@ -209,13 +224,22 @@ export function OrderStatusView({
           none: pay?.providers.none || contact,
         })
       : null
-  const polling = state.kind === 'ok' && isPayable(state.order) && note?.poll === true && step.delay !== null
-  // Заказ отменён — что сказать о деньгах, решает оплата и способ: «оплата не
-  // поступила» только у онлайн-заказа без денег.
-  const cancelled = state.kind === 'ok' ? cancelKind(state.order) : null
-  // Ячейка «Оплата» у закрытого заказа — в лад с блоком отмены, а не админское
-  // «Оплачен» рядом с «деньги вернём».
-  const payCell = state.kind === 'ok' ? paymentCell(state.order) : null
+  const polling =
+    state.kind === 'ok' &&
+    situation?.kind === 'open' &&
+    isPayable(state.order) &&
+    note?.poll === true &&
+    step.delay !== null
+  // Заказ закрыт — что сказать о деньгах, решают поздние деньги, оплата и
+  // причина отмены: «оплата не поступила» только у автоотмены.
+  const cancelled = situation?.kind === 'closed' ? situation.closed : null
+  // Ячейка «Оплата» — в лад с блоком над ней, а не админское «Оплачен» рядом
+  // с «деньги вернём» или «Ожидает» рядом с «оплата на проверке».
+  const payCell = state.kind === 'ok' && situation ? payCellOf(state.order, situation) : null
+  // Крупный статус: самый дальний из заказа, оплаты и доставки (Н8).
+  const headline = state.kind === 'ok' ? headlineStatus(state.order) : ''
+  const track = state.kind === 'ok' ? trackView(state.order) : null
+  const method = state.kind === 'ok' ? deliveryMethod(state.order.delivery) : null
 
   // Тихое перечитывание: сбой связи здесь не заменяет заказ ошибкой — на
   // экране остаётся прежний статус, а следующая попытка будет через шаг.
@@ -308,7 +332,15 @@ export function OrderStatusView({
                 деньгами (`paymentCell`) — своя: «Ожидает возврата» или
                 «Возвращено». */}
             <dl className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
-              <Cell label={s.state} value={statusText(s.codes.order, state.order.status, state.order.statusLabel)} strong />
+              <Cell
+                label={s.state}
+                value={
+                  headline === state.order.status
+                    ? statusText(s.codes.order, state.order.status, state.order.statusLabel)
+                    : statusText(s.codes.order, headline, '')
+                }
+                strong
+              />
               <Cell
                 label={s.payment}
                 value={
@@ -321,11 +353,40 @@ export function OrderStatusView({
                 label={s.shipping}
                 value={statusText(s.codes.delivery, state.order.deliveryStatus, state.order.deliveryStatusLabel)}
               />
-              {state.order.delivery.city ? (
-                <Cell label={s.city} value={state.order.delivery.city} />
+              {/* Способ — словами витрины; незнакомый тип — подписью админки. */}
+              {method || state.order.delivery.typeLabel ? (
+                <Cell label={s.method} value={method ? s.methods[method] : state.order.delivery.typeLabel} />
               ) : null}
-              {state.order.delivery.track ? (
-                <Cell label={s.track} value={<bdi dir="ltr">{state.order.delivery.track}</bdi>} />
+              {state.order.delivery.city ? (
+                <Cell label={s.city} value={<bdi>{state.order.delivery.city}</bdi>} />
+              ) : null}
+              {/* Адрес курьера или пункт выдачи с кодом — то, что покупательница
+                  указала (С-4). Адрес — по-русски и на арабской витрине: в изоляции. */}
+              {state.order.delivery.address || state.order.delivery.pvzCode ? (
+                <Cell
+                  wide
+                  label={state.order.delivery.type === 'pvz' ? s.point : s.address}
+                  value={
+                    <>
+                      {state.order.delivery.address ? <bdi>{state.order.delivery.address}</bdi> : null}
+                      {state.order.delivery.address && state.order.delivery.pvzCode ? ' · ' : null}
+                      {state.order.delivery.pvzCode ? <bdi dir="ltr">{state.order.delivery.pvzCode}</bdi> : null}
+                    </>
+                  }
+                />
+              ) : null}
+              {track?.kind === 'link' ? (
+                <Cell
+                  label={s.track}
+                  value={
+                    <a className="lnk" href={track.href} target="_blank" rel="noopener noreferrer">
+                      <bdi dir="ltr">{track.number}</bdi>
+                      <span className="t-label t-muted block pt-1">{s.trackOpen}</span>
+                    </a>
+                  }
+                />
+              ) : track?.kind === 'soon' ? (
+                <Cell label={s.track} value={<span className="t-label t-muted">{s.trackSoon}</span>} />
               ) : null}
               {state.order.createdAt ? (
                 <Cell label={s.placed} value={formatDate(state.order.createdAt, lang)} />
@@ -341,6 +402,10 @@ export function OrderStatusView({
             {cancelled ? (
               <div className="mt-10 border-t border-[var(--color-rule)] pt-8">
                 <OrderCancelled lang={lang} kind={cancelled} items={state.order.items} contacts={contacts} />
+              </div>
+            ) : situation?.kind === 'review' ? (
+              <div className="mt-10 border-t border-[var(--color-rule)] pt-8">
+                <OrderReview lang={lang} contacts={contacts} onCheck={() => setAttempt((n) => n + 1)} />
               </div>
             ) : (isPayable(state.order) || contact) && note && pay ? (
               <div className="mt-10 border-t border-[var(--color-rule)] pt-8">
@@ -469,11 +534,26 @@ function formatDate(iso: string, lang: Locale): string {
   return new Intl.DateTimeFormat(INTL_LOCALE[lang], { dateStyle: 'long' }).format(date)
 }
 
-function Cell({ label, value, strong = false }: { label: string; value: React.ReactNode; strong?: boolean }) {
+/** `wide` — во всю ширину сетки: адрес длинный, и в половине колонки он рвался бы на слоги. */
+function Cell({
+  label,
+  value,
+  strong = false,
+  wide = false,
+}: {
+  label: string
+  value: React.ReactNode
+  strong?: boolean
+  wide?: boolean
+}) {
   return (
-    <div>
+    <div className={`min-w-0${wide ? ' sm:col-span-2' : ''}`}>
       <dt className="t-label t-muted">{label}</dt>
-      <dd className={`${strong ? 't-h3' : 't-nav'} pt-1`}>{value || '—'}</dd>
+      {/* Адрес — строчными и с обычным интервалом: капслок в одну высоту
+          строки слеплял бы перенесённые строки адреса. */}
+      <dd className={`${strong ? 't-h3' : wide ? 't-nav normal-case leading-normal' : 't-nav'} pt-1 [overflow-wrap:anywhere]`}>
+        {value || '—'}
+      </dd>
     </div>
   )
 }

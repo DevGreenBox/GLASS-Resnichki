@@ -8,7 +8,6 @@ import { orderCountry, orderToken } from '@/lib/orders-store'
 import { NO_COUNTRY_PROVIDERS, isPayable, type CountryProviders, type OrderState } from '@/lib/checkout'
 import {
   FAST_POLLS,
-  cancelKind,
   donePayView,
   payTextShown,
   pollStep,
@@ -17,7 +16,9 @@ import {
   type PaymentFlag,
 } from '@/lib/checkout-pay'
 import { usePageRestore } from '@/lib/page-restore'
+import { orderSituation } from '@/lib/order-facts'
 import { OrderCancelled } from '@/components/site/OrderCancelled'
+import { OrderReview } from '@/components/site/OrderReview'
 import { PayButton } from '@/components/site/PayButton'
 
 /**
@@ -48,11 +49,15 @@ import { PayButton } from '@/components/site/PayButton'
  * покупатель уже открывал оплату, и тревога устарела.
  *
  * Заказ отменён — ни ожидания банка, ни опроса, ни «Оплатить», каким бы ни
- * был способ: что сказать об отмене, решает оплата (`cancelKind`) — «оплата
- * не поступила» (автоотмена админки через два часа, docs/21 §2), «деньги
- * вернём» с контактами, «деньги возвращены» или просто «заказ отменён» у
- * заказа «счётом» — и «Оформить заново». Обещание страницы «мы свяжемся,
- * чтобы подтвердить» (`children`) тогда не показывается, а заголовок —
+ * был способ: что сказать об отмене, решают поздние деньги, оплата и причина
+ * (lib/order-facts, `orderSituation`) — «деньги пришли после отмены — вернём»
+ * с контактами (Т1), «оплата не поступила» (автоотмена, docs/21 §2),
+ * «отменён магазином» с контактами (Н10), «деньги вернём» с контактами,
+ * «деньги возвращены» или просто «заказ отменён» — и «Оформить заново», если
+ * деньги не у магазина. Оплата на проверке у магазина (Н1) — «повторно
+ * платить не нужно» и контакты, без «Оплатить» и без опроса. Обещание
+ * страницы «мы свяжемся, чтобы подтвердить» (`children`) у отменённого не
+ * показывается, а заголовок —
  * «Заказ отменён», а не «Заказ принят». Поэтому заголовок здесь, а не на
  * сервере: статус заказа знает только браузер (ключ к заказу лежит в нём).
  * Сервер и первая отрисовка — «Заказ принят», как почти всегда и есть; у
@@ -137,16 +142,20 @@ export function DonePayment({
   // Сначала часто, с нарастающей паузой (2, 3, 5, 8, 13 с), потом раз в 30 с
   // (lib/checkout-pay, `pollStep`, аудит D-10).
   const step = pollStep(polls)
-  const view = order
-    ? donePayView({
-        status: order.status,
-        paymentStatus: order.paymentStatus,
-        paymentProvider: order.paymentProvider,
-        flag: restored && flag === 'error' ? null : flag,
-        stage: step.stage,
-        none: pay?.providers.none || contact,
-      })
-    : null
+  // Поздние деньги → проверка → статусы (lib/order-facts): разбор оплаты —
+  // только у открытого заказа, у закрытого и проверяемого ни опроса, ни кнопки.
+  const situation = order ? orderSituation(order) : null
+  const view =
+    order && situation?.kind === 'open'
+      ? donePayView({
+          status: order.status,
+          paymentStatus: order.paymentStatus,
+          paymentProvider: order.paymentProvider,
+          flag: restored && flag === 'error' ? null : flag,
+          stage: step.stage,
+          none: pay?.providers.none || contact,
+        })
+      : null
   const waiting = view?.poll ?? false
   // Таймер живёт до следующего опроса или ухода со страницы: очищается и тут, и там.
   useEffect(() => {
@@ -157,7 +166,7 @@ export function DonePayment({
 
   const online = order ? order.paymentMethod === 'card' || order.paymentMethod === 'sbp' : false
   // Отменён — у любого способа оплаты: заголовок и блок отмены вместо оплаты.
-  const cancelled = order ? cancelKind(order) : null
+  const cancelled = situation?.kind === 'closed' ? situation.closed : null
   // Сумма заказа без пересчёта; справочная — только пока заказ ждёт оплаты.
   const total = order ? chargeAmounts(order.grandTotal, order.currency, currency, lang) : null
   const approx = order && isPayable(order) ? (total?.approx ?? null) : null
@@ -171,60 +180,63 @@ export function DonePayment({
   }, [cancelled, d.title, d.cancelledTitle])
 
   // Итог оплаты: пока заказ не прочитан или платить онлайн нечего — пусто.
-  const block =
-    !order || !view ? null : cancelled ? (
-      <div className="mt-8">
-        <OrderCancelled lang={lang} kind={cancelled} items={order.items} contacts={contacts} />
-      </div>
-    ) : !online && !contact ? null : (
-      <div className="mt-8 max-w-xl">
-        {/* Вслух — только итог оплаты: он меняется сам, пока страница опрашивает
-            заказ. Выбор способа и кнопка в живую область не входят, иначе
-            диктор зачитывал бы всю радиогруппу при каждом её появлении.
-            Тревога страницы уступает место сообщению кнопки, если оно есть. */}
-        {payTextShown(view.text, buttonSays) ? (
-          <p className={view.text === 'paid' ? 't-h3' : 't-lead'} aria-live="polite">
-            {p[view.text]}
-          </p>
-        ) : null}
-        {view.text === 'stale' ? (
-          // Опрос кончился: перечитать сейчас и снова ждать банк — реже, без
-          // частой минуты, в которую кнопка «Оплатить» прячется.
-          <button
-            type="button"
-            className="btn btn-ghost btn-wide mt-6"
-            onClick={() => {
-              setPolls(FAST_POLLS)
-              setReload((n) => n + 1)
-            }}
-          >
-            {p.check}
-          </button>
-        ) : null}
-        {/* Пока часто ждём банк (`pending`), кнопки нет: деньги, скорее всего,
-            уже в пути. Дальше она есть — тем же способом, если оплату начинали. */}
-        {isPayable(order) && view.text !== 'pending' && pay && !pay.providers.none ? (
-          <PayButton
-            lang={lang}
-            number={number}
-            providers={pay.providers}
-            country={pay.country}
-            current={order.paymentProvider ?? null}
-            lock={view.lock}
-            refused={view.text === 'failed'}
-            contacts={contacts}
-            onError={setButtonSays}
-            label={view.text === 'notOpened' ? CONTENT[lang].checkout.status.retry : undefined}
-            amount={approx && total ? total.charge : undefined}
-            onConflict={() => {
-              setPolls(0)
-              setReload((n) => n + 1)
-            }}
-            onReview={() => setReload((n) => n + 1)}
-          />
-        ) : null}
-      </div>
-    )
+  const block = !order ? null : cancelled ? (
+    <div className="mt-8">
+      <OrderCancelled lang={lang} kind={cancelled} items={order.items} contacts={contacts} />
+    </div>
+  ) : situation?.kind === 'review' ? (
+    <div className="mt-8">
+      <OrderReview lang={lang} contacts={contacts} onCheck={() => setReload((n) => n + 1)} />
+    </div>
+  ) : !view || (!online && !contact) ? null : (
+    <div className="mt-8 max-w-xl">
+      {/* Вслух — только итог оплаты: он меняется сам, пока страница опрашивает
+          заказ. Выбор способа и кнопка в живую область не входят, иначе
+          диктор зачитывал бы всю радиогруппу при каждом её появлении.
+          Тревога страницы уступает место сообщению кнопки, если оно есть. */}
+      {payTextShown(view.text, buttonSays) ? (
+        <p className={view.text === 'paid' ? 't-h3' : 't-lead'} aria-live="polite">
+          {p[view.text]}
+        </p>
+      ) : null}
+      {view.text === 'stale' ? (
+        // Опрос кончился: перечитать сейчас и снова ждать банк — реже, без
+        // частой минуты, в которую кнопка «Оплатить» прячется.
+        <button
+          type="button"
+          className="btn btn-ghost btn-wide mt-6"
+          onClick={() => {
+            setPolls(FAST_POLLS)
+            setReload((n) => n + 1)
+          }}
+        >
+          {p.check}
+        </button>
+      ) : null}
+      {/* Пока часто ждём банк (`pending`), кнопки нет: деньги, скорее всего,
+          уже в пути. Дальше она есть — тем же способом, если оплату начинали. */}
+      {isPayable(order) && view.text !== 'pending' && pay && !pay.providers.none ? (
+        <PayButton
+          lang={lang}
+          number={number}
+          providers={pay.providers}
+          country={pay.country}
+          current={order.paymentProvider ?? null}
+          lock={view.lock}
+          refused={view.text === 'failed'}
+          contacts={contacts}
+          onError={setButtonSays}
+          label={view.text === 'notOpened' ? CONTENT[lang].checkout.status.retry : undefined}
+          amount={approx && total ? total.charge : undefined}
+          onConflict={() => {
+            setPolls(0)
+            setReload((n) => n + 1)
+          }}
+          onReview={() => setReload((n) => n + 1)}
+        />
+      ) : null}
+    </div>
+  )
 
   return (
     <>
