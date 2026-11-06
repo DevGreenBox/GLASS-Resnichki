@@ -501,6 +501,51 @@ export async function readLive<R extends Answer>(
 }
 
 /**
+ * Свежий ответ на запросе покупательницы — когда по копии судить нельзя
+ * (пачка 9а8 после ревью, Р-1: соответствие slug → uuid для расчёта и
+ * заказа). Копия моложе `youngMs` — `young`, сразу. Старше — ждём обновление
+ * адреса (уже идущее или своё, с той же склейкой `LIVE_FLIGHT`), но не дольше
+ * `waitMs`: не дождались — `miss` с `timeout`, а не копия; обновление не
+ * удалось (`good` из `readThrough`) — тоже не свежий ответ, и вызывающий не
+ * судит по нему. Адрес в окне сбоя — `miss` сразу, без ожидания. Копии нет —
+ * обычное чтение (`readThrough`).
+ */
+export async function readFresh<R extends Answer>(
+  log: ReadLog,
+  key: string,
+  ask: (retry: null | 'same' | 'short') => Promise<R>,
+  opts: ReadOpts & { youngMs: number; waitMs: number },
+): Promise<ReadResult<R> | { kind: 'young'; data: unknown }> {
+  const now = opts.now ?? Date.now
+  const through = { ...opts, flight: LIVE_FLIGHT + key }
+  const t = now()
+  const copy = log.copy(key, t)
+  if (!copy) return readThrough(log, key, ask, through)
+  if (log.young(key, t, opts.youngMs)) return { kind: 'young', data: copy.data }
+  const early = log.before(key, t, opts.goneMs, through.flight)
+  if (early && 'gone' in early) return { kind: 'fresh', res: early.gone as R }
+  let run = log.flight(through.flight) as Promise<ReadResult<R>> | undefined
+  if (!run) {
+    // Окно сбоя: спросить сейчас нельзя, а копия свежим ответом не считается.
+    if (early && 'miss' in early && early.miss) return { kind: 'miss', res: null, miss: { ...early.miss, cached: true } }
+    run = readThrough(log, key, ask, through)
+    run.catch(() => {})
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<ReadResult<R>>((resolve) => {
+    timer = setTimeout(
+      () => resolve({ kind: 'miss', res: null, miss: { kind: 'timeout', persistent: false, cached: true } }),
+      opts.waitMs,
+    )
+  })
+  try {
+    return await Promise.race([run, late])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
  * Срок ISR страницы, на которой видна дыра в каталоге, в секундах; `null` —
  * срок не трогать (как у каталога, `ttl`).
  *

@@ -36,8 +36,9 @@ import type { Product } from './catalog'
 import { isProviderCode, type ApiErrorCode, type CheckoutItem, type DeliveryChoice } from './checkout'
 import { paymentInitRequest, readRefusal, refusalRetryAfter, type PromoReason, type RefusalDetail } from './checkout-pay'
 import { BUDGETS, SHARED_KEY, clientIp, limiter, sharedLimiter, type LimitRoute, type SharedRoute } from './rate-limit'
-import { ReadLog, readLive } from './catalog-snapshot'
+import { ReadLog, readFresh, readLive } from './catalog-snapshot'
 import { withDeadline } from './deadline'
+import { REF_WAIT_MS, refOf, resolveWith, type AdmikLine, type RefGot } from './item-refs'
 import { loggedPath } from './log-path'
 import { LogGate, skippedNote } from './log-gate'
 import { processState } from './process-state'
@@ -441,9 +442,11 @@ export function money(v: unknown): number {
    нет — обычное чтение; склейка, отрицательный кэш и память 404 — общие с
    каталогом правила. Раньше по истечении 10 минут каждый расчёт и заказ с
    этой позицией ждал админку сам: зависшая карточка в корзине давала 12 с и
-   502 на каждый пересчёт, и ни склейки, ни прежнего соответствия при сбое. */
+   502 на каждый пересчёт, и ни склейки, ни прежнего соответствия при сбое.
 
-type ProductRef = { productId: string; variants: { id: string; sku: string }[] }
+   По копии соответствия «снято» не говорят, а заказ по ней не оформляют
+   (пачка 9а8 после ревью, Р-1): правила — lib/item-refs (`resolveWith`). */
+
 const REF_TTL_MS = 10 * 60 * 1000
 /** Повтор после быстрого сбоя — с коротким ожиданием, как у каталога. */
 const REF_RETRY_TIMEOUT_MS = 4_000
@@ -451,103 +454,48 @@ const REF_RETRY_TIMEOUT_MS = 4_000
 // разные чанки (lib/process-state, пачка 9а7).
 const refs = processState('admik.ref-reads', () => new ReadLog())
 
-type AdmikProductDetail = {
-  id?: unknown
-  variants?: { id?: unknown; sku?: unknown }[]
-}
-
-type RefResult = { ok: true; ref: ProductRef } | { ok: false; code: ApiErrorCode; retryAfter?: number }
-
-/** Карточка админки → соответствие; без id — товара для заказа нет. */
-function toRef(data: AdmikProductDetail | null | undefined): RefResult {
-  if (!data || typeof data.id !== 'string') return { ok: false, code: 'unavailable' }
-  return {
-    ok: true,
-    ref: {
-      productId: data.id,
-      variants: (data.variants ?? [])
-        .filter((v): v is { id: string; sku: string } => typeof v?.id === 'string')
-        .map((v) => ({ id: v.id, sku: typeof v.sku === 'string' ? v.sku : '' })),
-    },
-  }
-}
-
 /**
+ * Соответствие slug → uuid. `fresh` — только свежее: копия старше срока ждёт
+ * обновления не дольше `REF_WAIT_MS` (`readFresh`), иначе отказ `upstream`.
+ * Без `fresh` копия годится — с пометкой `stale` (lib/item-refs, `refOf`).
+ *
  * Отказ различаем: «такого товара в админке нет» (404) и «админка не
  * ответила» — разные беды. Из первой следует «позиция больше не продаётся»,
  * из второй — «попробуйте ещё раз», и путать их нельзя.
  */
-async function productRef(slug: string): Promise<RefResult> {
+async function productRef(slug: string, fresh: boolean): Promise<RefGot> {
   const path = `/products/${encodeURIComponent(slug)}`
-  const got = await readLive(
-    refs,
-    path,
-    (retry) => admik<AdmikProductDetail>(path, retry === null ? {} : { timeoutMs: REF_RETRY_TIMEOUT_MS }),
-    { youngMs: REF_TTL_MS },
-  )
-  if (got.kind === 'young' || got.kind === 'good') return toRef(got.data as AdmikProductDetail)
-  const res = got.res
-  if (res?.ok) return toRef(res.data)
-  if (res) return { ok: false, code: res.code === 'not-found' ? 'unavailable' : res.code, retryAfter: res.retryAfter }
-  // Сбой из отрицательного кэша — запроса в этот раз не было (`readThrough`).
-  if (got.kind !== 'miss') return { ok: false, code: 'upstream' }
-  const miss = got.miss
-  if (miss.kind === 'rate') return { ok: false, code: 'rate', retryAfter: miss.retryAfter }
-  return { ok: false, code: miss.kind === 'refused' ? 'not-configured' : 'upstream' }
+  const ask = (retry: null | 'same' | 'short') =>
+    admik<unknown>(path, retry === null ? {} : { timeoutMs: REF_RETRY_TIMEOUT_MS })
+  const got = fresh
+    ? await readFresh(refs, path, ask, { youngMs: REF_TTL_MS, waitMs: REF_WAIT_MS })
+    : await readLive(refs, path, ask, { youngMs: REF_TTL_MS })
+  return refOf(got, fresh)
 }
 
-/** Позиция в том виде, в каком её принимает админка (цены нет — anti-tamper). */
-export type AdmikLine = { productId?: string; variantId?: string; qty: number }
+export type { AdmikLine }
 
 export type ResolveResult =
-  | { ok: true; lines: AdmikLine[] }
+  | { ok: true; lines: AdmikLine[]; stale: string[] }
   | { ok: false; code: ApiErrorCode; slugs: string[]; retryAfter?: number }
 
 /**
- * Разворачивает позиции витрины в позиции админки.
- *
- * Вариант ищем по артикулу. Если артикул не совпал, но вариант в админке один
- * и у нас он тоже один — это тот же товар под другим именем артикула, и брать
- * его можно. Во всех остальных случаях позиция считается недоступной: продать
- * покупателю не то, что он выбрал, хуже, чем сказать, что позиции нет.
+ * Разворачивает позиции витрины в позиции админки (правила — lib/item-refs,
+ * `resolveWith`). `fresh` — заказ: только по свежему соответствию.
  */
 export async function resolveItems(
   items: CheckoutItem[],
   /** Каталог витрины — тот же, что показан покупателю (см. `getCatalog`). */
   catalog: Product[],
+  opts: { fresh?: boolean } = {},
 ): Promise<ResolveResult> {
-  const resolved = await Promise.all(
-    items.map(async (item) => {
-      const found = await productRef(item.slug)
-      if (!found.ok) return { slug: item.slug, line: null, code: found.code, retryAfter: found.retryAfter }
-
-      const ref = found.ref
-      const local = catalog.find((p) => p.slug === item.slug)
-      const bySku = ref.variants.find((v) => v.sku && v.sku === item.sku)
-      if (bySku) return { slug: item.slug, line: { variantId: bySku.id, qty: item.qty }, code: null }
-
-      if (ref.variants.length === 1 && (local?.variants.length ?? 0) <= 1) {
-        return { slug: item.slug, line: { variantId: ref.variants[0].id, qty: item.qty }, code: null }
-      }
-      if (ref.variants.length === 0) {
-        return { slug: item.slug, line: { productId: ref.productId, qty: item.qty }, code: null }
-      }
-      return { slug: item.slug, line: null, code: 'unavailable' as ApiErrorCode }
-    }),
+  const got = await resolveWith(
+    items,
+    (slug) => catalog.find((p) => p.slug === slug)?.variants.length ?? 0,
+    productRef,
+    opts,
   )
-
-  // Недоступность конкретных позиций называем по именам, остальное — общей
-  // бедой связи: перечислять slug-и при упавшей админке значит врать.
-  const broken = resolved.find((r) => r.code && r.code !== 'unavailable')
-  if (broken?.code) {
-    // Срок у `rate` (429) — дальше, в `Retry-After` ответа ручки (`resolveFail`).
-    const retryAfter = 'retryAfter' in broken ? broken.retryAfter : undefined
-    return { ok: false, code: broken.code, slugs: [], retryAfter }
-  }
-
-  const bad = resolved.filter((r) => r.line === null).map((r) => r.slug)
-  if (bad.length) return { ok: false, code: 'unavailable', slugs: bad }
-  return { ok: true, lines: resolved.map((r) => r.line as AdmikLine) }
+  return got.ok ? got : { ...got, code: got.code as ApiErrorCode }
 }
 
 /**

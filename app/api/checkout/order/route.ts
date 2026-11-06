@@ -153,7 +153,10 @@ export async function POST(request: Request): Promise<Response> {
   const provider = parseProvider(body.paymentProvider)
   const idempotencyKey = request.headers.get('idempotency-key')?.trim().slice(0, 200)
 
-  const refs = await resolveItems(items, products)
+  // Только по свежему соответствию slug → uuid (пачка 9а8 после ревью, Р-1):
+  // копия старше 10 минут могла бы отправить заказ на uuid прежнего варианта
+  // или товара; старое ждёт обновления до 4 с, не дождалось — 502 «повторите».
+  const refs = await resolveItems(items, products, { fresh: true })
   if (!refs.ok) return resolveFail(refs)
 
   // Онлайн-оплаты у страны нет (пустой список админки, под тем же кэшем, что

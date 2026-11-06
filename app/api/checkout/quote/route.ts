@@ -19,10 +19,11 @@ import {
   resolveFail,
   resolveItems,
   str,
+  type AdmikLine,
 } from '@/lib/admik'
 import { getCatalog } from '@/lib/admik-catalog'
 import type { Quote } from '@/lib/checkout'
-import { itemsRefusal, parseItems } from '@/lib/checkout-items'
+import { itemsRefusal, parseItems, quoteIssues } from '@/lib/checkout-items'
 import { slugFate } from '@/lib/catalog-snapshot'
 import { promoKindOf } from '@/lib/checkout-pay'
 import { lineName } from '@/lib/catalog'
@@ -119,20 +120,36 @@ export async function POST(request: Request): Promise<Response> {
   const promoCode = str(body.promoCode, 64)
   const delivery = parseDelivery(body.delivery)
 
-  const refs = await resolveItems(items, products)
+  const ask = (lines: AdmikLine[]) =>
+    admik<AdmikQuote>('/cart/quote', {
+      method: 'POST',
+      body: {
+        items: lines,
+        ...(promoCode ? { promoCode } : {}),
+        ...(delivery ? { delivery } : {}),
+      },
+      // Выбор сменился, пока считали, — браузер уже ждёт новый расчёт.
+      signal: request.signal,
+    })
+
+  let refs = await resolveItems(items, products)
   if (!refs.ok) return resolveFail(refs)
-
-  const res = await admik<AdmikQuote>('/cart/quote', {
-    method: 'POST',
-    body: {
-      items: refs.lines,
-      ...(promoCode ? { promoCode } : {}),
-      ...(delivery ? { delivery } : {}),
-    },
-    // Выбор сменился, пока считали, — браузер уже ждёт новый расчёт.
-    signal: request.signal,
-  })
+  let res = await ask(refs.lines)
   if (!res.ok) return failJson(res)
+  let quote = toQuote(res.data ?? {})
 
-  return okJson(toQuote(res.data ?? {}))
+  /* Позицию, развёрнутую по копии соответствия slug → uuid (старше 10 минут),
+     админка назвала снятой — копия могла держать uuid пересозданного варианта
+     (пачка 9а8 после ревью, Р-1). «Снято» по копии не говорим: разворачиваем
+     по свежему соответствию (ждём до 4 с) и считаем ещё раз; не дождались —
+     502 «повторите», а не «уберите товар». */
+  if (refs.stale.length && quoteIssues(quote.issues, items).gone.some((slug) => refs.ok && refs.stale.includes(slug))) {
+    refs = await resolveItems(items, products, { fresh: true })
+    if (!refs.ok) return resolveFail(refs)
+    res = await ask(refs.lines)
+    if (!res.ok) return failJson(res)
+    quote = toQuote(res.data ?? {})
+  }
+
+  return okJson(quote)
 }
