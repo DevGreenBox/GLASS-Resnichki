@@ -91,6 +91,15 @@ export function OrderCancelled({
           {t.cart.toShop}
         </Link>
       )}
+      {/* Контактов в блоке нет, а вопрос есть («оплачивала же», «почему отменён») —
+          выход к живому человеку одной строкой, а не только в подвале. */}
+      {offers.contacts ? null : (
+        <div className="mt-4">
+          <Link href={`/${lang}/info/contacts`} className="lnk tap t-label">
+            {t.footer.contacts}
+          </Link>
+        </div>
+      )}
     </div>
   )
 }

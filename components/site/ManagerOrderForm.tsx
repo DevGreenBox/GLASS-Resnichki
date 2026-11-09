@@ -147,9 +147,11 @@ export function ManagerOrderForm({
   // обратно не было: заказать на сайте можно было, только перезагрузив страницу.
   const back =
     chosen && onBack ? (
-      <button type="button" className="lnk tap t-label mt-8 block" onClick={onBack}>
-        {t.back}
-      </button>
+      <div className="mt-8">
+        <button type="button" className="lnk tap t-label" onClick={onBack}>
+          {t.back}
+        </button>
+      </div>
     ) : null
 
   // Та же корзина уже ушла заявкой — не форма, а «уже отправили»; отправить

@@ -23,6 +23,7 @@ import { UnreadLine } from '@/components/site/UnreadLine'
 import { RecentOrders, useRecentOrders } from '@/components/site/RecentOrders'
 import { Select } from '@/components/site/Select'
 import { servedOnline, totalNote } from '@/lib/checkout-delivery'
+import { MANAGER_ORDER_UI } from '@/lib/manager-order'
 import { cartGap } from '@/lib/catalog-snapshot'
 import type { CheckoutItem, Quote } from '@/lib/checkout'
 import {
@@ -599,7 +600,8 @@ export function CartView({ lang }: { lang: Locale }) {
                 if (carry) applyPromo(carry)
               }}
             >
-              {t.cart.checkout}
+              {/* В страну через менеджера заявка, а не заказ: кнопка так и подписана. */}
+              {servedOnline(country) ? t.cart.checkout : MANAGER_ORDER_UI[lang].offerButton}
             </Link>
             {priceless ? (
               <p className="t-label t-muted pt-3">{t.cart.pricePending}</p>
