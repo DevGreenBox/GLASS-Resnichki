@@ -46,6 +46,10 @@ export function isOptionId(v: unknown): v is string {
   return typeof v === 'string' && /^card_[a-z]{3}$/.test(v)
 }
 
+/** Знаков после запятой у курса — как у админки (`lib/payments/rates/convert.ts`). */
+const RATE_DIGITS = 6
+const RATE_SCALE = 10 ** RATE_DIGITS
+
 const CURRENCY = /^[A-Z]{3}$/
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 
@@ -147,17 +151,29 @@ export function optionOfCurrency(options: readonly PayOption[], currency: string
 }
 
 /**
- * Рубли → валюта по правилу админки: рубли / курс, округление ВВЕРХ до
- * цента. Считается в копейках и центах целыми, чтобы 0,1 + 0,2 не дали
- * лишний цент.
+ * Рубли → валюта по правилу админки (`rubKopToForeignMinor`): рубли / курс,
+ * округление ВВЕРХ до цента. Считается в копейках и миллионных долях курса,
+ * целыми (BigInt), чтобы 0,1 + 0,2 не дали лишний цент. Знаков курса — столько
+ * же, сколько у админки, шесть: при округлении до четырёх справочная цена с
+ * ручным курсом расходилась с суммой к оплате на цент (ревью второго круга,
+ * мелочь 10).
  */
 export function foreignCharge(rub: number, rate: number): number {
   const kopecks = Math.round(rub * 100)
-  // Курс до 4 знаков: в десятитысячных он целый.
-  const r = Math.round(rate * 10_000)
-  if (r <= 0) return 0
-  // центы = ceil(копейки / курс) = ceil(копейки * 10000 / r)
-  return Math.ceil((kopecks * 10_000) / r - 1e-9) / 100
+  const micro = Math.round(rate * RATE_SCALE)
+  if (kopecks <= 0 || micro <= 0) return 0
+  const m = BigInt(micro)
+  return Number((BigInt(kopecks) * BigInt(RATE_SCALE) + m - BigInt(1)) / m) / 100
+}
+
+/** Курс «рублей за единицу валюты» — со всеми его знаками, как он задан в админке. */
+export function formatRate(rate: number, intlLocale: string): string {
+  return new Intl.NumberFormat(intlLocale, {
+    style: 'currency',
+    currency: 'RUB',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: RATE_DIGITS,
+  }).format(rate)
 }
 
 /**

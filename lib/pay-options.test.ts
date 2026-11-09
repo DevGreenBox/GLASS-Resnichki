@@ -10,6 +10,7 @@ import {
   RUB_OPTION,
   choiceShown,
   foreignCharge,
+  formatRate,
   optionCharge,
   optionOfCurrency,
   optionUnavailable,
@@ -149,6 +150,30 @@ describe('суммы в валюте', () => {
     assert.equal(foreignCharge(9200, 92), 100)
     assert.equal(foreignCharge(9201, 92), 100.02)
     assert.equal(foreignCharge(0.3, 0.1), 3)
+  })
+  it('курс с 5–6 знаками — как у админки: справочная цена сходится с суммой к оплате (ревью второго круга, мелочь 10)', () => {
+    // Случай, где округление курса до 4 знаков давало на цент меньше суммы к оплате.
+    assert.equal(foreignCharge(5600, 82.123456), 68.2)
+    // То же правило, что rubKopToForeignMinor админки: копейки * 1e6 / курс в миллионных, вверх.
+    const admin = (rub: number, micro: number) => {
+      const m = BigInt(micro)
+      return Number((BigInt(Math.round(rub * 100)) * BigInt(1_000_000) + m - BigInt(1)) / m) / 100
+    }
+    for (const micro of [82123456, 92123450, 79999950, 100000050, 81794749, 95555555, 921234, 1, 82138600]) {
+      for (const rub of [0.01, 1, 99.99, 890, 1290.5, 2300, 9200, 9201, 150000, 987654.32]) {
+        assert.equal(foreignCharge(rub, micro / 1e6), admin(rub, micro), `${rub} ₽ по ${micro / 1e6}`)
+      }
+    }
+  })
+  it('нулевая и отрицательная сумма или курс — ноль, как у админки', () => {
+    assert.equal(foreignCharge(0, 92), 0)
+    assert.equal(foreignCharge(-5, 92), 0)
+    assert.equal(foreignCharge(100, 0), 0)
+  })
+  it('подпись курса — все знаки, что есть, а не округлённые до четырёх', () => {
+    assert.match(formatRate(82.123456, 'en-US'), /82\.123456/)
+    assert.match(formatRate(82.1386, 'en-US'), /82\.1386(?!\d)/)
+    assert.match(formatRate(95, 'en-US'), /95\.00(?!\d)/)
   })
   it('сумма варианта — из расчёта, а без него — по курсу варианта; рубли — итог', () => {
     const foreign = { USD: { amount: 25.37, rate: USD.rate! } }

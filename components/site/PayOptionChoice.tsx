@@ -3,6 +3,7 @@
 import { CONTENT } from '@/lib/content'
 import { INTL_LOCALE, formatAmount, type Locale } from '@/lib/i18n'
 import {
+  formatRate,
   optionCharge,
   paymentLineKind,
   rateDay,
@@ -101,12 +102,7 @@ export function rateCaption(lang: Locale, currency: string, rate: Rate): string 
     minimumFractionDigits: 0,
     maximumFractionDigits: 0,
   }).format(1)
-  const rub = new Intl.NumberFormat(INTL_LOCALE[lang], {
-    style: 'currency',
-    currency: 'RUB',
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 4,
-  }).format(rate.value)
+  const rub = formatRate(rate.value, INTL_LOCALE[lang])
   return (rate.source === 'manual' ? t.manual : t.cbr)
     .replace('{date}', rateDate(lang, rate.date))
     .replace('{unit}', unit)
