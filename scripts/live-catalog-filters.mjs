@@ -11,11 +11,15 @@
  *
  * Проверяет то, что покупательница считает потерянным нажатием:
  *   1. галочка, адрес и число товаров меняются сразу, на любой категории и сбросе;
- *   2. два действия подряд, быстрее ответа сервера, оба остаются в адресе;
+ *   2. два действия подряд, быстрее ответа сервера, оба остаются в адресе; четыре нажатия
+ *      по разным параметрам при замедлении процессора ×6 и ×10 тоже все остаются
+ *      (С-3 ревью: коммит прошлого нажатия откатывал адрес, и следующее его теряло);
  *   3. страница при этом не перезагружается, панель не закрывается;
  *   4. RSC-запросов на смену фильтра нет (ими и держался сбой);
- *   5. кэш ISR не запоминает строку запроса (`__PAGE__?{…}`): так на Next 16.2 терялся
- *      переход именно на тот фильтр, с которого страница перерисовалась.
+ *   5. ключ сегмента в копии страницы чистый (`__PAGE__` без `?{…}`): так на Next 16.2 терялся
+ *      переход именно на тот фильтр, с которого страница перерисовалась. Это не значит, что
+ *      копия не помнит запрос: Flight-поле `q` пишет строку запроса той перерисовки
+ *      (поведение Next, ревью, мелочь 1), оно выводится в итог как `flightQ` и ошибкой не считается.
  *
  * Код выхода 1, если что-то не так.
  */
@@ -154,17 +158,52 @@ for (let run = 0; run < runs; run += 1) {
     await ctx.close()
   }
 }
+
+// Четыре настоящих нажатия мышью по разным параметрам под замедлением процессора.
+for (const [rate, gap] of [[6, 60], [6, 100], [10, 60], [10, 100]]) {
+  const { ctx, page, settled } = await open()
+  const cdp = await ctx.newCDPSession(page)
+  await sleep(300)
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate })
+  for (let i = 0; i < 6; i += 1) {
+    const points = await page.evaluate(() => {
+      const d = document.querySelector('dialog.drawer')
+      const chips = [...d.querySelectorAll('button.chip')]
+      const labels = [...d.querySelectorAll('label')]
+      const pick = (t) => labels.find((l) => l.textContent.includes(t))
+      return [chips[0], chips[1], pick('наличии'), pick('Ресницы')].map((e) => {
+        const r = e.getBoundingClientRect()
+        return { x: r.x + Math.min(r.width / 2, 40), y: r.y + r.height / 2 }
+      })
+    })
+    count.presses += points.length
+    await Promise.all(points.map((p, n) => sleep(n * gap).then(() => page.mouse.click(p.x, p.y))))
+    await sleep(600 + 150 * rate)
+    const search = await page.evaluate(() => location.search)
+    const p = new URLSearchParams(search)
+    if ((p.get('length') ?? '').split(',').filter(Boolean).length !== 2 || p.get('stock') !== '1' || p.get('category') !== 'lashes') {
+      problems.push(`×${rate}, ${gap} мс: нажатие потеряно, адрес ${decodeURIComponent(search).slice(0, 80)}`)
+    }
+    await page.locator('dialog.drawer button', { hasText: LABELS.reset }).first().click({ timeout: 10000, noWaitAfter: true })
+    await expectState(page, `сброс при ×${rate}`, (s) => s.search === '')
+    await sleep(200 + 120 * rate)
+  }
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 })
+  if (await settled()) problems.push(`×${rate}, ${gap} мс: страница перезагрузилась`)
+  await ctx.close()
+}
 await browser.close()
 
-// 4. Кэш ISR: страница, перерисованная с запроса с фильтром, не должна его запоминать.
+// 4. Ключ сегмента в копии страницы: без строки запроса. Поле `q` только показываем.
 const html = await (await fetch(`${base}${path}?category=tools`)).text()
 const key = /__PAGE__(\?\{[^]*?\})?\\?"/.exec(html)?.[1]
 await sleep(500)
 const clean = await (await fetch(base + path)).text()
 const keyClean = /__PAGE__(\?\{[^]*?\})?\\?"/.exec(clean)?.[1]
-if (keyClean) problems.push(`в кэше ISR застрял фильтр: __PAGE__${keyClean.slice(0, 60)}`)
+if (keyClean) problems.push(`в ключе сегмента застрял фильтр: __PAGE__${keyClean.slice(0, 60)}`)
+const flightQ = /\\?"q\\?":\\?"([^"\\]*)/.exec(clean)?.[1] ?? null
 
 if (count.navRsc > 0) problems.push(`RSC-запросов на смену фильтра: ${count.navRsc}`)
 if (count.pageerrors > 0) problems.push(`pageerror: ${count.pageerrors}`)
-console.log(JSON.stringify({ ...count, runs, keyWithFilter: key ?? null, keyClean: keyClean ?? null, problems: problems.length, examples: problems.slice(0, 8) }, null, 1))
+console.log(JSON.stringify({ ...count, runs, keyWithFilter: key ?? null, keyClean: keyClean ?? null, flightQ, problems: problems.length, examples: problems.slice(0, 8) }, null, 1))
 process.exit(problems.length > 0 ? 1 : 0)

@@ -120,13 +120,28 @@ export function CatalogView({
     ? (sortParam as Sort)
     : 'popular'
 
-  /* Отправная точка — сам адрес, а не строка запроса из отрисовки: нажатие,
-     пришедшее раньше следующей отрисовки, иначе стирало бы предыдущее. */
+  /* Отправная точка записи — адрес, а не строка запроса из отрисовки: нажатие,
+     пришедшее раньше следующей отрисовки, иначе стирало бы предыдущее. Но и адресу
+     верить нельзя, пока отрисовка догоняет (ревью, С-3): Next при каждом коммите
+     пишет в адрес свой canonicalUrl (`HistoryUpdater`), а обновления идут переходом,
+     и на медленном телефоне коммит прошлого нажатия приходит после следующего и
+     откатывает адрес. Поэтому свои записи помним, пока отрисовка не дойдёт до
+     последней. Строка запроса, которой мы не писали, значит, что адрес сменил кто-то
+     другой (ссылка раздела, подбор, «назад»): помнить нечего. Запись без изменений
+     не делаем: отрисовки за ней нет, и память осталась бы устаревшей. */
+  const writes = useRef<string[]>([])
+  useEffect(() => {
+    if (writes.current.at(-1) === qs || !writes.current.includes(qs)) writes.current = []
+  }, [qs])
+
   const push = useCallback(
     (mutate: (p: URLSearchParams) => void) => {
-      const p = new URLSearchParams(window.location.search)
+      const start = writes.current.at(-1) ?? new URLSearchParams(window.location.search).toString()
+      const p = new URLSearchParams(start)
       mutate(p)
       const next = p.toString()
+      if (next === start) return
+      writes.current.push(next)
       window.history.replaceState(null, '', next ? `${pathname}?${next}` : pathname)
     },
     [pathname],
@@ -176,7 +191,7 @@ export function CatalogView({
   const reset = () => {
     committed.current = ''
     setTerm('')
-    window.history.replaceState(null, '', pathname)
+    push((p) => [...p.keys()].forEach((k) => p.delete(k)))
   }
 
   /* Не больше шести строк — дальше это уже сетка ниже, а не подсказка. */
@@ -236,32 +251,38 @@ export function CatalogView({
      Один список на все виды ограничений: у каждого есть подпись и способ
      себя снять. Категория сюда не попадает — она стоит рядом с заголовком
      раздела отдельным рядом и снимается там.
-     Поиск снимает `dropSearch` (нет `drop`): он пишет в ref, а функция с
-     ref-ом внутри списка, который читает отрисовка, — ошибка
-     `react-hooks/refs` (eslint-config-next 16.4). */
-  const dropSearch = () => {
-    committed.current = ''
-    setTerm('')
-    setParam('q', '')
-  }
-  const active: { key: string; label: string; drop?: () => void }[] = [
+     В списке не функции, а что снимать: запись адреса трогает ref, а функция с
+     ref-ом внутри списка, который читает отрисовка, — ошибка `react-hooks/refs`
+     (eslint-config-next 16.4). */
+  const active: {
+    key: string
+    label: string
+    /** Значение длины или изгиба; без него снимается параметр `key`. */
+    value?: readonly ['length' | 'curl', string]
+  }[] = [
     ...(q ? [{ key: 'q', label: `«${q}»` }] : []),
     ...lengths.map((l) => ({
       key: `length-${l}`,
       label: formatLength(l, lang),
-      drop: () => toggle('length', l),
+      value: ['length', l] as const,
     })),
     ...curls.map((c) => ({
       key: `curl-${c}`,
       label: formatCurl(c, lang),
-      drop: () => toggle('curl', c),
+      value: ['curl', c] as const,
     })),
-    ...(onlyStock
-      ? [{ key: 'stock', label: t.catalog.inStock, drop: () => setParam('stock', '') }]
-      : []),
-    ...(pmin ? [{ key: 'pmin', label: `${t.catalog.from} ${toView(pmin)}`, drop: () => setParam('pmin', '') }] : []),
-    ...(pmax ? [{ key: 'pmax', label: `${t.catalog.to} ${toView(pmax)}`, drop: () => setParam('pmax', '') }] : []),
+    ...(onlyStock ? [{ key: 'stock', label: t.catalog.inStock }] : []),
+    ...(pmin ? [{ key: 'pmin', label: `${t.catalog.from} ${toView(pmin)}` }] : []),
+    ...(pmax ? [{ key: 'pmax', label: `${t.catalog.to} ${toView(pmax)}` }] : []),
   ]
+  const drop = (f: (typeof active)[number]) => {
+    if (f.value) return toggle(f.value[0], f.value[1])
+    if (f.key === 'q') {
+      committed.current = ''
+      setTerm('')
+    }
+    setParam(f.key, '')
+  }
 
   const dirty = qs.length > 0
 
@@ -473,7 +494,7 @@ export function CatalogView({
                 key={f.key}
                 type="button"
                 className="chip-active"
-                onClick={f.drop ?? dropSearch}
+                onClick={() => drop(f)}
                 aria-label={`${t.catalog.removeFilter}: ${f.label}`}
               >
                 {f.label}
