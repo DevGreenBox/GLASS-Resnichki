@@ -10,6 +10,8 @@ import {
   choiceShown,
   optionCharge,
   optionLocked,
+  optionOff,
+  parseRefusal,
   pickOption,
   startOption,
   type OrderPayment,
@@ -166,7 +168,15 @@ export function PayButton({
   const optLocked = optionLocked(optMode, held, prevOption)
   const chooseOpt = optMode && !optLocked
   const [pickedOption, setOption] = useState(() => startOption(options, currentOption, savedOption))
-  const optionId = optLocked && prevOption ? prevOption : pickOption(options, pickedOption)
+  // Заказ ниже минимума варианта — вариант виден, но не отмечается (lib/pay-options).
+  const optionId =
+    // Закреплён ответом `busy`: открывается живая ссылка. Карта и СБП оба в рублях — по заказу их не
+    // различить, точнее выбранный на оформлении; не угадали — рядом «выбрать другой способ».
+    optLocked && prevOption
+      ? startOption(options, currentOption, savedOption)
+      : pickOption(options, pickedOption, (o) => optionOff(o, rubTotal))
+  /** Покупательница подтвердила: прежней ссылкой оплатить не вышло, новая — сразу. */
+  const [replace, setReplace] = useState(false)
   const choose = !optMode && canChooseProvider(providers) && !locked
   const [picked, setProvider] = useState(() => payStartProvider(providers, current, refused))
   const provider = locked && previous ? previous : picked
@@ -225,7 +235,7 @@ export function PayButton({
     // Варианты (пачка 11) — уходит вариант, всегда: без него админка выдала
     // бы рубли, а оплату могли начинать в долларах.
     const send = choose || locked ? provider : ''
-    const pick = optMode && optionId ? { option: optionId } : send ? { provider: send } : {}
+    const pick = optMode && optionId ? { option: optionId, ...(replace ? { replaceLive: true } : {}) } : send ? { provider: send } : {}
     try {
       const res = await fetch(`/api/orders/${encodeURIComponent(number)}/pay`, {
         method: 'POST',
@@ -260,8 +270,15 @@ export function PayButton({
         // Родитель перечитает заказ и снова будет ждать банк.
         onConflict?.()
       } else if (fail.kind === 'option') {
-        // Вариант в валюте выключен или курса нет — рубли, скорее всего, открываются.
-        say(p.errOption)
+        // Вариант выключен, курса нет или заказ ниже минимума: заказ цел, рядом другие варианты.
+        const why = parseRefusal(fail.refusal)
+        say(
+          why.reason === 'below_min'
+            ? p.errBelowMin
+                .replace('{min}', formatAmount(why.min, why.currency, lang))
+                .replace('{sum}', formatAmount(why.amount, why.currency, lang))
+            : p.errOption,
+        )
       } else if (fail.kind === 'method') {
         // Выбранным способом ссылку не выдали, а другой рядом — назовём его,
         // а не отправим писать в магазин.
@@ -340,6 +357,22 @@ export function PayButton({
         <p className="t-label mt-3 max-w-xl" role="alert">
           {error}
         </p>
+      ) : null}
+      {/* Живая ссылка держит смену способа, а оплатить ею не вышло (карта не подошла): ждать час
+          незачем. Другой способ — после явного подтверждения: вторая оплата видна магазину. */}
+      {optLocked ? (
+        <button
+          type="button"
+          className="lnk tap t-label mt-3 block text-start"
+          onClick={() => {
+            setHeld(false)
+            setHeldFor(0)
+            setReplace(true)
+            say(p.replaceNote)
+          }}
+        >
+          {p.replaceLive}
+        </button>
       ) : null}
       {/* Живой человек — у кнопки, а не в подвале: карты этой валюты нет, ссылка
           не открывается, банк отказывает снова — «напишите нам» должно вести

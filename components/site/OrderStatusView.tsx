@@ -23,7 +23,7 @@ import {
 } from '@/lib/checkout-pay'
 import { usePageRestore } from '@/lib/page-restore'
 import { arrangedNoteOf, deliveryMethod, deliveryStatusShown, deliveryTrouble, headlineStatus, orderCountryOf, orderSituation, payCellOf, trackView } from '@/lib/order-facts'
-import { NO_COUNTRY_OPTIONS, choiceShown, optionOfCurrency, optionsFor, type CountryOptions } from '@/lib/pay-options'
+import { NO_COUNTRY_OPTIONS, foreignShown, optionOfCurrency, optionsFor, type CountryOptions } from '@/lib/pay-options'
 import { orderDeliveryCell } from '@/lib/checkout-delivery'
 import { paymentLine } from '@/components/site/PayOptionChoice'
 import { OrderCancelled } from '@/components/site/OrderCancelled'
@@ -302,7 +302,7 @@ export function OrderStatusView({
     situation?.kind === 'open' &&
     isPayable(state.order) &&
     !state.order.payment &&
-    !choiceShown(optList)
+    !foreignShown(optList)
       ? (total?.approx ?? null)
       : null
 

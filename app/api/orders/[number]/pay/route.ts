@@ -59,7 +59,7 @@ export async function POST(
   const country = paymentCountry(body.country)
   // Вариант оплаты (пачка 11) — тот, что отмечен у кнопки: можно сменить валюту.
   const option = body.option === undefined ? undefined : parseOption(body.option, await getPaymentOptions(country))
-  const res = await initPayment(request, lang, number, token, parseProvider(body.provider), country, option)
+  const res = await initPayment(request, lang, number, token, parseProvider(body.provider), country, option, body.replaceLive === true)
   if (!res.ok) {
     // 409 у этой ручки админки — «уже оплачен», «оплата идёт» или «заказ
     // изменился», а не нехватка остатка, как у оформления. 409 со сроком
@@ -71,8 +71,9 @@ export async function POST(
     if (res.status === 409) {
       return res.retryAfter ? errJson('busy', 409, undefined, res.retryAfter) : errJson('conflict', 409)
     }
-    // Вариант выключен или курса нет (пачка 11) — «выберите другой вариант».
-    if (optionUnavailable(res)) return errJson('option', 422)
+    // Вариант выключен, курса нет или заказ ниже минимума — «выберите другой
+    // вариант», причина и суммы — для текста у кнопки.
+    if (optionUnavailable(res)) return Response.json({ error: 'option', refusal: res.detail?.refusal }, { status: 422 })
     return failJson(res)
   }
   const url = paymentUrl(res.data?.paymentUrl)

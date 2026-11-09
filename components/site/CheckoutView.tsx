@@ -36,7 +36,9 @@ import { clearDraft, clearOrderKey, orderKeyBind, readDraft, readOrderKey, write
 import {
   NO_COUNTRY_OPTIONS,
   choiceShown,
+  foreignShown,
   optionCharge,
+  optionOff,
   optionsFor,
   pickOption,
   type CountryOptions,
@@ -414,8 +416,6 @@ export function CheckoutView({
   // Заказ через менеджера — оплаты на сайте нет, и суммы в валюте в итогах тоже.
   const chooseOption = online && !noOnline && !manager && choiceShown(optList)
   const [pickedOption, setOption] = useState('')
-  const optionId = chooseOption ? pickOption(optList, pickedOption) : ''
-  const option = chooseOption ? (optList.find((o) => o.id === optionId) ?? null) : null
 
   /* ─── Серверный расчёт ────────────────────────────────────────────────── */
 
@@ -688,6 +688,13 @@ export function CheckoutView({
   */
   const quote = quoteState?.data ?? null
   const fresh = quoteState !== null && quoteState.key === quoteRequest ? quoteState.data : null
+  // Заказ ниже минимума варианта (промокод, доставка, количество): вариант виден с причиной, но не
+  // отмечен, — покупательница видит это до нажатия (`optionMoved` — под блоком).
+  const optionId = chooseOption
+    ? pickOption(optList, pickedOption, (o) => (fresh ? optionOff(o, fresh.grandTotal, fresh.foreign) : false))
+    : ''
+  const option = chooseOption ? (optList.find((o) => o.id === optionId) ?? null) : null
+  const optionMoved = chooseOption && pickedOption !== '' && pickedOption !== optionId && optList.some((o) => o.id === pickedOption)
   const line = deliveryLine(form, fresh)
 
   /**
@@ -1633,6 +1640,11 @@ export function CheckoutView({
                     className="mt-6"
                     disabled={sending}
                   />
+                  {optionMoved ? (
+                    <p className="t-label mt-4 max-w-xl" role="status">
+                      {c.payOptions.moved}
+                    </p>
+                  ) : null}
                   <p className="t-label t-muted mt-4 max-w-xl">{c.payOptionsNote}</p>
                 </>
               ) : choosePay ? (
@@ -1669,7 +1681,7 @@ export function CheckoutView({
                     рядом с иностранными картами и при оплате на месте — общий
                     вопрос (ревью сдачи, М-10). */}
                 <p className="t-label t-muted max-w-xl">
-                  {online && !noOnline && !choiceShown(optList)
+                  {online && !noOnline && !foreignShown(optList)
                     ? MANAGER_ORDER_UI[lang].offer
                     : MANAGER_ORDER_UI[lang].offerOther}
                 </p>

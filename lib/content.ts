@@ -516,7 +516,25 @@ type Dict = {
      * Варианты по валюте списания. `other` — валюта, для которой слов здесь
      * нет (`{cur}` — её код): админка может включить её раньше, чем витрина.
      */
-    payOptions: { RUB: string; USD: string; EUR: string; other: string }
+    payOptions: {
+      card: string
+      sbp: string
+      USD: string
+      EUR: string
+      other: string
+      /** Кому подходит вариант в валюте и что делать остальным. */
+      foreignNote: string
+      /** Минимум варианта, пока заказ его проходит: {min}. */
+      minNote: string
+      /** Заказ ниже минимума: {min}, {sum}. */
+      below: string
+      /** СБП через Т-Банк: способ выбирают на странице банка. */
+      sbpForm: string
+      /** Тестовый терминал: деньги не спишутся. */
+      testNote: string
+      /** Выбранный вариант стал недоступен. */
+      moved: string
+    }
     /**
      * Подпись курса у суммы в валюте: `{date}` — дата курса, `{unit}` — «1 $»,
      * `{rate}` — рублей за единицу. `cbr` — курс ЦБ, `manual` — задан в админке.
@@ -851,6 +869,11 @@ type Dict = {
       errMethod: string
       /** Вариант оплаты в валюте выключен или курса нет (`422 option_unavailable`, пачка 11). */
       errOption: string
+      /** Заказ ниже минимума варианта: {min}, {sum}. */
+      errBelowMin: string
+      /** Сменить способ сейчас, если прежней ссылкой оплатить не вышло. */
+      replaceLive: string
+      replaceNote: string
       /**
        * По заказу жива ссылка Продамуса: другой способ — только через `{min}`
        * минут. Другой способ сейчас не предлагаем: вторая оплата стала бы двойной.
@@ -1035,7 +1058,7 @@ const ru: Dict = {
       body: [
         'СДЭК везёт заказ курьером до двери или до пункта выдачи. Срок доставки СДЭК зависит от города. Стоимость покажем при оформлении — после выбора города из списка, а срок подтвердим после заказа.',
         'В остальные страны — Узбекистан, Азербайджан, Таджикистан, Турцию, Испанию, ОАЭ и другие — заказ оформляет менеджер: оставьте заявку с корзиной при оформлении, менеджер свяжется с вами и предложит способ оплаты и доставки.',
-        'Оплата на сайте — картой российского банка или по СБП в рублях, а если при оформлении предложена иностранная карта — в долларах или евро. Нет подходящей карты — оформите заказ через менеджера.{free}',
+        'Оплата на сайте: карта российского банка или СБП — в рублях; Visa или Mastercard иностранного банка — в валюте, предложенной при оформлении (карты всех стран, кроме России, США и Украины). Нет подходящей карты — оформите заказ через менеджера.{free}',
       ],
       free: 'Доставка бесплатная, если сумма товаров с учётом скидки — от {sum}.',
       methodsTitle: 'Чем и куда',
@@ -1253,14 +1276,22 @@ const ru: Dict = {
     providerOther: { title: 'Онлайн-оплата', note: 'Оплата на защищённой платёжной странице' },
     payHow: 'Как будете платить',
     payOptions: {
-      RUB: 'Картой российского банка или СБП — в рублях',
-      USD: 'Иностранной картой — в долларах',
-      EUR: 'Иностранной картой — в евро',
-      other: 'Иностранной картой — {cur}',
+      card: 'Карта российского банка — в рублях',
+      sbp: 'СБП — в рублях',
+      USD: 'Visa или Mastercard иностранного банка — в долларах',
+      EUR: 'Visa или Mastercard иностранного банка — в евро',
+      other: 'Visa или Mastercard иностранного банка — {cur}',
+      foreignNote:
+        'Карты всех стран, кроме России, США и Украины. Российская Visa или Mastercard — выберите карту российского банка. Карта США или Украины — напишите менеджеру.',
+      minNote: 'Оплата от {min}.',
+      below: 'Недоступно: оплата от {min}, а заказ на {sum}. Выберите другой способ, добавьте товары или напишите менеджеру.',
+      sbpForm: 'На странице банка выберите СБП.',
+      testNote: 'Тестовый режим: деньги не спишутся, настоящая оплата этим способом пока не принимается.',
+      moved: 'Выбранный способ сейчас недоступен — отмечен другой.',
     },
     rate: { cbr: 'по курсу ЦБ на {date}: {unit} = {rate}', manual: 'по курсу магазина: {unit} = {rate}' },
     payOptionsNote:
-      'Спишется названная сумма — в валюте выбранного варианта. Платёжные данные остаются у платёжного сервиса и вашего банка — магазин их не получает.',
+      'Спишется названная сумма — в валюте выбранного варианта; цены на сайте в другой валюте — справочные. Платёжные данные остаются у платёжного сервиса и вашего банка — магазин их не получает.',
     submitPay: 'Перейти к оплате',
     summary: 'Ваш заказ',
     gift: 'Подарок',
@@ -1466,7 +1497,10 @@ const ru: Dict = {
         'Оплата по этому заказу уже идёт — не платите повторно. Статус на этой странице обновится, как только банк её подтвердит.',
       errPay: 'Не удалось открыть оплату. Попробуйте ещё раз или напишите нам — заказ сохранён.',
       errMethod: 'Этим способом оплату открыть не удалось. Выберите другой или напишите нам — заказ сохранён.',
-      errOption: 'Оплата в этой валюте сейчас недоступна. Выберите другой вариант или напишите нам — заказ сохранён.',
+      errOption: 'Этот способ оплаты сейчас недоступен. Выберите другой или напишите нам — заказ сохранён.',
+      errBelowMin: 'Этот способ недоступен: оплата от {min}, а заказ на {sum}. Выберите другой или напишите нам — заказ сохранён.',
+      replaceLive: 'Прежней ссылкой оплатить не вышло — выбрать другой способ',
+      replaceNote: 'Выберите другой способ. Прежней ссылкой больше не платите: если пройдут обе оплаты, лишнюю вернём вручную.',
       errBusy:
         'Оплата по прежней ссылке ещё может пройти. Сменить способ можно будет примерно через {min} мин. Если вы уже оплатили — не платите повторно: статус обновится сам.',
     },
@@ -1636,7 +1670,7 @@ const en: Dict = {
       body: [
         'CDEK delivers by courier to your door or to a pickup point. CDEK delivery time depends on the city. The cost is shown at checkout once you pick the city from the list, and we confirm the delivery date after you order.',
         'For other countries — Uzbekistan, Azerbaijan, Tajikistan, Türkiye, Spain, the UAE and the rest — our manager arranges the order: leave a request with your cart at checkout, and our manager will contact you and suggest how to pay and ship.',
-        'Payment on the website — by a Russian bank card or via SBP in roubles, or, if checkout offers a foreign card, in US dollars or euros. No suitable card — order through our manager.{free}',
+        'Payment on the website: a Russian bank card or SBP — in roubles; Visa or Mastercard from a foreign bank — in the currency offered at checkout (cards from all countries except Russia, the USA and Ukraine). No suitable card — order through our manager.{free}',
       ],
       free: 'Shipping is free when the items total, after any discount, is {sum} or more.',
       methodsTitle: 'What goes where',
@@ -1854,14 +1888,22 @@ const en: Dict = {
     providerOther: { title: 'Online payment', note: 'Paid on a secure payment page' },
     payHow: 'How you’ll pay',
     payOptions: {
-      RUB: 'Russian bank card or SBP — in roubles',
-      USD: 'Foreign card — in US dollars',
-      EUR: 'Foreign card — in euros',
-      other: 'Foreign card — {cur}',
+      card: 'Russian bank card — in roubles',
+      sbp: 'SBP (Russia’s Faster Payments) — in roubles',
+      USD: 'Visa or Mastercard from a foreign bank — in US dollars',
+      EUR: 'Visa or Mastercard from a foreign bank — in euros',
+      other: 'Visa or Mastercard from a foreign bank — {cur}',
+      foreignNote:
+        'Cards from all countries except Russia, the USA and Ukraine. Russian Visa or Mastercard: choose the Russian bank card option. US or Ukrainian card: message our manager.',
+      minNote: 'Minimum payment {min}.',
+      below: 'Not available: the minimum is {min} and your order is {sum}. Choose another method, add items or message our manager.',
+      sbpForm: 'Choose SBP on the bank’s page.',
+      testNote: 'Test mode: no money will be charged, real payments by this method are not accepted yet.',
+      moved: 'The method you chose is not available now — another one is selected.',
     },
     rate: { cbr: 'at the Bank of Russia rate of {date}: {unit} = {rate}', manual: 'at the shop’s rate: {unit} = {rate}' },
     payOptionsNote:
-      'You are charged exactly the amount shown, in the currency of the option you choose. Your payment details stay with the payment provider and your bank — the shop never receives them.',
+      'You are charged exactly the amount shown, in the currency of the option you choose; prices on the site in another currency are for reference. Your payment details stay with the payment provider and your bank — the shop never receives them.',
     submitPay: 'Proceed to payment',
     summary: 'Your order',
     gift: 'Gift',
@@ -2068,7 +2110,10 @@ const en: Dict = {
         'A payment for this order is already in progress — do not pay again. The status on this page will update as soon as the bank confirms it.',
       errPay: 'Could not open the payment. Try again or write to us — your order is saved.',
       errMethod: 'This method could not open the payment. Choose another one or write to us — your order is saved.',
-      errOption: 'Payment in this currency is not available right now. Choose another option or write to us — your order is saved.',
+      errOption: 'This payment method is not available right now. Choose another one or write to us — your order is saved.',
+      errBelowMin: 'This method is not available: the minimum is {min} and your order is {sum}. Choose another one or write to us — your order is saved.',
+      replaceLive: 'Could not pay with the previous link — choose another method',
+      replaceNote: 'Choose another method. Do not use the previous link again: if both payments go through, we will refund the extra one manually.',
       errBusy:
         'The payment through the earlier link may still go through. You can switch the method in about {min} min. If you have already paid, do not pay again — the status will update on its own.',
     },
@@ -2244,7 +2289,7 @@ const ar: Dict = {
       body: [
         'يوصل CDEK الطلب بمندوب إلى الباب أو إلى نقطة استلام. تختلف مدة توصيل CDEK حسب المدينة. نعرض التكلفة عند إتمام الطلب بعد اختيار المدينة من القائمة، ونؤكّد موعد التسليم بعد الطلب.',
         'وإلى بقية الدول — أوزبكستان وأذربيجان وطاجيكستان وتركيا وإسبانيا والإمارات وغيرها — يرتّب مدير المتجر الطلب: اتركي طلباً مع محتويات سلتكِ عند إتمام الطلب، وسيتواصل معكِ المدير ويقترح عليكِ طريقة الدفع والتوصيل.',
-        'الدفع على الموقع — ببطاقة صادرة عن بنك روسي أو عبر نظام SBP بالروبل، وإن عُرضت عليكِ عند إتمام الطلب بطاقة أجنبية — بالدولار أو اليورو. إن لم تكن لديكِ بطاقة مناسبة، اطلبي عبر مدير المتجر.{free}',
+        'الدفع على الموقع: بطاقة صادرة عن بنك روسي أو نظام SBP — بالروبل؛ فيزا أو ماستركارد من بنك أجنبي — بالعملة المعروضة عند إتمام الطلب (بطاقات جميع الدول عدا روسيا والولايات المتحدة وأوكرانيا). إن لم تكن لديكِ بطاقة مناسبة، اطلبي عبر مدير المتجر.{free}',
       ],
       free: 'الشحن مجاني عندما يبلغ مجموع المنتجات بعد الخصم {sum} أو أكثر.',
       methodsTitle: 'ماذا وإلى أين',
@@ -2461,14 +2506,22 @@ const ar: Dict = {
     providerOther: { title: 'الدفع الإلكتروني', note: 'الدفع عبر صفحة دفع آمنة' },
     payHow: 'كيف ستدفعين',
     payOptions: {
-      RUB: 'ببطاقة صادرة عن بنك روسي أو عبر SBP — بالروبل',
-      USD: 'ببطاقة أجنبية — بالدولار الأمريكي',
-      EUR: 'ببطاقة أجنبية — باليورو',
-      other: 'ببطاقة أجنبية — {cur}',
+      card: 'بطاقة صادرة عن بنك روسي — بالروبل',
+      sbp: 'نظام SBP الروسي — بالروبل',
+      USD: 'فيزا أو ماستركارد من بنك أجنبي — بالدولار الأمريكي',
+      EUR: 'فيزا أو ماستركارد من بنك أجنبي — باليورو',
+      other: 'فيزا أو ماستركارد من بنك أجنبي — {cur}',
+      foreignNote:
+        'بطاقات جميع الدول عدا روسيا والولايات المتحدة وأوكرانيا. إن كانت بطاقتكِ فيزا أو ماستركارد روسية فاختاري البطاقة الصادرة عن بنك روسي. وإن كانت من الولايات المتحدة أو أوكرانيا فراسلي المدير.',
+      minNote: 'الحد الأدنى للدفع {min}.',
+      below: 'غير متاح: الحد الأدنى للدفع {min} وقيمة طلبكِ {sum}. اختاري طريقة أخرى أو أضيفي منتجات أو راسلي المدير.',
+      sbpForm: 'اختاري SBP في صفحة البنك.',
+      testNote: 'وضع تجريبي: لن تُخصم أي أموال، والدفع الفعلي بهذه الطريقة غير متاح بعد.',
+      moved: 'الطريقة التي اخترتِها غير متاحة الآن — تم تحديد طريقة أخرى.',
     },
     rate: { cbr: 'وفق سعر البنك المركزي الروسي بتاريخ {date}: {unit} = {rate}', manual: 'وفق سعر المتجر: {unit} = {rate}' },
     payOptionsNote:
-      'يُخصم المبلغ المذكور بالضبط، بعملة الخيار الذي تختارينه. تبقى بيانات الدفع لدى مزوّد خدمة الدفع ومصرفكِ ولا يتلقّاها المتجر.',
+      'يُخصم المبلغ المذكور بالضبط، بعملة الخيار الذي تختارينه؛ والأسعار المعروضة في الموقع بعملة أخرى للاسترشاد فقط. تبقى بيانات الدفع لدى مزوّد خدمة الدفع ومصرفكِ ولا يتلقّاها المتجر.',
     submitPay: 'الانتقال إلى الدفع',
     summary: 'طلبكِ',
     gift: 'هدية',
@@ -2672,7 +2725,10 @@ const ar: Dict = {
         'الدفع لهذا الطلب جارٍ بالفعل — لا تدفعي مرة أخرى. ستتحدّث الحالة في هذه الصفحة فور تأكيد البنك.',
       errPay: 'تعذّر فتح صفحة الدفع. حاولي مرة أخرى أو راسلينا — طلبكِ محفوظ.',
       errMethod: 'تعذّر فتح الدفع بهذه الطريقة. اختاري طريقة أخرى أو راسلينا — طلبكِ محفوظ.',
-      errOption: 'الدفع بهذه العملة غير متاح الآن. اختاري خيارًا آخر أو راسلينا — طلبكِ محفوظ.',
+      errOption: 'طريقة الدفع هذه غير متاحة الآن. اختاري طريقة أخرى أو راسلينا — طلبكِ محفوظ.',
+      errBelowMin: 'هذه الطريقة غير متاحة: الحد الأدنى للدفع {min} وقيمة طلبكِ {sum}. اختاري طريقة أخرى أو راسلينا — طلبكِ محفوظ.',
+      replaceLive: 'تعذّر الدفع بالرابط السابق — اختاري طريقة أخرى',
+      replaceNote: 'اختاري طريقة أخرى. لا تستخدمي الرابط السابق مرة أخرى: إن نجحت العمليتان فسنعيد المبلغ الزائد يدويًا.',
       errBusy:
         'قد يكتمل الدفع عبر الرابط السابق. يمكنكِ تغيير طريقة الدفع بعد نحو {min} دقيقة. إذا كنتِ قد دفعتِ بالفعل فلا تدفعي مرة أخرى — ستتحدّث الحالة تلقائياً.',
     },
