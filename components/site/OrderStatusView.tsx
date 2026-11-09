@@ -443,10 +443,12 @@ export function OrderStatusView({
             </dl>
 
             {/* По договорённости (С-2): трека СДЭК не будет — кто и как везёт,
-                скажет менеджер; контакты сразу, у закрытого заказа — свой блок. */}
+                скажет менеджер, а номер, если он его дал, — выше, без ссылки на
+                СДЭК (`trackView` → `plain`); контакты сразу, у закрытого заказа —
+                свой блок. */}
             {method === 'arranged' && !cancelled ? (
               <div className="mt-8 max-w-xl">
-                <p className="t-label t-muted">{s.arrangedNote}</p>
+                <p className="t-label t-muted">{track?.kind === 'plain' ? s.arrangedTrackNote : s.arrangedNote}</p>
                 {contacts ? <SellerContacts lang={lang} contacts={contacts} className="mt-4" /> : null}
               </div>
             ) : null}

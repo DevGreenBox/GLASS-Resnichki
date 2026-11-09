@@ -736,6 +736,8 @@ type Dict = {
       methods: { courier: string; pvz: string; postamat: string; pickup: string; arranged: string }
       /** Под способом «по договорённости»: трека СДЭК не будет, срок и способ согласует менеджер. */
       arrangedNote: string
+      /** То же, когда менеджер уже дал номер: он на экране, «сообщит сам» было бы неправдой. */
+      arrangedTrackNote: string
       address: string
       point: string
       /** Пункт выдачи без адреса — код с подписью, а не голый «MSK2» (С-3). `{code}` — код. */
@@ -1355,6 +1357,7 @@ const ru: Dict = {
         pickup: 'Самовывоз',
         arranged: 'По договорённости с менеджером',
       },
+      arrangedTrackNote: 'Доставку этого заказа ведёт менеджер, номер для отслеживания — выше. Вопросы — по контактам ниже.',
       arrangedNote:
         'Доставку этого заказа менеджер согласует с вами — способ, срок и номер для отслеживания он сообщит сам. Вопросы — по контактам ниже.',
       pointCode: 'пункт выдачи СДЭК, код {code}',
@@ -1946,6 +1949,7 @@ const en: Dict = {
         pickup: 'Pick-up from the shop',
         arranged: 'Arranged with our manager',
       },
+      arrangedTrackNote: 'Our manager is handling delivery of this order; the tracking number is above. Questions — use the contacts below.',
       arrangedNote:
         'Our manager will arrange delivery of this order with you — they will tell you the method, the timing and a tracking number. Questions — use the contacts below.',
       pointCode: 'CDEK pick-up point, code {code}',
@@ -2539,6 +2543,7 @@ const ar: Dict = {
         pickup: 'الاستلام من المتجر',
         arranged: 'بالاتفاق مع مدير المتجر',
       },
+      arrangedTrackNote: 'يتولّى المدير توصيل هذا الطلب، ورقم التتبّع أعلاه. للأسئلة — استخدمي جهات الاتصال أدناه.',
       arrangedNote:
         'سيتّفق معكِ المدير على توصيل هذا الطلب — وسيخبركِ بالطريقة والموعد ورقم التتبّع. للأسئلة — استخدمي جهات الاتصال أدناه.',
       pointCode: 'نقطة استلام CDEK، الرمز {code}',

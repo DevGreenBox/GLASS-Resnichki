@@ -56,6 +56,23 @@ describe('страна заказа: из админки, иначе — из б
   })
 })
 
+describe('«по договорённости» с номером: от ответа админки до строки на странице (ревью второго круга, мелочь 7)', () => {
+  const fromAdmin = (delivery: unknown) => order({ paymentStatus: 'paid', delivery: orderDeliveryOf(delivery) })
+  it('номер менеджера доезжает и показывается без ссылки на СДЭК', () => {
+    assert.deepEqual(trackView(fromAdmin({ type: 'courier', arranged: true, track: 'RA123456789RU' })), {
+      kind: 'plain',
+      number: 'RA123456789RU',
+    })
+  })
+  it('номера нет — строки нет: не обещаем трек СДЭК', () => {
+    assert.equal(trackView(fromAdmin({ type: 'courier', arranged: true, track: null })), null)
+  })
+  it('заказ со СДЭК — по-прежнему ссылкой', () => {
+    const got = trackView(fromAdmin({ type: 'courier', track: '1020' }))
+    assert.equal(got?.kind, 'link')
+  })
+})
+
 describe('orderFactsOf — разбор добавочных полей на границе', () => {
   it('знакомые значения — как есть', () => {
     assert.deepEqual(orderFactsOf({ latePayment: 'refund_pending', paymentUnderReview: true, cancelReason: 'shop' }), {

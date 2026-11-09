@@ -145,6 +145,8 @@ describe('Справочная сумма подписана честно (ск�
     it(`${lang}: доставка по договорённости и пункт выдачи без адреса — словами`, () => {
       const s = CONTENT[lang].checkout.status
       assert.ok(s.methods.arranged && s.arrangedNote && s.pointCode.includes('{code}'))
+      // Номер менеджера уже на экране — «номер он сообщит сам» было бы неправдой (мелочь 7).
+      assert.doesNotMatch(s.arrangedTrackNote, /сообщит сам|will tell you himself|سيخبركِ/)
     })
   }
 })
