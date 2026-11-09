@@ -6,7 +6,8 @@
  *
  * Сборка нужна запущенная и с каталогом, где есть разделы «Уход» и «Инструменты»
  * и хотя бы две длины. Ходит только за страницами и не отправляет заказов, но на
- * боевой сайт его не направляйте: сотни заходов подряд.
+ * боевой сайт его не направляйте: сотни заходов подряд. RSC-ответы задерживаются
+ * на RSC_LAG мс (по умолчанию 300): так сбой виден и на локальной сборке.
  *
  * Проверяет то, что покупательница считает потерянным нажатием:
  *   1. галочка, адрес и число товаров меняются сразу, на любой категории и сбросе;
@@ -32,6 +33,7 @@ const { chromium } = await import(pathToFileURL(`${lib}/index.mjs`).href)
 
 const LABELS = { tools: 'Инструменты', care: 'Уход', lashes: 'Ресницы', all: 'Весь каталог', filters: 'Фильтры', reset: 'Сбросить' }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const RSC_LAG = Number(process.env.RSC_LAG ?? 300)
 const problems = []
 const count = { presses: 0, reloads: 0, navRsc: 0, pageerrors: 0 }
 
@@ -45,6 +47,12 @@ async function open(query = '') {
     } catch {
       /* хранилище запрещено: окно региона проверяют другие тесты */
     }
+  })
+  // Настоящая сеть: сбой виден, только когда ответ RSC идёт дольше, чем пауза между нажатиями.
+  await ctx.route('**/*', async (route) => {
+    const r = route.request()
+    if (r.url().includes('_rsc=') || r.headers().rsc === '1') await sleep(RSC_LAG)
+    return route.fallback().catch(() => {})
   })
   const page = await ctx.newPage()
   let documents = 0
