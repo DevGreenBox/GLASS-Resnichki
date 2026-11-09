@@ -14,6 +14,14 @@ import { ReadLog } from './catalog-snapshot.ts'
 process.env.ADMIK_BLOG_URL = 'http://127.0.0.1:3001/api/storefront/v1/blog'
 delete process.env.ADMIK_CATALOG_TTL
 const { getBlogPosts } = await import('./blog.ts')
+/**
+ * Какой это рендер, lib/render-mode узнаёт у единицы работы Next: `request` —
+ * запрос покупательницы, `prerender-legacy` — перерисовка ISR, нет её — «не
+ * видно». Разбор настоящий, подменён только ответ хранилища.
+ */
+let unit: { type: string } | undefined
+const { workUnitAsyncStorage } = await import('next/dist/server/app-render/work-unit-async-storage.external.js')
+;(workUnitAsyncStorage as unknown as { getStore: () => unknown }).getStore = () => unit
 
 type Step = Response | Error
 type Init = { next?: { revalidate?: number }; cache?: string; signal?: AbortSignal }
@@ -23,17 +31,7 @@ let asked: (string | number)[] = []
 let logged: string[] = []
 
 const how = (init?: Init) => init?.next?.revalidate ?? init?.cache ?? '?'
-/**
- * Подменённый fetch с хуком хранилища Next (lib/render-mode): `isStaticGeneration`
- * ложно — запрос покупательницы, правда — перерисовка ISR, без хука — «не видно».
- */
-type Hooked = typeof fetch & { __nextGetStaticStore?: () => { getStore: () => { isStaticGeneration: boolean } } }
-const hooked = (fn: (url: unknown, init?: Init) => Promise<Response>, isStaticGeneration: boolean | null = false): typeof fetch => {
-  // Новая функция на каждый вызов: хук не должен перейти к другим подменам.
-  const f = ((url: unknown, init?: Init) => fn(url, init)) as unknown as Hooked
-  if (isStaticGeneration !== null) f.__nextGetStaticStore = () => ({ getStore: () => ({ isStaticGeneration }) })
-  return f
-}
+const asFetch = (fn: (url: unknown, init?: Init) => Promise<Response>): typeof fetch => fn as unknown as typeof fetch
 const script = async (_url: unknown, init?: Init) => {
   asked.push(how(init))
   const step = steps.shift()
@@ -41,9 +39,9 @@ const script = async (_url: unknown, init?: Init) => {
   if (step instanceof Error) throw step
   return step
 }
-const scripted = hooked(script)
+const scripted = asFetch(script)
 /** Висящая админка: ответа нет никогда (и signal она не слышит). */
-const silent = hooked((_url: unknown, init?: Init) => {
+const silent = asFetch((_url: unknown, init?: Init) => {
   asked.push(how(init))
   return new Promise<Response>(() => {})
 })
@@ -66,6 +64,7 @@ const reset = () => {
 }
 
 beforeEach(() => {
+  unit = { type: 'request' }
   globalThis.fetch = scripted
   steps = []
   asked = []
@@ -139,7 +138,7 @@ describe('getBlogPosts: сбой админки — пустая лента, а 
 
   it('9а+: админка не ответила за 2,5 с — без повтора, худший случай 2,5 с, а не 5', async () => {
     // Этот шаг ждёт, пока витрина сама бросит запрос по своему ожиданию.
-    globalThis.fetch = hooked((_url: unknown, init?: Init) => {
+    globalThis.fetch = asFetch((_url: unknown, init?: Init) => {
       asked.push(how(init))
       return new Promise((_, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))))
     })
@@ -218,15 +217,14 @@ describe('9а8 после ревью: лента в памяти процесс�
   })
 
   it('перерисовка ISR — через кэш данных, как раньше: срок 300 с, повтор — 15 с', async () => {
-    // Хранилище Next с признаком пререндера (lib/render-mode).
-    globalThis.fetch = hooked(script, true)
+    unit = { type: 'prerender-legacy' }
     steps = [new Response('bad gateway', { status: 502 }), ok({ data: [post] })]
     assert.equal((await getBlogPosts()).length, 1)
     assert.deepEqual(asked, [300, 15])
   })
 
-  it('не видно, какой это рендер (нет хука Next), — через кэш данных, как у каталога и реквизитов', async () => {
-    globalThis.fetch = hooked(script, null)
+  it('не видно, какой это рендер (вне отрисовки), — через кэш данных, как у каталога и реквизитов', async () => {
+    unit = undefined
     steps = [ok({ data: [post] })]
     assert.equal((await getBlogPosts()).length, 1)
     assert.deepEqual(asked, [300])
