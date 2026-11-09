@@ -7,6 +7,7 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   PVZ_PAGE,
+  priceNote,
   chargeOnButton,
   cityExample,
   cityField,
@@ -595,5 +596,25 @@ describe('pvzView — что видно в списке пунктов', () => {
 
   it('выбора нет или он не из этого города — ничего не прибавляется', () => {
     assert.equal(pvzView({ points: many, query: '', shown: PVZ_PAGE, chosen: 'NOPE' }).list.length, PVZ_PAGE)
+  })
+})
+
+describe('priceNote: что написать под ценой на карточке товара (сквозная проверка сдачи, Н-3)', () => {
+  const rates = { USD: { value: 82.1386, date: '2026-11-07', source: 'cbr' as const }, EUR: { value: 95, date: '2026-11-07', source: 'manual' as const } }
+
+  it('страна на сайте, цена не в рублях: курс и рубли к списанию', () => {
+    assert.deepEqual(priceNote('KZ', 'USD', rates), { rate: 'cbr', rub: 'charge', manager: false })
+    assert.deepEqual(priceNote('RU', 'EUR', rates), { rate: 'manual', rub: 'charge', manager: false })
+  })
+  it('курса в админке нет: подпись «ориентировочно»', () => {
+    assert.deepEqual(priceNote('KZ', 'AED', rates), { rate: 'rough', rub: 'charge', manager: false })
+  })
+  it('«Другая страна» и страны без оформления на сайте: не «оплата в рублях», а менеджер', () => {
+    assert.deepEqual(priceNote('OTHER', 'USD', rates), { rate: 'cbr', rub: 'list', manager: true })
+    assert.deepEqual(priceNote('AE', 'AED', rates), { rate: 'rough', rub: 'list', manager: true })
+  })
+  it('цена в рублях: ни курса, ни второй суммы; менеджер — там, где он оформляет заказ', () => {
+    assert.deepEqual(priceNote('RU', 'RUB', rates), { rate: null, rub: null, manager: false })
+    assert.deepEqual(priceNote('OTHER', 'RUB', rates), { rate: null, rub: null, manager: true })
   })
 })

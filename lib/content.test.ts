@@ -134,6 +134,14 @@ describe('Справочная сумма подписана честно (ск�
       assert.doesNotMatch(c.approxRough, /курсу магазина|shop’s rate|سعر المتجر/)
       assert.match(c.approxRough, /ориентировочно|approximate|تقريب/)
     })
+    it(`${lang}: цена на карточке — чей курс и сумма в рублях (Н-3)`, () => {
+      const p = CONTENT[lang].product
+      assert.ok(p.rateNote.cbr && p.rateNote.manual && p.rateNote.rough)
+      assert.match(p.rubPrice, /\{sum\}/)
+      assert.match(p.rubList, /\{sum\}/)
+      // У страны через менеджера не обещаем, в чём она будет платить.
+      assert.doesNotMatch(p.rubList, /Оплата|Charged|الدفع/)
+    })
     it(`${lang}: доставка по договорённости и пункт выдачи без адреса — словами`, () => {
       const s = CONTENT[lang].checkout.status
       assert.ok(s.methods.arranged && s.arrangedNote && s.pointCode.includes('{code}'))

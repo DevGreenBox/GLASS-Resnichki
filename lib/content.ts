@@ -318,6 +318,13 @@ type Dict = {
      * прайса в рублях; цена над ней — справочная, со знаком «≈» (аудит E-18).
      */
     rubPrice: string
+    /**
+     * Цена в рублях для страны через менеджера: оплату и валюту согласует он, и
+     * «оплата в рублях» была бы обещанием, которого нет (Н-3). `{sum}` — сумма.
+     */
+    rubList: string
+    /** Чей курс у справочной цены — как в корзине и на оформлении (Н-3). */
+    rateNote: { cbr: string; manual: string; rough: string }
     /** Лента истории просмотра в карточке товара. */
     recent: string
     /** Заголовок секции с раскрывающимися блоками: не дублирует «Описание». */
@@ -1109,6 +1116,8 @@ const ru: Dict = {
     variant: 'Вариант',
     sku: 'Артикул',
     rubPrice: 'Оплата в рублях: {sum}',
+    rubList: 'Цена в рублях: {sum}',
+    rateNote: { cbr: 'По курсу ЦБ', manual: 'По курсу магазина', rough: 'Ориентировочно' },
     recent: 'Недавно смотрели',
     about: 'О товаре',
     usage: 'Применение',
@@ -1697,6 +1706,8 @@ const en: Dict = {
     variant: 'Option',
     sku: 'SKU',
     rubPrice: 'Charged in roubles: {sum}',
+    rubList: 'Price in roubles: {sum}',
+    rateNote: { cbr: 'At the Bank of Russia rate', manual: 'At the shop’s rate', rough: 'Approximate' },
     recent: 'Recently viewed',
     about: 'About this product',
     usage: 'How to use',
@@ -2292,6 +2303,8 @@ const ar: Dict = {
     variant: 'الخيار',
     sku: 'رقم المنتج',
     rubPrice: 'الدفع بالروبل: {sum}',
+    rubList: 'السعر بالروبل: {sum}',
+    rateNote: { cbr: 'وفق سعر البنك المركزي الروسي', manual: 'وفق سعر المتجر', rough: 'تقريباً' },
     recent: 'شوهد مؤخراً',
     about: 'عن المنتج',
     usage: 'طريقة الاستخدام',

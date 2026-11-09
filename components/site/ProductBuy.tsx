@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { CONTENT, type ShopContacts } from '@/lib/content'
 import { SHOP_CURRENCY, formatAmount, formatLength, type Locale } from '@/lib/i18n'
 import { variantLabel, type Product, type Variant } from '@/lib/catalog'
+import { priceNote } from '@/lib/checkout-delivery'
 import { useStore } from '@/components/StoreProvider'
 import { SellerContacts } from '@/components/site/SellerContacts'
 
@@ -13,7 +14,9 @@ import { SellerContacts } from '@/components/site/SellerContacts'
  *
  * Клиентский, потому что цена пересчитывается в валюту покупателя, а корзина
  * живёт в localStorage. Цена не в рублях — справочная, со знаком «≈», и под
- * ней сказано, сколько рублей спишут (аудит E-18).
+ * ней сказано, по чьему курсу и сколько это в рублях (аудит E-18, Н-3). «Оплата
+ * в рублях» — только там, где заказ оформляется на сайте; в страну через
+ * менеджера оплату и валюту согласует он, и это сказано сразу (`priceNote`).
  *
  * «Нет в наличии» — не тупик (пачка 10г, Т6): под кнопкой — «напишите
  * менеджеру, подскажет, когда появится, или подберёт замену» и контакты
@@ -33,7 +36,8 @@ export function ProductBuy({
   contacts?: ShopContacts
 }) {
   const t = CONTENT[lang]
-  const { add, price, cart, currency } = useStore()
+  const { add, price, cart, currency, country, rates } = useStore()
+  const note = priceNote(country, currency, rates)
 
   // Стартуем с первого доступного варианта: предвыбранный «нет в наличии»
   // выглядит как поломка. Если нет ни одного — остаёмся на первом.
@@ -93,11 +97,17 @@ export function ProductBuy({
           {discount ? <span className="badge badge-sale">−{discount}%</span> : null}
         </p>
       ) : null}
-      {currency !== SHOP_CURRENCY && product.price > 0 ? (
+      {note.rub && note.rate && product.price > 0 ? (
         <p className="t-label t-muted mt-2">
-          {t.product.rubPrice.replace('{sum}', formatAmount(product.price, SHOP_CURRENCY, lang))}
+          {t.product.rateNote[note.rate]}
+          {' · '}
+          {t.product[note.rub === 'charge' ? 'rubPrice' : 'rubList'].replace(
+            '{sum}',
+            formatAmount(product.price, SHOP_CURRENCY, lang),
+          )}
         </p>
       ) : null}
+      {note.manager && product.price > 0 ? <p className="t-label t-muted mt-2">{t.region.manager}</p> : null}
 
       {/* Варианты — настоящая радиогруппа: стрелки, disabled и объявление
           группы достаются от браузера. Недоступные видны, но не выбираются.

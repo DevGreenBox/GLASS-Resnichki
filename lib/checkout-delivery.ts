@@ -15,7 +15,7 @@
  */
 
 import type { CdekCity, CdekPvz, CheckoutItem, DeliveryChoice, DeliveryType, Quote } from './checkout'
-import type { Locale } from './i18n'
+import { SHOP_CURRENCY, rateKind, type Locale, type RateKind, type ShopRates } from './i18n.ts'
 
 /* ─── Страна ───────────────────────────────────────────────────────────── */
 
@@ -57,6 +57,28 @@ export type TotalNote = 'bank' | 'manager' | null
 export function totalNote(country: string, foreignPrices: boolean): TotalNote {
   if (!servedOnline(country)) return 'manager'
   return foreignPrices ? 'bank' : null
+}
+
+/**
+ * Что написать под ценой на карточке товара (сквозная проверка сдачи, Н-3).
+ *
+ * - `rate` — чей курс у справочной цены: ЦБ, магазина или запасной
+ *   («ориентировочно»); та же подпись, что в корзине и на оформлении. Цена в
+ *   рублях — подписи нет.
+ * - `rub` — сумма в рублях рядом со справочной: `charge` — «оплата в рублях», её
+ *   спишет банк; `list` — просто цена прайса: в страну через менеджера оплату и
+ *   валюту согласует он, и «оплата в рублях» была бы обещанием, которого нет.
+ * - `manager` — заказ в эту страну оформляет менеджер: сказать сразу, а не на
+ *   оформлении.
+ */
+export type PriceNote = { rate: RateKind | null; rub: 'charge' | 'list' | null; manager: boolean }
+
+export function priceNote(country: string, currency: string, rates?: ShopRates): PriceNote {
+  const manager = !servedOnline(country)
+  const rate = rateKind(currency, rates)
+  // Валюта не из списка витрины — цена показана в рублях (`formatPrice`): второй суммы нет.
+  if (currency === SHOP_CURRENCY || rate === null) return { rate: null, rub: null, manager }
+  return { rate, rub: manager ? 'list' : 'charge', manager }
 }
 
 /* ─── Куда везти ───────────────────────────────────────────────────────── */
