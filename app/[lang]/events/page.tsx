@@ -120,7 +120,13 @@ export default async function EventsPage({ params }: { params: Promise<{ lang: s
             {/* Пусто — и когда админка не ответила (lib/blog, аудит E-14):
                 «пока пусто» вместо старых записей из файла и рамок-заготовок. */}
             {posts.length === 0 ? (
-              <p className="t-body t-muted mt-16">{ui.empty}</p>
+              <div className="mt-16">
+                <p className="t-body t-muted">{ui.empty}</p>
+                {/* Записей нет — куда дальше: пустая страница без действия читалась концом сайта. */}
+                <Link href={`/${lang}/catalog`} className="btn btn-wide mt-8">
+                  {t.cart.toShop}
+                </Link>
+              </div>
             ) : (
               <ol className="mt-12 flex flex-col">
                 {posts.map((post) => (

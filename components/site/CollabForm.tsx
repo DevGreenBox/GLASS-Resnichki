@@ -1,6 +1,7 @@
 'use client'
 
 import { useId, useState } from 'react'
+import { CONTENT, SOCIAL } from '@/lib/content'
 import type { Locale } from '@/lib/i18n'
 import { rateWait, waitFor } from '@/lib/checkout-pay'
 import { COLLAB_UI, INSTAGRAM_HANDLE } from '@/lib/collab'
@@ -183,6 +184,16 @@ export function CollabForm({ lang }: { lang: Locale }) {
           {message}
         </p>
       </div>
+      {/* Заявка не ушла: текст зовёт в Instagram — ссылка рядом, а не «найдите сами». */}
+      {state === 'off' || state === 'fail' ? (
+        <a href={SOCIAL[0].href} target="_blank" rel="noopener noreferrer" className="lnk tap t-label self-start">
+          {SOCIAL[0].name}
+        </a>
+      ) : null}
+      {/* Куда попадут контакты — на виду; в новой вкладке: набранное живёт в памяти страницы. */}
+      <a href={`/${lang}/info/privacy`} target="_blank" rel="noopener noreferrer" className="lnk tap t-label t-muted self-start">
+        {CONTENT[lang].footer.privacy}
+      </a>
     </form>
   )
 }

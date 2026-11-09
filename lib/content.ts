@@ -1174,7 +1174,7 @@ const ru: Dict = {
     checkout: 'Оформить заказ',
     country: 'Страна',
     shippingManual: 'Через менеджера',
-    pricePending: 'Прайс витрины ещё не проставлен — итог здесь не считается. Цену и доставку посчитает магазин при оформлении.',
+    pricePending: 'Цена одного из товаров пока не указана — итог здесь не считается. Цену и доставку посчитает магазин при оформлении.',
     partial:
       'Часть товаров корзины сейчас не загрузилась — они сохранены. Обновите страницу через минуту, уберите их или оформите заказ без них.',
     refresh: 'Обновить страницу',
@@ -1185,7 +1185,7 @@ const ru: Dict = {
   },
   checkout: {
     title: 'Оформление заказа',
-    lead: 'Цены, скидку и доставку подтверждает магазин — в итоге стоит то, что он вернул.',
+    lead: 'Цены, скидку и доставку подтверждает магазин — в итоге стоит уже проверенная сумма.',
     back: 'Вернуться в корзину',
     contacts: 'Кому доставить',
     name: 'Имя и фамилия',
@@ -1322,9 +1322,9 @@ const ru: Dict = {
       number: 'Номер заказа',
       sum: 'Сумма заказа',
       lead: 'Мы свяжемся с вами, чтобы подтвердить состав и срок доставки.',
-      note: 'Ссылка на заказ сохранена в этом браузере: с этого устройства статус откроется без номера и ключа.',
+      note: 'Заказ сохранён в этом браузере: с этого устройства он откроется из «Моих заказов».',
       noKey:
-        'Ключа к этому заказу в этом браузере нет — похоже, заказ оформляли в другом браузере или на другом устройстве, поэтому статус оплаты здесь не виден. Откройте заказ по ссылке из письма о заказе: там статус и оплата, с любого устройства. Письма нет — свяжитесь с магазином и назовите номер заказа.',
+        'Похоже, этот заказ оформляли в другом браузере или на другом устройстве, поэтому статус оплаты здесь не виден. Откройте заказ по ссылке из письма о заказе: там статус и оплата, с любого устройства. Письма нет — свяжитесь с магазином и назовите номер заказа.',
       noNumberTitle: 'Номер заказа не указан',
       noNumber:
         'В ссылке нет номера заказа, поэтому показать его здесь нельзя. Заказы этого браузера — в «Моих заказах», а ссылка на заказ — в письме о нём.',
@@ -1347,7 +1347,7 @@ const ru: Dict = {
       notFound:
         'Заказ по этой ссылке не найден. Проверьте номер заказа или свяжитесь с магазином — назовите номер, и вам помогут.',
       noToken:
-        'Ключа к этому заказу в этом браузере нет — заказ оформляли в другом браузере или на другом устройстве. Откройте его по ссылке из письма о заказе: она работает на любом устройстве. Письма нет (проверьте и «Спам») — свяжитесь с магазином и назовите номер заказа.',
+        'Этот заказ оформляли в другом браузере или на другом устройстве, поэтому здесь он не открывается. Откройте его по ссылке из письма о заказе: она работает на любом устройстве. Письма нет (проверьте и «Спам») — свяжитесь с магазином и назовите номер заказа.',
       retry: 'Попробовать ещё раз',
       changed:
         'Заказ уже был создан с прежними данными — последние изменения не учтены. Если заказ нужно поправить, свяжитесь с магазином.',
@@ -1769,7 +1769,7 @@ const en: Dict = {
     checkout: 'Checkout',
     country: 'Country',
     shippingManual: 'Via our manager',
-    pricePending: 'Storefront prices are not in yet, so the total is not shown here. The shop calculates price and shipping at checkout.',
+    pricePending: 'The price of one of the items is not set yet, so the total is not shown here. The shop calculates price and shipping at checkout.',
     partial:
       'Some items in your cart did not load just now — they are saved. Refresh the page in a minute, remove them, or place the order without them.',
     refresh: 'Refresh the page',
@@ -1780,7 +1780,7 @@ const en: Dict = {
   },
   checkout: {
     title: 'Checkout',
-    lead: 'Prices, discounts and shipping are confirmed by the shop — the total below is the one it returned.',
+    lead: 'Prices, discounts and shipping are confirmed by the shop — the total below is the confirmed amount.',
     back: 'Back to cart',
     contacts: 'Who receives it',
     name: 'First and last name',
@@ -1917,9 +1917,9 @@ const en: Dict = {
       number: 'Order number',
       sum: 'Order total',
       lead: 'We will contact you to confirm the contents and the delivery date.',
-      note: 'The link to the order is saved in this browser: from this device the status opens without the number or the key.',
+      note: 'The order is saved in this browser: on this device, open it from “My orders”.',
       noKey:
-        'This browser has no key to this order — it looks like it was placed in another browser or on another device, so the payment status is not visible here. Open the order with the link from the order email: the status and payment are there, on any device. No email? Contact the shop and give the order number.',
+        'It looks like this order was placed in another browser or on another device, so the payment status is not visible here. Open the order with the link from the order email: the status and payment are there, on any device. No email? Contact the shop and give the order number.',
       noNumberTitle: 'No order number',
       noNumber:
         'The link has no order number, so there is nothing to show here. Orders from this browser are in “My orders”, and the order link is in the order email.',
@@ -1942,7 +1942,7 @@ const en: Dict = {
       notFound:
         'No order was found for this link. Check the order number or contact the shop — give them the number and they will help.',
       noToken:
-        'This browser has no key to this order — it was placed in another browser or on another device. Open it with the link from the order email: it works on any device. No email (check the spam folder too)? Contact the shop and give the order number.',
+        'This order was placed in another browser or on another device, so it does not open here. Open it with the link from the order email: it works on any device. No email (check the spam folder too)? Contact the shop and give the order number.',
       retry: 'Try again',
       changed:
         'The order had already been placed with the earlier details — your latest changes were not applied. If the order needs correcting, please contact the shop.',
@@ -2371,7 +2371,7 @@ const ar: Dict = {
     checkout: 'إتمام الطلب',
     country: 'الدولة',
     shippingManual: 'عبر مدير المتجر',
-    pricePending: 'لم تُدرج أسعار الواجهة بعد، لذا لا يظهر الإجمالي هنا. يحسب المتجر السعر والشحن عند إتمام الطلب.',
+    pricePending: 'لم يُحدَّد بعد سعر أحد المنتجات، لذا لا يظهر الإجمالي هنا. يحسب المتجر السعر والشحن عند إتمام الطلب.',
     partial: 'لم يُحمَّل بعض منتجات سلتكِ الآن — وهي محفوظة. حدِّثي الصفحة بعد دقيقة، أو احذفيها، أو أتمّي الطلب من دونها.',
     refresh: 'حدِّثي الصفحة',
     refreshIn: 'يمكنكِ التحديث بعد {n} ث',
@@ -2381,7 +2381,7 @@ const ar: Dict = {
   },
   checkout: {
     title: 'إتمام الطلب',
-    lead: 'الأسعار والخصم والشحن يؤكّدها المتجر — والإجمالي أدناه هو ما أعاده.',
+    lead: 'الأسعار والخصم والشحن يؤكّدها المتجر — والإجمالي أدناه هو المبلغ المؤكَّد.',
     back: 'العودة إلى السلة',
     contacts: 'بيانات المستلم',
     name: 'الاسم واللقب',
@@ -2517,9 +2517,9 @@ const ar: Dict = {
       number: 'رقم الطلب',
       sum: 'مبلغ الطلب',
       lead: 'سنتواصل معكِ لتأكيد المحتويات وموعد التسليم.',
-      note: 'رابط الطلب محفوظ في هذا المتصفّح: من هذا الجهاز تُفتح الحالة دون رقم أو مفتاح.',
+      note: 'الطلب محفوظ في هذا المتصفّح: من هذا الجهاز افتحيه من «طلباتي».',
       noKey:
-        'لا يوجد مفتاح هذا الطلب في هذا المتصفّح — يبدو أنه أُنشئ في متصفّح آخر أو على جهاز آخر، لذا لا تظهر حالة الدفع هنا. افتحي الطلب من الرابط في بريد الطلب: فيه الحالة والدفع، من أي جهاز. إن لم يصلكِ البريد فتواصلي مع المتجر وأخبريه برقم الطلب.',
+        'يبدو أن هذا الطلب أُنشئ في متصفّح آخر أو على جهاز آخر، لذا لا تظهر حالة الدفع هنا. افتحي الطلب من الرابط في بريد الطلب: فيه الحالة والدفع، من أي جهاز. إن لم يصلكِ البريد فتواصلي مع المتجر وأخبريه برقم الطلب.',
       noNumberTitle: 'رقم الطلب غير مذكور',
       noNumber:
         'لا يحتوي الرابط على رقم الطلب، لذا لا يمكن عرضه هنا. طلبات هذا المتصفّح في «طلباتي»، ورابط الطلب في بريده.',
@@ -2541,7 +2541,7 @@ const ar: Dict = {
       loading: 'جارٍ تحميل الطلب…',
       notFound: 'لم يُعثر على طلب بهذا الرابط. تحقّقي من رقم الطلب أو تواصلي مع المتجر — أخبريه بالرقم وسيساعدكِ.',
       noToken:
-        'لا يوجد مفتاح هذا الطلب في هذا المتصفّح — أُنشئ الطلب في متصفّح آخر أو على جهاز آخر. افتحيه من الرابط في بريد الطلب: يعمل على أي جهاز. إن لم تجدي البريد (تفقّدي أيضاً مجلد الرسائل غير المرغوب فيها) فتواصلي مع المتجر وأخبريه برقم الطلب.',
+        'أُنشئ هذا الطلب في متصفّح آخر أو على جهاز آخر، لذا لا يُفتح هنا. افتحيه من الرابط في بريد الطلب: يعمل على أي جهاز. إن لم تجدي البريد (تفقّدي أيضاً مجلد الرسائل غير المرغوب فيها) فتواصلي مع المتجر وأخبريه برقم الطلب.',
       retry: 'إعادة المحاولة',
       changed:
         'كان الطلب قد أُنشئ بالبيانات السابقة — لم تُطبَّق تعديلاتكِ الأخيرة. إذا احتجتِ إلى تصحيح الطلب، تواصلي مع المتجر.',

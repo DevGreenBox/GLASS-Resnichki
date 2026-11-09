@@ -175,6 +175,23 @@ describe('Страница заказа: сбой чтения не говори
   }
 })
 
+describe('Тексты для покупательницы — без служебных слов (показ заказчице, 09.11)', () => {
+  for (const lang of LOCALES) {
+    it(`${lang}: ни «ключа», ни «вернул», ни «прайса витрины»`, () => {
+      const c = CONTENT[lang]
+      for (const text of [c.checkout.done.note, c.checkout.done.noKey, c.checkout.status.noToken]) {
+        assert.doesNotMatch(text, /ключ|\bkey\b|مفتاح/i)
+      }
+      assert.doesNotMatch(c.checkout.lead, /вернул|returned|أعاده/)
+      assert.doesNotMatch(c.cart.pricePending, /[Пп]райс|Storefront|الواجهة/)
+    })
+    it(`${lang}: другой браузер — путь по ссылке из письма и контакты остаются`, () => {
+      const c = CONTENT[lang].checkout
+      for (const text of [c.done.noKey, c.status.noToken]) assert.match(text, /письма|email|البريد/)
+    })
+  }
+})
+
 describe('Оферты на витрине нет — и мёртвых ссылок на неё (аудит E-01, Н-9)', () => {
   const root = join(import.meta.dirname, '..')
   /** Исходники витрины, без тестов. */

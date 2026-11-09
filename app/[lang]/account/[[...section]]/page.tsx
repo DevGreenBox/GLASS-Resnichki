@@ -80,6 +80,10 @@ export default async function AccountPage({
                 письме, а не в этом браузере. Строка стоит всегда — и под
                 пустым списком, и под полным. */}
             <p className="t-label t-muted mt-8 max-w-xl border-t border-[var(--color-rule)] pt-6">{a.mail}</p>
+            {/* Письма нет или заказ не открывается — выход к живому человеку. */}
+            <Link href={`/${lang}/info/contacts`} className="lnk tap t-label mt-2 inline-block">
+              {t.footer.contacts}
+            </Link>
           </div>
         </div>
       </main>
