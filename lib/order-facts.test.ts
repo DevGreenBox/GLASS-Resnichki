@@ -13,6 +13,7 @@ import {
   deliveryMethod,
   deliveryStatusShown,
   deliveryTrouble,
+  deliveryTroubleText,
   doneLeadShown,
   headlineStatus,
   orderDeliveryOf,
@@ -345,6 +346,25 @@ describe('deliveryMethod — способ доставки словами вит
     assert.equal(deliveryMethod({ type: 'pickup' }), 'pickup')
     assert.equal(deliveryMethod({ type: 'drone' }), null)
     assert.equal(deliveryMethod({ type: '' }), null)
+  })
+})
+
+describe('deliveryTroubleText — что сказать об отменённой отправке (ревью, мелочь 7)', () => {
+  it('заказ не оплачен: отдельный текст, чтобы не платить за то, что сейчас никто не повезёт', () => {
+    assert.equal(deliveryTroubleText(order({ deliveryStatus: 'cancelled' })), 'deliveryCancelledUnpaid')
+    assert.equal(deliveryTroubleText(order({ deliveryStatus: 'cancelled', paymentStatus: 'failed' })), 'deliveryCancelledUnpaid')
+  })
+  it('заказ оплачен или без онлайн-оплаты: прежний текст', () => {
+    assert.equal(deliveryTroubleText(order({ deliveryStatus: 'cancelled', paymentStatus: 'paid' })), 'deliveryCancelled')
+    assert.equal(deliveryTroubleText(order({ deliveryStatus: 'cancelled', paymentMethod: 'cod' })), 'deliveryCancelled')
+  })
+  it('посылка возвращается: текст один, он и так зовёт написать магазину', () => {
+    assert.equal(deliveryTroubleText(order({ deliveryStatus: 'returned' })), 'deliveryReturned')
+    assert.equal(deliveryTroubleText(order({ deliveryStatus: 'returned', paymentStatus: 'paid' })), 'deliveryReturned')
+  })
+  it('с доставкой всё в порядке или заказ закрыт: текста нет', () => {
+    assert.equal(deliveryTroubleText(order()), null)
+    assert.equal(deliveryTroubleText(order({ status: 'cancelled', deliveryStatus: 'cancelled' })), null)
   })
 })
 

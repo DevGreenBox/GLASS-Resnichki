@@ -37,7 +37,7 @@
  * админки на границе) и браузер (страница заказа и «заказ принят»).
  */
 
-import type { OrderState } from './checkout'
+import { isPayable, type OrderState } from './checkout.ts'
 import { cancelKind, paymentCell, paymentCountry } from './checkout-pay.ts'
 
 /** Деньги пришли за уже закрытый заказ — и что с ними решил магазин. */
@@ -295,6 +295,21 @@ export function trackView(
 export function deliveryTrouble(order: Pick<OrderState, 'status' | 'deliveryStatus'>): 'returned' | 'cancelled' | null {
   if (closedStatus(order.status)) return null
   return order.deliveryStatus === 'returned' || order.deliveryStatus === 'cancelled' ? order.deliveryStatus : null
+}
+
+/**
+ * Текст о беде с доставкой. Отправка отменена, а заказ ещё не оплачен: рядом
+ * стояли «Отправка отменена» и «Заказ ждёт оплаты» с кнопкой, и покупательница
+ * платила бы за то, что сейчас никто не повезёт (ревью, мелочь 7). Поэтому
+ * отдельный текст, а страница заказа прячет «Оплатить», пока беда не снята.
+ */
+export function deliveryTroubleText(
+  order: Pick<OrderState, 'status' | 'deliveryStatus' | 'paymentStatus' | 'paymentMethod'>,
+): 'deliveryReturned' | 'deliveryCancelled' | 'deliveryCancelledUnpaid' | null {
+  const trouble = deliveryTrouble(order)
+  if (trouble === 'returned') return 'deliveryReturned'
+  if (trouble === 'cancelled') return isPayable(order) ? 'deliveryCancelledUnpaid' : 'deliveryCancelled'
+  return null
 }
 
 /** Заказ уже ушёл к покупательнице или закрыт: «доставка ожидает» с ним спорит. */

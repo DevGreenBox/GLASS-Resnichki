@@ -22,7 +22,7 @@ import {
   waitFor,
 } from '@/lib/checkout-pay'
 import { usePageRestore } from '@/lib/page-restore'
-import { deliveryMethod, deliveryStatusShown, deliveryTrouble, headlineStatus, orderCountryOf, orderSituation, payCellOf, trackView } from '@/lib/order-facts'
+import { deliveryMethod, deliveryStatusShown, deliveryTrouble, deliveryTroubleText, headlineStatus, orderCountryOf, orderSituation, payCellOf, trackView } from '@/lib/order-facts'
 import { NO_COUNTRY_OPTIONS, choiceShown, optionOfCurrency, optionsFor, type CountryOptions } from '@/lib/pay-options'
 import { orderDeliveryCell } from '@/lib/checkout-delivery'
 import { paymentLine } from '@/components/site/PayOptionChoice'
@@ -456,7 +456,7 @@ export function OrderStatusView({
                 делать — сказать словами, контакты сразу. */}
             {trouble ? (
               <div className="mt-8 max-w-xl" role="status">
-                <p className="t-lead">{trouble === 'returned' ? s.deliveryReturned : s.deliveryCancelled}</p>
+                <p className="t-lead">{s[deliveryTroubleText(state.order) ?? 'deliveryCancelled']}</p>
                 <SellerContacts
                   lang={lang}
                   contacts={contacts ?? { phone: null, email: null }}
@@ -473,7 +473,9 @@ export function OrderStatusView({
               </div>
             ) : null}
 
-            {/* Онлайн-оплата не прошла или не начиналась — заказ сохранён, и
+            {/* Беда с доставкой — кнопки нет: платить за то, что сейчас никто не
+                повезёт, нельзя, а контакты стоят выше (`deliveryTroubleText`).
+                Онлайн-оплата не прошла или не начиналась — заказ сохранён, и
                 его можно оплатить отсюда, не оформляя заново. Вслух сразу —
                 только отказ банка; после «Вернуться в магазин» тревоги нет.
                 Онлайн-оплаты у заказа нет (у страны пустой список, заказ
@@ -487,7 +489,7 @@ export function OrderStatusView({
               <div className="mt-10 border-t border-[var(--color-rule)] pt-8">
                 <OrderReview lang={lang} contacts={contacts} onCheck={() => setAttempt((n) => n + 1)} />
               </div>
-            ) : (isPayable(state.order) || contact) && note && pay ? (
+            ) : (isPayable(state.order) || contact) && note && pay && !trouble ? (
               <div className="mt-10 border-t border-[var(--color-rule)] pt-8">
                 {/* «Оплата не прошла» уступает место сообщению кнопки, если оно есть. */}
                 {note.text === 'failed' && buttonSays ? null : (

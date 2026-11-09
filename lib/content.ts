@@ -750,6 +750,8 @@ type Dict = {
       /** Заказ открыт, а посылка возвращается или отправка отменена (`deliveryTrouble`). */
       deliveryReturned: string
       deliveryCancelled: string
+      /** Отправка отменена, а заказ не оплачен: сначала уточнить, как доставят. */
+      deliveryCancelledUnpaid: string
       /** Заказ не прочитан: сбой связи или админки. Не про отправку заказа — его уже оформили. */
       errLoad: string
       address: string
@@ -1379,6 +1381,7 @@ const ru: Dict = {
       },
       deliveryReturned: 'Посылка возвращается в магазин. Свяжитесь с магазином — подскажем, что делать дальше.',
       deliveryCancelled: 'Отправка этого заказа отменена. Если магазин ещё не связался с вами — напишите ему.',
+      deliveryCancelledUnpaid: 'Отправка этого заказа отменена, оплаты по нему не было. Платить пока не нужно: напишите магазину, как заказ доставят.',
       errLoad: 'Заказ не загрузился: магазин не ответил. Попробуйте ещё раз — или свяжитесь с магазином и назовите номер заказа.',
       arrangedTrackNote: 'Доставку этого заказа ведёт менеджер, номер для отслеживания — выше. Вопросы — по контактам ниже.',
       arrangedNote:
@@ -1979,6 +1982,7 @@ const en: Dict = {
       },
       deliveryReturned: 'The parcel is on its way back to the shop. Contact the shop — we’ll tell you what to do next.',
       deliveryCancelled: 'Shipping for this order was cancelled. If the shop hasn’t contacted you yet, message them.',
+      deliveryCancelledUnpaid: 'Shipping for this order was cancelled, and it hasn’t been paid. No need to pay for now: message the shop to find out how it will be delivered.',
       errLoad: 'The order did not load: the shop did not answer. Try again — or contact the shop and give the order number.',
       arrangedTrackNote: 'Our manager is handling delivery of this order; the tracking number is above. Questions — use the contacts below.',
       arrangedNote:
@@ -2581,6 +2585,7 @@ const ar: Dict = {
       },
       deliveryReturned: 'الطرد في طريق عودته إلى المتجر. تواصلي مع المتجر — وسنخبركِ بما يمكنكِ فعله.',
       deliveryCancelled: 'أُلغي شحن هذا الطلب. إن لم يتواصل معكِ المتجر بعد، فراسليه.',
+      deliveryCancelledUnpaid: 'أُلغي شحن هذا الطلب ولم يُدفع ثمنه. لا داعي للدفع الآن: راسلي المتجر لتعرفي كيف سيصلكِ الطلب.',
       errLoad: 'لم يُحمَّل الطلب: لم يستجب المتجر. حاولي مرة أخرى — أو تواصلي مع المتجر واذكري رقم الطلب.',
       arrangedTrackNote: 'يتولّى المدير توصيل هذا الطلب، ورقم التتبّع أعلاه. للأسئلة — استخدمي جهات الاتصال أدناه.',
       arrangedNote:
