@@ -13,7 +13,6 @@ import {
   OTHER_COUNTRY,
   SHOP_CURRENCY,
   chargeAmounts,
-  fallbackLocale,
   formatAmount,
   formatLength,
   formatPrice,
@@ -189,19 +188,6 @@ describe('pageHref: ссылка из записи блога — на язык�
   it('чужой адрес — как есть', () => {
     assert.equal(pageHref('https://www.instagram.com/glass.eyelashes/', 'en', own), 'https://www.instagram.com/glass.eyelashes/')
     assert.equal(pageHref('https://glassowm.com.evil.example/ru/x', 'en', own), 'https://glassowm.com.evil.example/ru/x')
-  })
-})
-
-describe('fallbackLocale: текст без перевода — на языке оригинала (пачка 8б)', () => {
-  it('перевод есть — язык страницы', () => {
-    assert.equal(fallbackLocale('ar', (l) => l === 'ar' || l === 'ru'), 'ar')
-  })
-  it('перевода нет — русский, базовый язык админки; нет и его — первый, где текст есть', () => {
-    assert.equal(fallbackLocale('ar', (l) => l === 'ru' || l === 'en'), 'ru')
-    assert.equal(fallbackLocale('ar', (l) => l === 'en'), 'en')
-  })
-  it('текста нет ни на одном — язык страницы', () => {
-    assert.equal(fallbackLocale('en', () => false), 'en')
   })
 })
 

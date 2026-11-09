@@ -2,9 +2,9 @@ import Link from 'next/link'
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { BRAND, CONTENT } from '@/lib/content'
-import { DIR, LOCALES, fallbackLocale, isLocale, pageHref, type Locale } from '@/lib/i18n'
+import { LOCALES, isLocale, pageHref, type Locale } from '@/lib/i18n'
 import { EVENTS_UI } from '@/lib/events'
-import { getBlogPosts, type BlogPost } from '@/lib/blog'
+import { getBlogPosts, postsForLang, type BlogPost } from '@/lib/blog'
 import { Header } from '@/components/site/Header'
 import { Footer } from '@/components/site/Footer'
 
@@ -79,18 +79,13 @@ const OWN_HOSTS = [process.env.NEXT_PUBLIC_SITE_URL, process.env.ADMIK_ORIGIN].f
   }
 })
 
-/** Есть ли у записи текст на языке: заголовок или хотя бы один абзац. */
-function hasText(post: BlogPost, lang: Locale): boolean {
-  return Boolean(post.title[lang].trim() || post.blocks.some((b) => b.text[lang].trim()))
-}
-
 export default async function EventsPage({ params }: { params: Promise<{ lang: string }> }) {
   const { lang } = await params
   if (!isLocale(lang)) notFound()
 
   const t = CONTENT[lang]
   const ui = EVENTS_UI[lang]
-  const posts = await getBlogPosts()
+  const posts = postsForLang(await getBlogPosts(), lang)
 
   return (
     <>
@@ -117,8 +112,9 @@ export default async function EventsPage({ params }: { params: Promise<{ lang: s
               <p className="t-body t-muted mt-4">{ui.lead}</p>
             </header>
 
-            {/* Пусто — и когда админка не ответила (lib/blog, аудит E-14):
-                «пока пусто» вместо старых записей из файла и рамок-заготовок. */}
+            {/* Пусто — и когда админка не ответила (lib/blog, аудит E-14), и
+                когда записи не переведены на этот язык (`postsForLang`, З-13):
+                «пока пусто» и выход в каталог. */}
             {posts.length === 0 ? (
               <div className="mt-16">
                 <p className="t-body t-muted">{ui.empty}</p>
@@ -148,21 +144,15 @@ export default async function EventsPage({ params }: { params: Promise<{ lang: s
 }
 
 /**
- * Запись ленты. Без перевода на язык страницы — на языке оригинала
- * (`fallbackLocale`: русский, базовый язык админки), а не дата над пустым
- * местом: так же админка отдаёт и карточку товара без перевода. Такая запись
- * помечена своим языком и направлением — русский текст на арабской странице
- * идёт слева направо.
+ * Запись ленты — только на языке страницы: записи без перевода сюда не доходят
+ * (`postsForLang`). Перевод частичный — видно то, что переведено: абзац без
+ * перевода не подменяется русским. Его кадры при этом остаются.
  */
 function Post({ post, lang }: { post: BlogPost; lang: Locale }) {
-  const shown = fallbackLocale(lang, (l) => hasText(post, l))
-  const title = post.title[shown]
-  const date = formatDate(post.date, shown)
+  const title = post.title[lang].trim()
+  const date = formatDate(post.date, lang)
   return (
-    <article
-      className="flex flex-col gap-6"
-      {...(shown === lang ? {} : { lang: shown, dir: DIR[shown] })}
-    >
+    <article className="flex flex-col gap-6">
       {date || title ? (
         <div>
           {date ? <p className="t-label t-muted">{date}</p> : null}
@@ -174,8 +164,8 @@ function Post({ post, lang }: { post: BlogPost; lang: Locale }) {
         <div key={bi} className="flex flex-col gap-4">
           {/* `whitespace-pre-line`: в админке текст набирают абзацами с
               переводами строк, и без этого он склеивался в одну простыню. */}
-          {block.text[shown] ? (
-            <p className="t-body t-muted max-w-[46rem] whitespace-pre-line">{block.text[shown]}</p>
+          {block.text[lang].trim() ? (
+            <p className="t-body t-muted max-w-[46rem] whitespace-pre-line">{block.text[lang]}</p>
           ) : null}
 
           {block.photos.length > 0 ? (

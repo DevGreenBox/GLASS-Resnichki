@@ -35,6 +35,7 @@
 import type { Localized } from '@/lib/events'
 import { Lanes, ReadLog, catalogTtl, readOnRequest, readThrough, type ReadResult } from './catalog-snapshot.ts'
 import { withDeadline } from './deadline.ts'
+import { LOCALES, type Locale } from './i18n.ts'
 import { LogGate, skippedNote } from './log-gate.ts'
 import { processState } from './process-state.ts'
 import { liveRender } from './render-mode.ts'
@@ -57,6 +58,27 @@ export type BlogPost = {
   date: string
   title: Localized
   blocks: BlogBlock[]
+}
+
+/** Есть ли у записи текст на языке: заголовок или хотя бы один абзац. Пробелы — не текст. */
+function hasText(post: BlogPost, lang: Locale): boolean {
+  return Boolean(post.title[lang].trim() || post.blocks.some((b) => b.text[lang].trim()))
+}
+
+/**
+ * Записи, которые можно показать на этом языке (З-13).
+ *
+ * Перевода нет — записи на этом языке нет: русский текст на арабской странице
+ * покупательница прочитать не может, и дата «24 СЕНТЯБРЯ 2026 Г.» над ним
+ * выглядит сбоем. Не осталось ни одной — страница ведёт в каталог. Запись из
+ * одних кадров без текста видна всем: чужого языка в ней нет.
+ */
+export function postsForLang(posts: BlogPost[], lang: Locale): BlogPost[] {
+  return posts.filter(
+    (post) =>
+      hasText(post, lang) ||
+      (LOCALES.every((l) => !hasText(post, l)) && post.blocks.some((b) => b.photos.length > 0)),
+  )
 }
 
 /** Три языка и ничего больше: лишние ключи из входных данных отбрасываются. */

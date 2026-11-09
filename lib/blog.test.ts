@@ -13,7 +13,7 @@ import { ReadLog } from './catalog-snapshot.ts'
 // Модуль читает окружение при загрузке — до импорта.
 process.env.ADMIK_BLOG_URL = 'http://127.0.0.1:3001/api/storefront/v1/blog'
 delete process.env.ADMIK_CATALOG_TTL
-const { getBlogPosts } = await import('./blog.ts')
+const { getBlogPosts, postsForLang } = await import('./blog.ts')
 /**
  * Какой это рендер, lib/render-mode узнаёт у единицы работы Next: `request` —
  * запрос покупательницы, `prerender-legacy` — перерисовка ISR, нет её — «не
@@ -228,5 +228,57 @@ describe('9а8 после ревью: лента в памяти процесс�
     steps = [ok({ data: [post] })]
     assert.equal((await getBlogPosts()).length, 1)
     assert.deepEqual(asked, [300])
+  })
+})
+
+describe('postsForLang: записи на языке страницы (З-13)', () => {
+  type Post = Parameters<typeof postsForLang>[0][number]
+  const t = (ru: string, en = '', ar = '') => ({ ru, en, ar })
+  const entry = (id: string, title: Post['title'], text: Post['title'], photos: Post['blocks'][number]['photos'] = []): Post => ({
+    id,
+    date: '',
+    title,
+    blocks: [{ text, photos }],
+  })
+  const list = (lang: 'ru' | 'en' | 'ar', posts: Post[]) => postsForLang(posts, lang).map((p) => p.id)
+
+  it('перевода нет — записи на этом языке нет: русский текст на арабской странице не показывается', () => {
+    const ruOnly = entry('novinka', t('Новинка'), t('Пучки уже в каталоге.'))
+    assert.deepEqual(list('ar', [ruOnly]), [])
+    assert.deepEqual(list('en', [ruOnly]), [])
+    assert.deepEqual(list('ru', [ruOnly]), ['novinka'])
+  })
+
+  it('запись переведена на английский, но не на арабский — как на проде 09.11', () => {
+    const post = entry('qa', t('Заголовок', 'Title'), t('Текст', 'Text'))
+    assert.deepEqual(list('en', [post]), ['qa'])
+    assert.deepEqual(list('ar', [post]), [])
+  })
+
+  it('пробелы и переводы строк — это не перевод', () => {
+    const blank = entry('blank', t('Заголовок', 'Title', '   '), t('Текст', 'Text', ' \n '))
+    assert.deepEqual(list('ar', [blank]), [])
+  })
+
+  it('перевод частичный: есть заголовок или хотя бы абзац — запись видна, чужие абзацы отрисовка не берёт', () => {
+    assert.deepEqual(list('ar', [entry('title', t('Съёмка', '', 'تصوير'), t('Абзац'))]), ['title'])
+    assert.deepEqual(list('ar', [entry('text', t('Съёмка'), t('Абзац', '', 'نص'))]), ['text'])
+  })
+
+  it('запись из одних кадров без текста видна всем: чужого языка в ней нет', () => {
+    const photos = [{ src: '/media/events/shoot.jpg' }]
+    const shoot = entry('shoot', t(''), t(''), photos)
+    assert.deepEqual(list('ar', [shoot]), ['shoot'])
+    assert.deepEqual(list('ru', [shoot]), ['shoot'])
+  })
+
+  it('кадры при русском тексте перевод не заменяют: подпись к ним всё равно чужая', () => {
+    const photos = [{ src: '/media/events/shoot.jpg' }]
+    assert.deepEqual(list('ar', [entry('ru-photos', t('Съёмка'), t('Текст'), photos)]), [])
+  })
+
+  it('порядок записей сохраняется', () => {
+    const posts = [entry('b', t('Б', '', 'ب'), t('')), entry('skip', t('Н'), t('')), entry('a', t('А', '', 'أ'), t(''))]
+    assert.deepEqual(list('ar', posts), ['b', 'a'])
   })
 })
