@@ -32,6 +32,7 @@ import { ManagerOrderForm } from '@/components/site/ManagerOrderForm'
 import { SellerContacts } from '@/components/site/SellerContacts'
 import { MANAGER_ORDER_UI } from '@/lib/manager-order'
 import { saveOrder } from '@/lib/orders-store'
+import { clearDraft, readDraft, writeDraft } from '@/lib/checkout-draft'
 import {
   NO_COUNTRY_OPTIONS,
   choiceShown,
@@ -141,6 +142,15 @@ import {
  */
 
 type Delivery = DeliveryType
+
+/** Хранилище вкладки. В браузере с запретом бросает уже само обращение к нему. */
+function tabStore(): Storage | null {
+  try {
+    return window.sessionStorage
+  } catch {
+    return null
+  }
+}
 
 /**
  * Расчёт вместе с телом запроса, на который он ответ, и промокодом из него:
@@ -290,6 +300,31 @@ export function CheckoutView({
   }
   const place = placeIn(placeState, country)
   const { city, input: cityInput, pvzCode } = place
+
+  /*
+    Черновик формы (lib/checkout-draft, ревью, мелочь 5): «Вернуться в корзину»
+    из отказа не стирает набранное. Читаем один раз и в отрисовке, как подстройку
+    места выше: до `ready` форма не рисуется, поэтому сервер и первая отрисовка в
+    браузере видят одно и то же, а страна покупательницы уже известна (место другой
+    страны не подходит).
+  */
+  const [draftRead, setDraftRead] = useState(false)
+  if (ready && !draftRead) {
+    setDraftRead(true)
+    const draft = readDraft(tabStore())
+    if (draft) {
+      setName(draft.name)
+      setEmail(draft.email)
+      setPhone(draft.phone)
+      setAddress(draft.address)
+      setComment(draft.comment)
+      setMethod(draft.method)
+      if (draft.place?.country === country) setPlace(draft.place)
+    }
+  }
+  useEffect(() => {
+    if (draftRead) writeDraft(tabStore(), { name, email, phone, address, comment, method, place })
+  }, [draftRead, name, email, phone, address, comment, method, place])
 
   // Список подсказок: открывает его набор текста или нажатие на поле;
   // закрывают Escape, уход фокуса из поля и списка, выбор и отправка формы.
@@ -939,6 +974,7 @@ export function CheckoutView({
       // страница заказа откроется на нём, а не на языке браузера.
       // Вариант оплаты — тоже: «Оплатить заново» начнёт с него, если ссылку не выдали.
       saveOrder(order.number, order.accessToken, country, lang, chooseOption ? optionId : undefined)
+      clearDraft(tabStore())
       setPlaced(order.number)
       // Из корзины уходит то, что ушло в заказ (пачка 9а+): строка, которой
       // в заказе не было, осталась бы потерянной вместе с ним.
