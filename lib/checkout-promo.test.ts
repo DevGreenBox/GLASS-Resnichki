@@ -101,6 +101,21 @@ describe('promoReasonOf: причина отказа из ответа адми�
 })
 
 describe('promoView: что писать под полем промокода', () => {
+  it('через менеджера поля города нет: «после выбора города» не обещаем, код передаём в заявке (ревью, мелочь 1)', () => {
+    const free = quote({ kind: 'free_delivery' })
+    assert.deepEqual(promoView({ applied: 'FREE', quote: free, failed: false, delivery: 'none', manager: true }), { kind: 'manager' })
+    assert.deepEqual(promoView({ applied: 'FREE', quote: free, failed: false, delivery: 'failed', manager: true }), { kind: 'manager' })
+    const unknown = quote({})
+    assert.deepEqual(promoView({ applied: 'X', quote: unknown, failed: false, delivery: 'none', manager: true }), { kind: 'manager' })
+  })
+
+  it('через менеджера применённый код и отказ говорят как обычно', () => {
+    const applied = quote({ applied: true, code: 'QA150' }, 100)
+    assert.equal(promoView({ applied: 'QA150', quote: applied, failed: false, manager: true }).kind, 'applied')
+    const refused = quote({ reason: 'expired' })
+    assert.equal(promoView({ applied: 'QA150', quote: refused, failed: false, manager: true }).kind, 'refused')
+  })
+
   it('кода нет — ничего, даже если расчёт есть', () => {
     assert.deepEqual(promoView({ applied: '', quote: quote({}), failed: false }), { kind: 'none' })
   })

@@ -720,6 +720,7 @@ export function CheckoutView({
     // Доставка в расчёте на этот выбор — посчитана, выбрана, но не посчитана,
     // или не выбрана (`delivery.calculated`, A-08 Б, пачка 9а+).
     delivery: promoDelivery(fresh, choice !== null),
+    manager,
   })
   const promoRefusedText =
     promoNow.kind === 'refused'
@@ -748,6 +749,8 @@ export function CheckoutView({
         return t.cart.promoLater
       case 'noGain':
         return c.promoNoGain
+      case 'manager':
+        return c.promoManager
       case 'refused':
         return view.reason ? c.promoReasons[view.reason] : c.errPromo
       default:

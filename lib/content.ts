@@ -638,6 +638,8 @@ type Dict = {
     promoDrop: string
     /** Доставка выбрана, код действует, а скидки к заказу не дал (доставка и так бесплатна). */
     promoNoGain: string
+    /** Заказ через менеджера: поля города нет, код уходит в заявке. */
+    promoManager: string
     /** В поле не тот код, что применён, а «Применить» не нажато — заказ не уходит (A-07). */
     promoPending: string
     /**
@@ -1312,6 +1314,7 @@ const ru: Dict = {
     },
     promoDrop: 'Уберите его — заказ оформится без скидки.',
     promoNoGain: 'Промокод действует, но к этому заказу скидки не даёт.',
+    promoManager: 'Промокод передадим менеджеру вместе с заявкой.',
     promoPending: 'Промокод в поле изменён — нажмите «Применить».',
     recent: {
       title: 'Ваш заказ {number} оформлен',
@@ -1910,6 +1913,7 @@ const en: Dict = {
     },
     promoDrop: 'Remove it to place the order without the discount.',
     promoNoGain: 'The promo code is valid but gives no discount on this order.',
+    promoManager: 'We’ll pass this promo code to the manager with your request.',
     promoPending: 'The promo code in the field has changed — press “Apply”.',
     recent: {
       title: 'Your order {number} is placed',
@@ -2513,6 +2517,7 @@ const ar: Dict = {
     },
     promoDrop: 'احذفيه ليُنشأ الطلب دون خصم.',
     promoNoGain: 'رمز الخصم صالح، لكنه لا يمنح خصمًا على هذا الطلب.',
+    promoManager: 'سننقل رمز الخصم إلى مدير المتجر مع طلبكِ.',
     promoPending: 'تغيّر رمز الخصم في الحقل — اضغطي «تطبيق».',
     recent: {
       title: 'طلبكِ {number} مُسجَّل',

@@ -369,6 +369,7 @@ export type PromoView =
   | { kind: 'noEffect' }
   | { kind: 'later' }
   | { kind: 'noGain' }
+  | { kind: 'manager' }
   | { kind: 'refused'; reason: PromoReason | null }
 
 export function promoView(args: {
@@ -382,6 +383,11 @@ export function promoView(args: {
    * стоимость не посчитана, `calculated` — посчитана.
    */
   delivery?: PromoDelivery
+  /**
+   * Заказ через менеджера: поля города на экране нет, и «применится после выбора
+   * города» обещало то, чего сделать нельзя (ревью, мелочь 1). Код уходит в заявке.
+   */
+  manager?: boolean
 }): PromoView {
   const { applied, quote } = args
   if (!applied.trim()) return { kind: 'none' }
@@ -391,6 +397,7 @@ export function promoView(args: {
       return { kind: 'applied', code: quote.promo.code ?? applied, discount: quote.discountTotal }
     }
     if (quote.promo.reason !== null) return { kind: 'refused', reason: promoReasonOf(quote.promo.reason) }
+    if (args.manager) return { kind: 'manager' }
     switch (quote.promo.kind) {
       case 'free_delivery':
         return args.delivery === 'calculated'
