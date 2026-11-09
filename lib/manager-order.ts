@@ -135,7 +135,7 @@ export const MANAGER_ORDER_UI: Record<Locale, ManagerOrderCopy> = {
     okDirect: 'Если удобнее, напишите менеджеру сами:',
     offerOther: 'Удобнее договориться об оплате и доставке с менеджером?',
     unsure:
-      'Магазин долго отвечал, и мы не знаем, дошла ли заявка. Не отправляйте её сразу ещё раз: если менеджер не свяжется в течение дня — напишите ему напрямую:',
+      'Магазин долго отвечал, и мы не знаем, дошла ли заявка. Не отправляйте её сразу ещё раз. Форма осталась заполненной. Если менеджер не свяжется в течение дня, напишите ему напрямую по контактам ниже.',
     sentBefore: 'Заявку с этой корзиной вы уже отправили — менеджер свяжется с вами.',
     again: 'Отправить заявку ещё раз',
   },
@@ -176,7 +176,7 @@ export const MANAGER_ORDER_UI: Record<Locale, ManagerOrderCopy> = {
     okDirect: 'If you prefer, message our manager yourself:',
     offerOther: 'Would you rather arrange payment and delivery with our manager?',
     unsure:
-      'The shop took too long to answer, so we can’t tell whether your request arrived. Please don’t resend it right away: if our manager doesn’t contact you within a day, message them directly:',
+      'The shop took too long to answer, so we can’t tell whether your request arrived. Please don’t resend it right away. The form stays filled in. If our manager doesn’t contact you within a day, message them directly using the contacts below.',
     sentBefore: 'You have already sent a request with this cart — our manager will contact you.',
     again: 'Send the request again',
   },
@@ -217,7 +217,7 @@ export const MANAGER_ORDER_UI: Record<Locale, ManagerOrderCopy> = {
     okDirect: 'إن كان ذلك أنسب لكِ، راسلي المدير بنفسكِ:',
     offerOther: 'تفضّلين الاتفاق على الدفع والتوصيل مع المدير؟',
     unsure:
-      'تأخّر المتجر في الرد، ولا نعرف إن كان طلبكِ قد وصل. لا تعيدي إرساله فوراً: إن لم يتواصل معكِ المدير خلال يوم، راسلي المدير مباشرة:',
+      'تأخّر المتجر في الرد، ولا نعرف إن كان طلبكِ قد وصل. لا تعيدي إرساله فوراً. يبقى النموذج ممتلئاً ببياناتكِ. إن لم يتواصل معكِ المدير خلال يوم، راسلي المدير مباشرة عبر جهات الاتصال أدناه.',
     sentBefore: 'لقد أرسلتِ طلباً بهذه السلة من قبل — سيتواصل معكِ المدير.',
     again: 'أرسلي الطلب مرة أخرى',
   },

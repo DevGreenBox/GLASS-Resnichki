@@ -56,6 +56,7 @@ export function ManagerOrderForm({
   email,
   setEmail,
   promo,
+  onAccepted,
 }: {
   lang: Locale
   /** Код страны доставки, `OTHER` — «Другая страна». */
@@ -80,6 +81,8 @@ export function ManagerOrderForm({
   setEmail: (v: string) => void
   /** Применённый на оформлении промокод — менеджеру в комментарий заявки. */
   promo?: string
+  /** Админка подтвердила приём заявки. Только тогда: при `unsure` заявка могла и не дойти. */
+  onAccepted?: () => void
 }) {
   const t = MANAGER_ORDER_UI[lang]
   const c = CONTENT[lang].checkout
@@ -108,6 +111,12 @@ export function ManagerOrderForm({
   useEffect(() => {
     if (result?.ok) okRef.current?.focus()
   }, [result])
+  /*
+    Ушла с этой формы, пока заявка летит («Вернуться», другая страница): показать
+    ответ уже негде, и судьба заявки для неё та же, что при `unsure`. Без отмены
+    `onAccepted` стёр бы поля заказа, которые она в этот момент заполняет.
+  */
+  useEffect(() => () => inflight.current?.abort(), [])
 
   async function send() {
     if (sending) return
@@ -135,6 +144,7 @@ export function ManagerOrderForm({
       } catch {
         // Хранилище недоступно — «уже отправили» после перезагрузки не будет, и только.
       }
+      onAccepted?.()
     }
     if (!res.ok && res.code === 'invalid' && res.field) {
       setBad(res.field)

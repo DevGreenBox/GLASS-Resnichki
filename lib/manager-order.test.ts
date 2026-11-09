@@ -255,6 +255,18 @@ describe('Заявка: таймаут — «не знаем, дошла ли»,
       assert.doesNotMatch(text, /Попробуйте ещё раз|Try again|حاولي مرة أخرى/)
     }
   })
+  it('текст говорит, что делать: не слать сразу, форма цела, контакты ниже; не кончается двоеточием перед чужой ссылкой (ревью, С-1)', () => {
+    const want = {
+      ru: [/Не отправляйте/, /Форма осталась заполненной/, /по контактам ниже/],
+      en: [/don’t resend/, /form stays filled in/, /contacts below/],
+      ar: [/لا تعيدي/, /النموذج/, /جهات الاتصال أدناه/],
+    } as const
+    for (const lang of LOCALES) {
+      const text = MANAGER_ORDER_UI[lang].unsure
+      for (const re of want[lang]) assert.match(text, re)
+      assert.doesNotMatch(text, /:\s*$/)
+    }
+  })
   it('принятая заявка запоминается по составу корзины и стране: та же корзина после перезагрузки — «уже отправлена»', () => {
     const lines = [
       { slug: 'b', sku: 'B-1', name: 'B', variant: '', qty: 1 },

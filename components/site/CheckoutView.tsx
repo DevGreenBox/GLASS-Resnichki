@@ -325,6 +325,26 @@ export function CheckoutView({
   useEffect(() => {
     if (draftRead) writeDraft(tabStore(), { name, email, phone, address, comment, method, place })
   }, [draftRead, name, email, phone, address, comment, method, place])
+  /*
+    Заявка менеджеру принята: её контакты больше негде и незачем хранить, а за этим
+    компьютером следующей может сесть другая (ревью, С-1). Стираем и черновик, и
+    поля в памяти: иначе запись выше вернула бы черновик от любой перемены, хотя бы
+    от смены страны. «Вернуться к оформлению» после этого ведёт к чистой форме, без
+    красных подсказок к полям, которых покупательница ещё не видела.
+    «Не знаем, дошла ли» сюда не попадает: там набранное ещё нужно.
+  */
+  const forgetBuyer = () => {
+    clearDraft(tabStore())
+    setName('')
+    setEmail('')
+    setPhone('')
+    setAddress('')
+    setComment('')
+    setPlace(emptyPlace(country))
+    setTouched({})
+    setSubmitted(false)
+    setQuiet({})
+  }
 
   // Список подсказок: открывает его набор текста или нажатие на поле;
   // закрывают Escape, уход фокуса из поля и списка, выбор и отправка формы.
@@ -1564,6 +1584,7 @@ export function CheckoutView({
                 email={email}
                 setEmail={setEmail}
                 promo={appliedPromo}
+                onAccepted={forgetBuyer}
               />
             )}
           </fieldset>
