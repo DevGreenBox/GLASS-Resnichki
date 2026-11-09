@@ -16,7 +16,7 @@ import {
   type PaymentFlag,
 } from '@/lib/checkout-pay'
 import { usePageRestore } from '@/lib/page-restore'
-import { doneLeadShown, orderSituation } from '@/lib/order-facts'
+import { doneLeadShown, orderCountryOf, orderSituation } from '@/lib/order-facts'
 import { NO_COUNTRY_OPTIONS, choiceShown, optionOfCurrency, optionsFor, type CountryOptions } from '@/lib/pay-options'
 import { paymentLine } from '@/components/site/PayOptionChoice'
 import { OrderCancelled } from '@/components/site/OrderCancelled'
@@ -42,7 +42,7 @@ import { SellerContacts } from '@/components/site/SellerContacts'
  * потом — «Проверить статус» вместо обещания «обновится сам». Правило —
  * lib/checkout-pay.
  *
- * Способы у кнопки — страны, с которой заказ оформлен (браузер помнит её
+ * Способы у кнопки — страны заказа (её отдаёт админка; нет — браузер помнит её
  * рядом с ключом). Онлайн-оплаты у этой страны нет (заказ тогда оформлен
  * «счётом») — ни повтора, ни «не удалось открыть»: «заказ сохранён, магазин
  * свяжется с вами».
@@ -163,12 +163,14 @@ export function DonePayment({
     setReload((n) => n + 1)
   })
 
-  // Страну читаем, когда заказ уже загружен: это происходит только в
-  // браузере, и разметка сервера с первой отрисовкой не разойдётся.
-  const pay = order ? providersFor(providers, orderCountry(number)) : null
+  // Страна — из заказа, а её нет — из этого браузера (`orderCountryOf`). Читаем,
+  // когда заказ уже загружен: это происходит только в браузере, и разметка
+  // сервера с первой отрисовкой не разойдётся.
+  const place = order ? orderCountryOf(order.country, orderCountry(number)) : null
+  const pay = order ? providersFor(providers, place) : null
   // Варианты оплаты той же страны (пачка 11). Оплату начинали — вариант её
   // валюты; нет — выбранный на оформлении (lib/orders-store).
-  const optList = order ? optionsFor(options, orderCountry(number)) : []
+  const optList = order ? optionsFor(options, place) : []
   const currentOption = order?.paymentProvider ? optionOfCurrency(optList, order.payment?.currency) : null
   // Заказ «счётом» (онлайн-оплаты у страны не было) — магазин свяжется сам.
   const contact = order ? shopContacts(order) : false

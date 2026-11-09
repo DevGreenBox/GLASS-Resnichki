@@ -14,6 +14,7 @@ import {
   doneLeadShown,
   headlineStatus,
   orderDeliveryOf,
+  orderCountryOf,
   orderFactsOf,
   orderSituation,
   payCellOf,
@@ -29,6 +30,30 @@ const order = (o: Partial<Order> = {}): Order => ({
   deliveryStatus: 'pending',
   delivery: { type: 'courier', city: 'Москва', track: null },
   ...o,
+})
+
+describe('страна заказа: из админки, иначе — из браузера (ревью второго круга, мелочь 2)', () => {
+  it('на границе — код ISO прописными', () => {
+    assert.equal(orderFactsOf({ country: 'GE' }).country, 'GE')
+    assert.equal(orderFactsOf({ country: ' kz ' }).country, 'KZ')
+  })
+  it('null и мусор — «страна не записана»', () => {
+    assert.equal(orderFactsOf({ country: null }).country, null)
+    assert.equal(orderFactsOf({ country: 'OTHER' }).country, null)
+    assert.equal(orderFactsOf({ country: 42 }).country, null)
+  })
+  it('поля нет — админка старее: и в заказе его нет', () => {
+    assert.equal('country' in orderFactsOf({}), false)
+  })
+  it('страна админки важнее браузера: письмо открыли на другом устройстве', () => {
+    assert.equal(orderCountryOf('GE', null), 'GE')
+    assert.equal(orderCountryOf('GE', 'KZ'), 'GE')
+  })
+  it('страны в заказе нет или админка старее — как раньше, страна из браузера', () => {
+    assert.equal(orderCountryOf(null, 'KZ'), 'KZ')
+    assert.equal(orderCountryOf(undefined, 'KZ'), 'KZ')
+    assert.equal(orderCountryOf(undefined, null), null)
+  })
 })
 
 describe('orderFactsOf — разбор добавочных полей на границе', () => {

@@ -21,7 +21,7 @@ import {
   waitFor,
 } from '@/lib/checkout-pay'
 import { usePageRestore } from '@/lib/page-restore'
-import { deliveryMethod, headlineStatus, orderSituation, payCellOf, trackView } from '@/lib/order-facts'
+import { deliveryMethod, headlineStatus, orderCountryOf, orderSituation, payCellOf, trackView } from '@/lib/order-facts'
 import { NO_COUNTRY_OPTIONS, choiceShown, optionOfCurrency, optionsFor, type CountryOptions } from '@/lib/pay-options'
 import { paymentLine } from '@/components/site/PayOptionChoice'
 import { OrderCancelled } from '@/components/site/OrderCancelled'
@@ -205,17 +205,18 @@ export function OrderStatusView({
     return () => ctrl.abort()
   }, [number, fromLink, pathname, router, attempt, lang])
 
-  // Способы — страны, с которой заказ оформляли в этом браузере; заказ из
-  // письма на другом устройстве — без страны (lib/checkout-pay, `providersFor`).
+  // Способы — страны заказа: из админки, а её нет — из этого браузера
+  // (`orderCountryOf`); нет и там — без страны (lib/checkout-pay, `providersFor`).
   // Читаем, когда заказ уже загружен: это бывает только в браузере.
-  const pay = state.kind === 'ok' ? providersFor(providers, orderCountry(number)) : null
+  const place = state.kind === 'ok' ? orderCountryOf(state.order.country, orderCountry(number)) : null
+  const pay = state.kind === 'ok' ? providersFor(providers, place) : null
   // Поздние деньги → проверка → статусы (lib/order-facts). Только открытый
   // заказ дальше разбирается по оплате: у закрытого и проверяемого ни
   // «Оплатить», ни опроса.
   const situation = state.kind === 'ok' ? orderSituation(state.order) : null
   // Варианты оплаты той же страны (пачка 11). Оплату начинали — вариант её
   // валюты; нет — выбранный на оформлении в этом браузере (lib/orders-store).
-  const optList = state.kind === 'ok' ? optionsFor(options, orderCountry(number)) : []
+  const optList = state.kind === 'ok' ? optionsFor(options, place) : []
   const currentOption =
     state.kind === 'ok' && state.order.paymentProvider ? optionOfCurrency(optList, state.order.payment?.currency) : null
   // Заказ «счётом» — онлайн-оплаты у него нет, магазин свяжется сам.

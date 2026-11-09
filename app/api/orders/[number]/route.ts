@@ -46,6 +46,8 @@ type AdmikOrderState = {
   latePayment?: unknown
   paymentUnderReview?: unknown
   cancelReason?: unknown
+  /** Страна заказа: код ISO или `null`; поля нет — админка старее (lib/order-facts). */
+  country?: unknown
   /**
    * Оплата в валюте (пачка 11, договор: «у оплаты — `currency`, `amount`»):
    * объект `payment` или плоские `paymentCurrency`, `paymentAmount`,

@@ -22,8 +22,10 @@
  * Ссылку отдаём браузеру, только если она `https:` (lib/checkout-pay,
  * `paymentUrl`); иная — как не выданная: `paymentError`.
  *
- * Страна покупателя уходит и в ссылку (`country` в `/payments/init`): способы
- * у каждой страны свои, и список на оформлении взят по ней же. Админка
+ * Страна покупателя уходит в заказ (`country` в `POST /orders`, админка
+ * возвращает её в `GET /orders/:number`) и в ссылку (`country` в
+ * `/payments/init`): способы у каждой страны свои, и список на оформлении взят
+ * по ней же. Админка
  * ответила стране пустым списком — онлайн-оплаты у неё нет: заказ создаётся
  * способом «счёт» (`invoice`, `orderPaymentMethod`), а ссылку не просим вовсе
  * (админка откажет 422). Не `card`: неоплаченный онлайн-заказ админка через
@@ -73,7 +75,7 @@ import { parseOption } from '@/lib/pay-options'
 import { itemsRefusal, parseItems } from '@/lib/checkout-items'
 import { slugFate } from '@/lib/catalog-snapshot'
 import { validEmail, validName, validPhone, type OrderCreated } from '@/lib/checkout'
-import { orderPaymentMethod, orderRefusal, paymentUrl, refusalField, refusalSlugs } from '@/lib/checkout-pay'
+import { orderPaymentMethod, orderRefusal, orderRequestBody, paymentUrl, refusalField, refusalSlugs } from '@/lib/checkout-pay'
 import { servedOnline } from '@/lib/checkout-delivery'
 import { DEFAULT_LOCALE, LOCALES } from '@/lib/i18n'
 import { staleRefused } from '@/lib/item-refs'
@@ -172,14 +174,7 @@ export async function POST(request: Request): Promise<Response> {
   const res = await admik<AdmikOrder>('/orders', {
     method: 'POST',
     headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {},
-    body: {
-      items: refs.lines,
-      customer,
-      delivery,
-      paymentMethod: method,
-      ...(promoCode ? { promoCode } : {}),
-      ...(comment ? { comment } : {}),
-    },
+    body: orderRequestBody({ items: refs.lines, customer, delivery, paymentMethod: method, promoCode, comment, country }),
   })
   if (!res.ok) {
     if (res.status === 422 || res.status === 409) {

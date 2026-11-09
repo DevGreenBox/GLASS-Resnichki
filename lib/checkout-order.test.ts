@@ -6,7 +6,7 @@
 
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { attemptCounts, orderFingerprint, renewIdempotencyKey, repeatNote } from './checkout-pay.ts'
+import { attemptCounts, orderFingerprint, orderRequestBody, renewIdempotencyKey, repeatNote } from './checkout-pay.ts'
 import { CONTENT } from './content.ts'
 import { LOCALES } from './i18n.ts'
 
@@ -19,6 +19,20 @@ const base = {
   country: 'RU',
 }
 const print = (patch: Partial<typeof base> = {}) => orderFingerprint({ ...base, ...patch })
+
+describe('orderRequestBody: тело POST /orders админки', () => {
+  const args = { items: [{ productId: 'p' }], customer: base.customer, delivery: base.delivery, paymentMethod: 'card', country: 'KZ' }
+  it('страна уходит в заказ: без неё страница заказа на другом устройстве её не знает', () => {
+    assert.equal(orderRequestBody(args).country, 'KZ')
+  })
+  it('пустых промокода и комментария в теле нет', () => {
+    const body = orderRequestBody(args)
+    assert.equal('promoCode' in body, false)
+    assert.equal('comment' in body, false)
+    assert.equal(orderRequestBody({ ...args, promoCode: 'X', comment: 'Y' }).promoCode, 'X')
+    assert.equal(orderRequestBody({ ...args, promoCode: 'X', comment: 'Y' }).comment, 'Y')
+  })
+})
 
 describe('orderFingerprint: что считается другим заказом', () => {
   it('тот же заказ — тот же отпечаток, пробелы по краям не в счёт (их обрежет ручка)', () => {

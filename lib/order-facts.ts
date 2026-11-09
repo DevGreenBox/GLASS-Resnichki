@@ -38,7 +38,7 @@
  */
 
 import type { OrderState } from './checkout'
-import { cancelKind, paymentCell } from './checkout-pay.ts'
+import { cancelKind, paymentCell, paymentCountry } from './checkout-pay.ts'
 
 /** Деньги пришли за уже закрытый заказ — и что с ними решил магазин. */
 export const LATE_PAYMENTS = ['refund_pending', 'refunded', 'kept'] as const
@@ -59,6 +59,11 @@ export type OrderFacts = {
    * — админка старее 10а: витрина судит, как раньше, по способу оплаты.
    */
   cancelReason?: CancelReason | null
+  /**
+   * Страна заказа, код ISO (ревью второго круга, мелочь 2); `null` — не записана.
+   * Поля нет — админка старее: страну помнит только браузер (`orderCountryOf`).
+   */
+  country?: string | null
 }
 
 export type OrderDelivery = OrderState['delivery']
@@ -79,7 +84,18 @@ export function orderFactsOf(raw: Record<string, unknown>): OrderFacts {
     latePayment: oneOf(LATE_PAYMENTS, raw.latePayment),
     paymentUnderReview: raw.paymentUnderReview === true,
     ...('cancelReason' in raw ? { cancelReason: oneOf(CANCEL_REASONS, raw.cancelReason) } : {}),
+    ...('country' in raw ? { country: paymentCountry(raw.country) ?? null } : {}),
   }
+}
+
+/**
+ * Страна заказа для способов и вариантов оплаты: записанная в заказе, а её нет
+ * (не записана или админка старее) — та, что помнит этот браузер (`saved`,
+ * lib/orders-store). Страна из заказа важнее: письмо открыли на другом
+ * устройстве, а менеджер выдавал ссылку с учётом этой страны.
+ */
+export function orderCountryOf(country: string | null | undefined, saved: string | null): string | null {
+  return country || saved
 }
 
 /**

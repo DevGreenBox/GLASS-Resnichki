@@ -562,6 +562,25 @@ export function paymentInitRequest(
 }
 
 /**
+ * Тело заказа для `POST /orders` админки. `country` — та же страна, по которой
+ * взят список способов: админка хранит её в заказе (docs/21 §2, №40) и отдаёт в
+ * `GET /orders/:number`, и страница заказа знает её на любом устройстве, а не
+ * только в браузере, где заказ оформляли. Админка старее поле отбрасывает.
+ */
+export function orderRequestBody<I, C, D, M extends string>(args: {
+  items: I
+  customer: C
+  delivery: D
+  paymentMethod: M
+  promoCode?: string
+  comment?: string
+  country: string
+}): { items: I; customer: C; delivery: D; paymentMethod: M; country: string; promoCode?: string; comment?: string } {
+  const { promoCode, comment, ...rest } = args
+  return { ...rest, ...(promoCode ? { promoCode } : {}), ...(comment ? { comment } : {}) }
+}
+
+/**
  * Ссылка на оплату из ответа админки → адрес, куда можно увести покупателя,
  * или `null`.
  *
