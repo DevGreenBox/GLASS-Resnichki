@@ -6,7 +6,7 @@
 
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { UNSET, dropBlanks, isSet, lineName, productLd, variantLabel, type Product } from './catalog.ts'
+import { UNSET, dropBlanks, isSet, knownValues, lineName, productLd, variantLabel, type Product } from './catalog.ts'
 
 const product = (over: Partial<Product> = {}): Product => ({
   id: 'dune-cocoa',
@@ -31,6 +31,27 @@ describe('isSet: указано ли значение длины или изги
   it('значение — указано', () => {
     assert.equal(isSet('C'), true)
     assert.equal(isSet('микс 8–14 мм'), true)
+  })
+})
+
+describe('knownValues: значения фильтра из адреса — только те, что есть в каталоге (З-4)', () => {
+  const options = ['микс 8–14 мм', 'микс 10–14 мм']
+
+  it('старая ссылка с длинами, которых нет в продаже: остаётся то, что есть', () => {
+    assert.deepEqual(knownValues('микс 8–14 мм,микс 8–13 мм,микс 10–18 мм', options), ['микс 8–14 мм'])
+  })
+
+  it('ни одной существующей — фильтра нет, а не «Ничего не нашлось»', () => {
+    assert.deepEqual(knownValues('8 мм,11 мм', options), [])
+  })
+
+  it('пусто и нет параметра — пусто', () => {
+    assert.deepEqual(knownValues('', options), [])
+    assert.deepEqual(knownValues(null, options), [])
+  })
+
+  it('порядок — как в адресе, повторов нет', () => {
+    assert.deepEqual(knownValues('микс 10–14 мм,микс 8–14 мм,микс 10–14 мм', options), ['микс 10–14 мм', 'микс 8–14 мм'])
   })
 })
 

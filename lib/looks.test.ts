@@ -6,7 +6,7 @@
 
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { LOOKS, lookCount, lookQuery, visibleLooks } from './looks.ts'
+import { LOOKS, lookCount, lookLengths, lookQuery, visibleLooks } from './looks.ts'
 import { COLLECTION_SLUGS, pickBySlugs, type Product } from './catalog.ts'
 
 const product = (
@@ -60,7 +60,7 @@ describe('visibleLooks: образы, под которые в каталоге 
 
   it('каждая показанная ссылка находит в каталоге ровно столько, сколько обещано', () => {
     for (const s of visibleLooks(NOW)) {
-      const found = catalogFinds(NOW, lookQuery(s.look))
+      const found = catalogFinds(NOW, lookQuery(NOW, s.look))
       assert.ok(found > 0, `образ ${s.index}`)
       assert.equal(found, s.count, `образ ${s.index}`)
     }
@@ -93,6 +93,33 @@ describe('visibleLooks: образы, под которые в каталоге 
       visibleLooks(old).map((s) => s.index),
       [0, 2, 3],
     )
+  })
+})
+
+describe('lookQuery: в адресе и плашках только длины, которые есть в продаже (З-4)', () => {
+  const lengthsOf = (q: URLSearchParams) => (q.get('length') ?? '').split(',').filter(Boolean)
+
+  it('WISPY на нынешнем каталоге — одна «микс 8–14 мм», без 8–13, 11–14, 8–16 и 10–18', () => {
+    assert.deepEqual(lengthsOf(lookQuery(NOW, LOOKS[1])), ['микс 8–14 мм'])
+    assert.deepEqual(lookLengths(NOW, LOOKS[1]), ['микс 8–14 мм'])
+  })
+
+  it('VOLUME — только «микс 10–14 мм», ленты в продаже нет', () => {
+    assert.deepEqual(lengthsOf(lookQuery(NOW, LOOKS[3])), ['микс 10–14 мм'])
+  })
+
+  it('вернулась длина из образа — вернулась и в адрес, порядок — образа', () => {
+    const back = [...NOW, product('mix-8-13', ['микс 8–13 мм'])]
+    assert.deepEqual(lengthsOf(lookQuery(back, LOOKS[1])), ['микс 8–14 мм', 'микс 8–13 мм'])
+  })
+
+  it('длина у ухода в адрес ресничного образа не попадает: сетка её бы не нашла', () => {
+    const odd = product('odd-care', ['микс 8–13 мм'], { category: 'care' })
+    assert.deepEqual(lookLengths([...NOW, odd], LOOKS[1]), ['микс 8–14 мм'])
+  })
+
+  it('категория остаётся в адресе', () => {
+    assert.equal(lookQuery(NOW, LOOKS[1]).get('category'), 'lashes')
   })
 })
 

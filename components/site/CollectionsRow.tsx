@@ -44,7 +44,7 @@ export function CollectionsRow({ lang, products }: { lang: Locale; products: Pro
                     остаётся на том же экране, и выбор коллекции выглядит
                     нажатием, которое ничего не сделало. */}
                 <AnchorLink
-                  href={`/${lang}/catalog?${lookQuery(source)}#catalog`}
+                  href={`/${lang}/catalog?${lookQuery(products, source)}#catalog`}
                   targetId="catalog"
                   className="group block"
                 >

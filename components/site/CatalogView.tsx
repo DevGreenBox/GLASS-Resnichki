@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { CONTENT } from '@/lib/content'
 import { plural, rateMult, type Locale, formatLength } from '@/lib/i18n'
-import { CATEGORIES, type Variant } from '@/lib/catalog'
+import { CATEGORIES, knownValues, type Variant } from '@/lib/catalog'
 import { useCatalog } from '@/components/CatalogProvider'
 import { useStore } from '@/components/StoreProvider'
 import { ProductCard } from '@/components/site/ProductCard'
@@ -90,8 +90,10 @@ export function CatalogView({ lang }: { lang: Locale }) {
 
   /* ─── Чтение состояния из URL ─────────────────────────────────────────── */
   const category = sp.get('category') ?? 'all'
-  const lengths = (sp.get('length') ?? '').split(',').filter(Boolean)
-  const curls = (sp.get('curl') ?? '').split(',').filter(Boolean)
+  /* Адрес живёт дольше ассортимента: длины и изгибы, которых в каталоге уже нет
+     (старая ссылка, закладка), не становятся ни плашкой, ни условием отбора. */
+  const lengths = knownValues(sp.get('length'), lengthOptions)
+  const curls = knownValues(sp.get('curl'), curlOptions)
   const onlyStock = sp.get('stock') === '1'
   const pmin = Number(sp.get('pmin')) || 0
   const pmax = Number(sp.get('pmax')) || 0

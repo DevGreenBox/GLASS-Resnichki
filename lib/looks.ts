@@ -41,9 +41,24 @@ export const LOOKS: Look[] = [
   },
 ]
 
+/**
+ * Длины образа, которые есть в продаже прямо сейчас.
+ *
+ * В `LOOKS` записан весь набор длин, под который образ задуман, включая те, что
+ * сняты с продажи. Плашки каталога рисуются из адреса, поэтому WISPY показывал
+ * «микс 8–13», «8–16» и «10–18 мм», которых в каталоге нет (З-4), а адрес был
+ * длинным и нечитаемым. Решает живой каталог, как и в `visibleLooks`.
+ */
+export function lookLengths(products: Product[], look: Look): string[] {
+  const onSale = new Set(
+    products.filter((p) => p.category === 'lashes').flatMap((p) => p.variants.map((v) => v.length)),
+  )
+  return look.length.filter((l) => onSale.has(l))
+}
+
 /** Параметры каталога для образа. Те же ключи, что читает CatalogView. */
-export function lookQuery(look: Look): URLSearchParams {
-  return new URLSearchParams({ category: 'lashes', length: look.length.join(',') })
+export function lookQuery(products: Product[], look: Look): URLSearchParams {
+  return new URLSearchParams({ category: 'lashes', length: lookLengths(products, look).join(',') })
 }
 
 /**

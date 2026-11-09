@@ -141,7 +141,7 @@ export function LooksBlock({ lang, products }: { lang: Locale; products: Product
               if (!look) return null
               return (
                 <li key={look.name} className="sm:col-span-6 lg:col-span-3">
-                  <Link href={`/${lang}/catalog?${lookQuery(source)}`} className="group block">
+                  <Link href={`/${lang}/catalog?${lookQuery(products, source)}`} className="group block">
                     {/* Квадрат, а не 3/4: съёмка квадратная, и в вертикальной
                         плитке упаковку срезало по бокам. */}
                     <span className="tile rise block aspect-square">
