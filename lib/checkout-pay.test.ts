@@ -7,6 +7,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  payHelpOpen,
   RETRY_AFTER_MAX,
   FAST_POLLS,
   SLOW_POLL_MS,
@@ -902,5 +903,14 @@ describe('statusText: статус заказа на языке витрины �
   it('код вроде constructor — не ключ словаря, а незнакомый код', () => {
     assert.equal(statusText(CONTENT.ru.checkout.status.codes.order, 'constructor', 'Подпись'), 'Подпись')
     assert.equal(statusText(CONTENT.ru.checkout.status.codes.order, 'toString', ''), 'toString')
+  })
+})
+
+describe('payHelpOpen: «Не получается оплатить?» раскрыто сразу (поиск тупиков 09.11)', () => {
+  it('оплата не прошла, не открылась или банк молчит — контакты сразу на виду', () => {
+    for (const text of ['failed', 'notOpened', 'stale']) assert.equal(payHelpOpen(text), true, text)
+  })
+  it('заказ спокойно ждёт оплаты — свёрнуто: одна строка под кнопкой', () => {
+    for (const text of ['unpaid', 'returned', 'pendingLong']) assert.equal(payHelpOpen(text), false, text)
   })
 })

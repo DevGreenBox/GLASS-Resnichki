@@ -9,6 +9,7 @@ import { NO_COUNTRY_PROVIDERS, isPayable, type CountryProviders, type OrderState
 import {
   FAST_POLLS,
   donePayView,
+  payHelpOpen,
   payTextShown,
   pollStep,
   providersFor,
@@ -267,6 +268,7 @@ export function DonePayment({
           current={order.paymentProvider ?? null}
           lock={view.lock}
           refused={view.text === 'failed'}
+          helpOpen={payHelpOpen(view.text)}
           contacts={contacts}
           onError={setButtonSays}
           label={view.text === 'notOpened' ? CONTENT[lang].checkout.status.retry : undefined}
@@ -282,6 +284,9 @@ export function DonePayment({
           }}
           onReview={() => setReload((n) => n + 1)}
         />
+      ) : view.text === 'unavailable' ? (
+        // Онлайн-оплаты нет: «магазин свяжется» — и путь написать самой, не дожидаясь.
+        <SellerContacts lang={lang} contacts={contacts ?? { phone: null, email: null }} />
       ) : null}
     </div>
   )

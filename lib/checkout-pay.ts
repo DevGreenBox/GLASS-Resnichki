@@ -814,6 +814,16 @@ export function payTextShown(text: string, buttonSays: boolean): boolean {
   return !(buttonSays && (text === 'failed' || text === 'notOpened'))
 }
 
+/**
+ * «Не получается оплатить? Напишите менеджеру» под кнопкой: раскрыто сразу,
+ * когда оплата не прошла, не открылась или банк молчит (текст и зовёт написать
+ * — контакты должны быть рядом, а не в подвале). Заказ спокойно ждёт оплаты —
+ * свёрнуто, одной строкой. Сообщение у самой кнопки раскрывает его тоже.
+ */
+export function payHelpOpen(text: string): boolean {
+  return text === 'failed' || text === 'notOpened' || text === 'stale'
+}
+
 /* ─── Страница заказа ──────────────────────────────────────────────────── */
 
 /**

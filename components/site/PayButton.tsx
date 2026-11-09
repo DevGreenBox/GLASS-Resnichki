@@ -101,6 +101,7 @@ export function PayButton({
   amount,
   country,
   refused = false,
+  helpOpen = false,
   contacts,
   onError,
   options = NO_OPTIONS,
@@ -128,10 +129,12 @@ export function PayButton({
   amount?: string
   /** Банк только что отказал: отметить другой способ, если он есть. */
   refused?: boolean
+  /** Контакты менеджера под кнопкой — раскрыть сразу (`payHelpOpen`). */
+  helpOpen?: boolean
   /**
    * Контакты магазина — для «оплата проверяется, свяжитесь с магазином» и под
-   * «сменить способ можно через N мин»: той, у кого карты в этой валюте нет,
-   * ждать не обязательно (С-4 сквозной проверки).
+   * кнопкой: той, у кого карты в этой валюте нет или оплата не проходит, ждать
+   * и повторять не обязательно (С-4 сквозной проверки, поиск тупиков 09.11).
    */
   contacts?: ShopContacts
   /** Своё сообщение у кнопки появилось или ушло — родитель уберёт свою тревогу. */
@@ -338,9 +341,21 @@ export function PayButton({
           {error}
         </p>
       ) : null}
-      {/* Сменить вариант пока нельзя (busy) — объяснение выше и живой человек
-          рядом: подождать не обязательно, можно договориться с менеджером. */}
-      {error && held && contacts ? <SellerContacts lang={lang} contacts={contacts} className="mt-4" /> : null}
+      {/* Живой человек — у кнопки, а не в подвале: карты этой валюты нет, ссылка
+          не открывается, банк отказывает снова — «напишите нам» должно вести
+          куда-то прямо здесь (раньше контакты были только у `busy`). Спокойно
+          ждём оплату — одной строкой, сообщение или `helpOpen` — раскрыто. */}
+      {contacts ? (
+        <details className="mt-6 max-w-xl" open={helpOpen || Boolean(error)}>
+          <summary className="lnk tap t-label cursor-pointer">{p.help}</summary>
+          <SellerContacts
+            lang={lang}
+            contacts={contacts}
+            subject={`${CONTENT[lang].checkout.status.title} ${number}`}
+            className="mt-4"
+          />
+        </details>
+      ) : null}
     </div>
   )
 }

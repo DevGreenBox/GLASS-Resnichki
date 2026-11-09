@@ -12,6 +12,7 @@ import { NO_COUNTRY_PROVIDERS, isApiError, isPayable } from '@/lib/checkout'
 import {
   FAST_POLLS,
   orderPayNote,
+  payHelpOpen,
   paymentFlag,
   pollStep,
   providersFor,
@@ -488,7 +489,13 @@ export function OrderStatusView({
                     {t.checkout.pay.check}
                   </button>
                 ) : null}
-                {note.text === 'unavailable' ? null : (
+                {note.text === 'unavailable' ? (
+                  // Онлайн-оплаты нет: «магазин свяжется» — и путь написать самой,
+                  // не дожидаясь. У «по договорённости» контакты уже есть выше.
+                  method === 'arranged' ? null : (
+                    <SellerContacts lang={lang} contacts={contacts ?? { phone: null, email: null }} />
+                  )
+                ) : (
                   <PayButton
                     lang={lang}
                     number={number}
@@ -497,6 +504,7 @@ export function OrderStatusView({
                     current={state.order.paymentProvider ?? null}
                     lock={note.lock}
                     refused={note.text === 'failed'}
+                    helpOpen={payHelpOpen(note.text)}
                     contacts={contacts}
                     // Цены на витрине не в рублях — кнопка называет сумму списания.
                     amount={approx && total ? total.charge : undefined}

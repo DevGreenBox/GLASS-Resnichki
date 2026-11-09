@@ -774,6 +774,8 @@ type Dict = {
       stale: string
       /** Кнопка «Проверить статус» — перечитать заказ и снова ждать банк. */
       check: string
+      /** Под кнопкой «Оплатить»: нечем платить или оплата не проходит — к живому человеку. */
+      help: string
       /**
        * Онлайн-оплаты у страны заказа нет — вместо кнопки «Оплатить».
        * Текст из контракта админки (docs/21 §4).
@@ -1408,6 +1410,7 @@ const ru: Dict = {
       stale:
         'Заказ ждёт оплаты: подтверждения от банка пока нет. Если деньги уже списались — не платите повторно: проверьте статус ещё раз или напишите нам, заказ сохранён.',
       check: 'Проверить статус',
+      help: 'Не получается оплатить? Напишите менеджеру',
       unavailable: 'Онлайн-оплата сейчас недоступна, заказ сохранён — магазин свяжется с вами.',
       method: 'Способ оплаты',
       cancelled: 'Заказ отменён: оплата не поступила.',
@@ -2000,6 +2003,7 @@ const en: Dict = {
       stale:
         'The order is awaiting payment: the bank has not confirmed anything yet. If the money was already charged, do not pay again — check the status again or write to us, your order is saved.',
       check: 'Check status',
+      help: 'Can’t pay? Message our manager',
       unavailable: 'Online payment is not available right now. Your order is saved — the shop will contact you.',
       method: 'Payment method',
       cancelled: 'The order was cancelled: the payment did not arrive.',
@@ -2594,6 +2598,7 @@ const ar: Dict = {
       stale:
         'الطلب بانتظار الدفع: لم يصلنا تأكيد من البنك بعد. إذا خُصم المبلغ بالفعل فلا تدفعي مرة أخرى — تحقّقي من الحالة مرة أخرى أو راسلينا، طلبكِ محفوظ.',
       check: 'تحقّقي من الحالة',
+      help: 'تعذّر عليكِ الدفع؟ راسلي المدير',
       unavailable: 'الدفع الإلكتروني غير متاح الآن. طلبكِ محفوظ — سيتواصل معكِ المتجر.',
       method: 'طريقة الدفع',
       cancelled: 'أُلغي الطلب: لم يصل الدفع.',
