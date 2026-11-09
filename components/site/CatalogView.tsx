@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
-import { usePathname, useRouter, useSearchParams } from 'next/navigation'
+import { usePathname, useSearchParams } from 'next/navigation'
 import { CONTENT } from '@/lib/content'
 import { plural, rateMult, type Locale, formatCurl, formatLength } from '@/lib/i18n'
 import { CATEGORIES, curlsOf, knownValues, type Variant } from '@/lib/catalog'
@@ -21,8 +21,20 @@ import { searchProducts, matchProduct } from '@/lib/search'
  * Всё состояние живёт в query-параметрах, а не в useState: ссылка на
  * «ресницы, изгиб D, в наличии, сначала дешевле» должна открываться у другого
  * человека такой же. Отсюда одно правило на весь файл — читаем из URL,
- * пишем router.replace (не push, чтобы кнопка «назад» не разбирала историю
- * по одному чекбоксу).
+ * пишем `history.replaceState` (не push, чтобы кнопка «назад» не разбирала
+ * историю по одному чекбоксу).
+ *
+ * Не `router.replace`, и это не вкус (З-5). Каталог уже на клиенте, сервер для
+ * отбора не нужен, а переход через маршрутизатор — это RSC-запрос на каждую
+ * галочку:
+ *   • пока он идёт, галочка стоит на старом месте, нажатие выглядит потерянным;
+ *   • второе нажатие раньше ответа на первое Next 16.4 считает расхождением
+ *     деревьев, а второе расхождение подряд — поводом к полной перезагрузке
+ *     (`dispatchRetryDueToTreeMismatch`): панель закрывалась, страница мигала;
+ *   • на 16.2 кэш ISR запоминал фильтр запроса, с которого перерисовался, и
+ *     переход на этот фильтр не делал ничего (`__PAGE__?{…}`, адрес не менялся).
+ * `replaceState` Next подхватывает сам: `useSearchParams` получает новый адрес
+ * без сети (документация, раздел Native History API; app-router.js).
  *
  * Фильтр — панель, а не колонка, и на всех экранах одинаково. Колонка
  * занимала 15rem слева от сетки на десктопе: это колонка каталога, отданная
@@ -58,7 +70,6 @@ function Cross() {
 
 export function CatalogView({ lang }: { lang: Locale }) {
   const t = CONTENT[lang]
-  const router = useRouter()
   const pathname = usePathname()
   const sp = useSearchParams()
   const qs = sp.toString()
@@ -100,14 +111,16 @@ export function CatalogView({ lang }: { lang: Locale }) {
     ? (sortParam as Sort)
     : 'popular'
 
+  /* Отправная точка — сам адрес, а не строка запроса из отрисовки: нажатие,
+     пришедшее раньше следующей отрисовки, иначе стирало бы предыдущее. */
   const push = useCallback(
     (mutate: (p: URLSearchParams) => void) => {
-      const p = new URLSearchParams(qs)
+      const p = new URLSearchParams(window.location.search)
       mutate(p)
       const next = p.toString()
-      router.replace(next ? `${pathname}?${next}` : pathname, { scroll: false })
+      window.history.replaceState(null, '', next ? `${pathname}?${next}` : pathname)
     },
-    [qs, pathname, router],
+    [pathname],
   )
 
   const setParam = useCallback(
@@ -119,11 +132,13 @@ export function CatalogView({ lang }: { lang: Locale }) {
     [push],
   )
 
-  const toggle = (key: string, value: string, current: string[]) =>
-    setParam(
-      key,
-      (current.includes(value) ? current.filter((v) => v !== value) : [...current, value]).join(','),
-    )
+  const toggle = (key: 'length' | 'curl', value: string) =>
+    push((p) => {
+      const current = knownValues(p.get(key), key === 'length' ? lengthOptions : curlOptions)
+      const next = current.includes(value) ? current.filter((v) => v !== value) : [...current, value]
+      if (next.length > 0) p.set(key, next.join(','))
+      else p.delete(key)
+    })
 
   /* ─── Поиск с задержкой ───────────────────────────────────────────────
      Поле держит свой текст, в URL он уходит через 250 мс после последней
@@ -152,7 +167,7 @@ export function CatalogView({ lang }: { lang: Locale }) {
   const reset = () => {
     committed.current = ''
     setTerm('')
-    router.replace(pathname, { scroll: false })
+    window.history.replaceState(null, '', pathname)
   }
 
   /* Не больше шести строк — дальше это уже сетка ниже, а не подсказка. */
@@ -225,12 +240,12 @@ export function CatalogView({ lang }: { lang: Locale }) {
     ...lengths.map((l) => ({
       key: `length-${l}`,
       label: formatLength(l, lang),
-      drop: () => toggle('length', l, lengths),
+      drop: () => toggle('length', l),
     })),
     ...curls.map((c) => ({
       key: `curl-${c}`,
       label: formatCurl(c, lang),
-      drop: () => toggle('curl', c, curls),
+      drop: () => toggle('curl', c),
     })),
     ...(onlyStock
       ? [{ key: 'stock', label: t.catalog.inStock, drop: () => setParam('stock', '') }]
@@ -277,7 +292,7 @@ export function CatalogView({ lang }: { lang: Locale }) {
               type="button"
               className="chip"
               aria-pressed={lengths.includes(l)}
-              onClick={() => toggle('length', l, lengths)}
+              onClick={() => toggle('length', l)}
             >
               {formatLength(l, lang)}
             </button>
@@ -296,7 +311,7 @@ export function CatalogView({ lang }: { lang: Locale }) {
               type="button"
               className="chip"
               aria-pressed={curls.includes(c)}
-              onClick={() => toggle('curl', c, curls)}
+              onClick={() => toggle('curl', c)}
             >
               {c}
             </button>

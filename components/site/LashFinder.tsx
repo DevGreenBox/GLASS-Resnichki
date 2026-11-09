@@ -104,8 +104,9 @@ export function LashFinder({
 
     /* Замена, а не новая запись в истории: подбор — это уточнение текущего
        экрана, и кнопка «назад» должна вернуть на страницу до каталога, а не
-       отматывать по одному нажатию на чип. */
-    router.replace(`${pathname}?${q}`, { scroll: false });
+       отматывать по одному нажатию на чип. Без маршрутизатора: каталог уже на
+       клиенте, почему — в шапке CatalogView (З-5). */
+    window.history.replaceState(null, "", `${pathname}?${q}`);
     document
       .getElementById("catalog")
       ?.scrollIntoView({ behavior: "smooth", block: "start" });

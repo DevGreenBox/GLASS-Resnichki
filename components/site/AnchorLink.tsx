@@ -17,6 +17,12 @@ import type { ReactNode } from 'react'
  * Цель ищется в момент нажатия, а не заранее: сетка уже стоит на странице,
  * меняется только её содержимое, поэтому ждать перехода незачем — прокрутка
  * и пересборка сетки идут одновременно.
+ *
+ * На той же странице (раздел или образ в каталоге) сервер не нужен: сетка
+ * отбирает на клиенте, а `pushState` Next подхватывает сам. Переход через
+ * маршрутизатор — это RSC-запрос, и при двух быстрых нажатиях страница
+ * перезагружалась (З-5, шапка CatalogView). Назад кнопка «назад» по-прежнему
+ * возвращает раздел за разделом. Ctrl-нажатие и средняя кнопка — дело браузера.
  */
 export function AnchorLink({
   href,
@@ -36,7 +42,15 @@ export function AnchorLink({
       href={href}
       scroll={false}
       className={className}
-      onClick={() => {
+      onClick={(e) => {
+        const plain = e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey
+        const to = new URL(href, window.location.href)
+        if (plain && to.pathname === window.location.pathname) {
+          e.preventDefault()
+          // Тот же адрес повторно — без новой записи: «назад» не должна стоять на месте.
+          if (to.href === window.location.href) window.history.replaceState(null, '', href)
+          else window.history.pushState(null, '', href)
+        }
         const el = document.getElementById(targetId)
         if (!el) return
         // Значение поведения задаётся явно, поэтому CSS-правило для тех, кто
