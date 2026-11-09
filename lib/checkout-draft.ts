@@ -84,3 +84,48 @@ export function clearDraft(store: DraftStore | null): void {
     /* Некуда и незачем сообщать: черновик и так недоступен. */
   }
 }
+
+/*
+  Ключ заказа (`Idempotency-Key`) рядом с черновиком (финальный обход, С-1). Обновила
+  страницу, пока идёт «Отправляем…»: ключ был только в памяти, и повторное нажатие
+  создавало второй заказ, два письма и два резерва. Теперь он лежит здесь с составом
+  корзины: тот же состав — тот же ключ, и админка вернёт уже созданный заказ. Состав
+  другой — ключа нет: под старым пришёл бы старый заказ. Заказ подтверждён или заявка
+  менеджеру принята — стирается. `prints` — отпечатки прежних попыток для `repeatNote`,
+  в них контакты, поэтому живут и стираются вместе с черновиком.
+*/
+const ORDER_KEY = 'glass.checkout.key'
+
+export type OrderKey = { key: string; bind: string; prints: string[] }
+
+export function orderKeyBind(items: readonly { slug: string; sku: string; qty: number }[]): string {
+  return JSON.stringify(items.map((i) => [i.slug, i.sku, i.qty]))
+}
+
+export function readOrderKey(store: DraftStore | null, bind: string): OrderKey | null {
+  try {
+    const raw: unknown = JSON.parse(store?.getItem(ORDER_KEY) ?? 'null')
+    if (typeof raw !== 'object' || raw === null) return null
+    const { key, bind: saved, prints } = raw as Record<string, unknown>
+    if (typeof key !== 'string' || !key || saved !== bind) return null
+    return { key, bind, prints: Array.isArray(prints) ? prints.filter((p) => typeof p === 'string') : [] }
+  } catch {
+    return null
+  }
+}
+
+export function writeOrderKey(store: DraftStore | null, value: OrderKey): void {
+  try {
+    store?.setItem(ORDER_KEY, JSON.stringify(value))
+  } catch {
+    /* Хранилище запрещено или переполнено: ключ остаётся в памяти, как раньше. */
+  }
+}
+
+export function clearOrderKey(store: DraftStore | null): void {
+  try {
+    store?.removeItem(ORDER_KEY)
+  } catch {
+    /* Некуда и незачем сообщать. */
+  }
+}

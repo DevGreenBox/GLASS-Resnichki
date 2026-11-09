@@ -32,7 +32,7 @@ import { ManagerOrderForm } from '@/components/site/ManagerOrderForm'
 import { SellerContacts } from '@/components/site/SellerContacts'
 import { MANAGER_ORDER_UI } from '@/lib/manager-order'
 import { saveOrder } from '@/lib/orders-store'
-import { clearDraft, readDraft, writeDraft } from '@/lib/checkout-draft'
+import { clearDraft, clearOrderKey, orderKeyBind, readDraft, readOrderKey, writeDraft, writeOrderKey } from '@/lib/checkout-draft'
 import {
   NO_COUNTRY_OPTIONS,
   choiceShown,
@@ -335,6 +335,7 @@ export function CheckoutView({
   */
   const forgetBuyer = () => {
     clearDraft(tabStore())
+    clearOrderKey(tabStore())
     setName('')
     setEmail('')
     setPhone('')
@@ -533,7 +534,9 @@ export function CheckoutView({
    * попадает, поэтому серверная и браузерная отрисовки могут считать его
    * каждая своё — расхождения в разметке это не создаёт. `randomUUID` есть не
    * во всех браузерах, и без проверки оформление падало целиком (аудит B-15):
-   * запасной путь — в `newIdempotencyKey`.
+   * запасной путь — в `newIdempotencyKey`. Перезагрузку посреди отправки ключ
+   * переживает: при нажатии берётся сохранённый для этого состава корзины
+   * (lib/checkout-draft, `readOrderKey`).
    */
   const [idempotencyKey, setIdempotencyKey] = useState(() => newIdempotencyKey())
   /**
@@ -939,15 +942,22 @@ export function CheckoutView({
     if (!fresh || !choice || blocked) return
 
     setSending(true)
+    // Прошлая попытка могла оборваться перезагрузкой и всё же создать заказ: тот же
+    // состав корзины — её ключ и её отпечатки, а не новый заказ (финальный обход, С-1).
+    const bind = orderKeyBind(items)
+    const kept = readOrderKey(tabStore(), bind)
+    const orderKey = kept?.key ?? idempotencyKey
     // С чем уходили прежние попытки под этим ключом — сверяется с повтором.
-    const earlierPrints = keyPrints
+    const earlierPrints = kept && kept.key !== idempotencyKey ? kept.prints : keyPrints
+    setIdempotencyKey(orderKey)
     setKeyPrints([...earlierPrints, orderPrint])
+    writeOrderKey(tabStore(), { key: orderKey, bind, prints: [...earlierPrints, orderPrint] })
     try {
       const res = await fetch('/api/checkout/order', {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
-          ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
+          ...(orderKey ? { 'Idempotency-Key': orderKey } : {}),
         },
         body: JSON.stringify({
           items,
@@ -973,6 +983,7 @@ export function CheckoutView({
         if (renewIdempotencyKey(res.status, payload)) {
           setIdempotencyKey(newIdempotencyKey())
           setKeyPrints([])
+          clearOrderKey(tabStore())
         } else if (!attemptCounts(res.status)) {
           // Отказ лимитом заказа не создавал — в попытки под ключом не идёт (М-7).
           setKeyPrints(earlierPrints)
@@ -998,6 +1009,7 @@ export function CheckoutView({
       // Вариант оплаты — тоже: «Оплатить заново» начнёт с него, если ссылку не выдали.
       saveOrder(order.number, order.accessToken, country, lang, chooseOption ? optionId : undefined)
       clearDraft(tabStore())
+      clearOrderKey(tabStore())
       setPlaced(order.number)
       // Из корзины уходит то, что ушло в заказ (пачка 9а+): строка, которой
       // в заказе не было, осталась бы потерянной вместе с ним.
