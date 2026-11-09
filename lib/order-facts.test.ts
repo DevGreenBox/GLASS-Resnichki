@@ -11,6 +11,7 @@ import {
   CDEK_TRACK_URL,
   closedOffers,
   deliveryMethod,
+  deliveryStatusShown,
   deliveryTrouble,
   doneLeadShown,
   headlineStatus,
@@ -344,6 +345,48 @@ describe('deliveryMethod — способ доставки словами вит
     assert.equal(deliveryMethod({ type: 'pickup' }), 'pickup')
     assert.equal(deliveryMethod({ type: 'drone' }), null)
     assert.equal(deliveryMethod({ type: '' }), null)
+  })
+})
+
+describe('deliveryStatusShown — ячейка «Доставка» там, где статусу есть что сказать (С-4 ревью админки)', () => {
+  const pickup = { type: 'pickup', city: null, track: null }
+  const arranged = { type: 'courier', city: 'Москва', track: null, arranged: true }
+
+  it('самовывоз: посылки нет, статус доставки не ведут — ячейки нет ни до, ни после выдачи', () => {
+    for (const status of ['new', 'paid', 'shipped', 'delivered', 'completed']) {
+      assert.equal(deliveryStatusShown(order({ status, delivery: pickup })), false, status)
+    }
+    // Статус кто-то сдвинул руками — посылки всё равно нет, а беду скажет `deliveryTrouble`.
+    assert.equal(deliveryStatusShown(order({ status: 'completed', deliveryStatus: 'delivered', delivery: pickup })), false)
+  })
+
+  it('по договорённости: накладной нет, и «Ожидает» стояло бы вечно; менеджер сдвинул статус — он виден', () => {
+    assert.equal(deliveryStatusShown(order({ status: 'paid', delivery: arranged })), false)
+    assert.equal(deliveryStatusShown(order({ status: 'completed', delivery: arranged })), false)
+    assert.equal(deliveryStatusShown(order({ status: 'shipped', deliveryStatus: 'in_transit', delivery: arranged })), true)
+    assert.equal(deliveryStatusShown(order({ status: 'delivered', deliveryStatus: 'delivered', delivery: arranged })), true)
+  })
+
+  it('курьер и пункт: открытый заказ ждёт отправки — «Ожидает» правда', () => {
+    assert.equal(deliveryStatusShown(order()), true)
+    assert.equal(deliveryStatusShown(order({ status: 'paid', delivery: { type: 'pvz', city: 'Москва', track: null } })), true)
+    assert.equal(deliveryStatusShown(order({ deliveryStatus: 'registered' })), true)
+    assert.equal(deliveryStatusShown(order({ status: 'shipped', deliveryStatus: 'in_transit' })), true)
+  })
+
+  it('«Ожидает» рядом с «Отменён» или «Завершён» спорит с заказом — ячейки нет', () => {
+    for (const status of ['cancelled', 'refunded', 'shipped', 'delivered', 'completed']) {
+      assert.equal(deliveryStatusShown(order({ status })), false, status)
+    }
+  })
+
+  it('беда с доставкой видна и у закрытого заказа: «Возврат» — факт, а не ожидание', () => {
+    assert.equal(deliveryStatusShown(order({ status: 'refunded', deliveryStatus: 'returned' })), true)
+    assert.equal(deliveryStatusShown(order({ status: 'cancelled', deliveryStatus: 'cancelled' })), true)
+  })
+
+  it('статуса нет вовсе — пустой ячейки нет', () => {
+    assert.equal(deliveryStatusShown(order({ deliveryStatus: '' })), false)
   })
 })
 

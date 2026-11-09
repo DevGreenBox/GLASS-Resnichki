@@ -297,6 +297,31 @@ export function deliveryTrouble(order: Pick<OrderState, 'status' | 'deliveryStat
   return order.deliveryStatus === 'returned' || order.deliveryStatus === 'cancelled' ? order.deliveryStatus : null
 }
 
+/** Заказ уже ушёл к покупательнице или закрыт: «доставка ожидает» с ним спорит. */
+const PAST_WAITING: readonly string[] = ['shipped', 'delivered', 'completed', 'cancelled', 'refunded']
+
+/**
+ * Показывать ли ячейку «Доставка» на странице заказа (С-4 ревью админки).
+ *
+ * Раньше ячейка стояла всегда, и у завершённого самовывоза покупательница
+ * навсегда видела «Доставка: Ожидает»: посылки там нет, и статус доставки
+ * админка у него не ведёт (lib/orders/closed-order.ts там, №38). Правило:
+ *
+ *   • самовывоз — ячейки нет: о выдаче говорит статус заказа;
+ *   • по договорённости — накладной нет, СДЭК статус не двигает, и «Ожидает»
+ *     стояло бы так же вечно: ячейка появляется, только когда менеджер сдвинул
+ *     статус руками, а до того о доставке говорит блок ниже (`arrangedNote`);
+ *   • курьер и пункт — «Ожидает» правда, пока заказ открыт; рядом с «Отменён»
+ *     или «Завершён» её нет: никто ничего не ждёт. Другие статусы — факты
+ *     («В пути», «Возврат») и видны всегда;
+ *   • статуса нет вовсе — ячейка была бы пустой.
+ */
+export function deliveryStatusShown(order: Pick<OrderState, 'status' | 'deliveryStatus' | 'delivery'>): boolean {
+  if (order.delivery.type === 'pickup' || order.deliveryStatus === '') return false
+  if (order.deliveryStatus !== 'pending') return true
+  return order.delivery.arranged !== true && !PAST_WAITING.includes(order.status)
+}
+
 /** Способ доставки словами витрины; незнакомый тип — `null` (тогда подпись админки). */
 export function deliveryMethod(
   delivery: Pick<OrderDelivery, 'type'> & Partial<Pick<OrderDelivery, 'pointType' | 'arranged'>>,

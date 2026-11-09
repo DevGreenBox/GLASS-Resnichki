@@ -22,7 +22,7 @@ import {
   waitFor,
 } from '@/lib/checkout-pay'
 import { usePageRestore } from '@/lib/page-restore'
-import { deliveryMethod, deliveryTrouble, headlineStatus, orderCountryOf, orderSituation, payCellOf, trackView } from '@/lib/order-facts'
+import { deliveryMethod, deliveryStatusShown, deliveryTrouble, headlineStatus, orderCountryOf, orderSituation, payCellOf, trackView } from '@/lib/order-facts'
 import { NO_COUNTRY_OPTIONS, choiceShown, optionOfCurrency, optionsFor, type CountryOptions } from '@/lib/pay-options'
 import { orderDeliveryCell } from '@/lib/checkout-delivery'
 import { paymentLine } from '@/components/site/PayOptionChoice'
@@ -388,10 +388,12 @@ export function OrderStatusView({
                     : statusText(s.codes.payment, state.order.paymentStatus, state.order.paymentStatusLabel)
                 }
               />
-              <Cell
-                label={s.shipping}
-                value={statusText(s.codes.delivery, state.order.deliveryStatus, state.order.deliveryStatusLabel)}
-              />
+              {deliveryStatusShown(state.order) ? (
+                <Cell
+                  label={s.shipping}
+                  value={statusText(s.codes.delivery, state.order.deliveryStatus, state.order.deliveryStatusLabel)}
+                />
+              ) : null}
               {/* Способ — словами витрины; незнакомый тип — подписью админки. */}
               {method || state.order.delivery.typeLabel ? (
                 <Cell label={s.method} value={method ? s.methods[method] : state.order.delivery.typeLabel} />
