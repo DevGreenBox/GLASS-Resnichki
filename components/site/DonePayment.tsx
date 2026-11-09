@@ -17,9 +17,10 @@ import {
   type PaymentFlag,
 } from '@/lib/checkout-pay'
 import { usePageRestore } from '@/lib/page-restore'
-import { doneLeadShown, orderCountryOf, orderSituation } from '@/lib/order-facts'
+import { deliveryTrouble, doneLeadShown, orderCountryOf, orderSituation } from '@/lib/order-facts'
 import { NO_COUNTRY_OPTIONS, choiceShown, optionOfCurrency, optionsFor, type CountryOptions } from '@/lib/pay-options'
 import { paymentLine } from '@/components/site/PayOptionChoice'
+import { DeliveryTrouble } from '@/components/site/DeliveryTrouble'
 import { OrderCancelled } from '@/components/site/OrderCancelled'
 import { OrderReview } from '@/components/site/OrderReview'
 import { PayButton } from '@/components/site/PayButton'
@@ -232,6 +233,14 @@ export function DonePayment({
     <div className="mt-8">
       <OrderReview lang={lang} contacts={contacts} onCheck={() => setReload((n) => n + 1)} />
     </div>
+  ) : deliveryTrouble(order) ? (
+    // Одно правило со страницей заказа: пока беда с доставкой не снята, «Оплатить»
+    // нет, а что делать, говорит общий блок (ревью, мелочь 2). Оплата прошла — об этом
+    // всё равно сказать.
+    <>
+      {view?.text === 'paid' ? <p className="t-h3 mt-8 max-w-xl">{p.paid}</p> : null}
+      <DeliveryTrouble lang={lang} order={order} number={number} contacts={contacts} />
+    </>
   ) : !view || (!payOnline && !contact) ? null : (
     <div className="mt-8 max-w-xl">
       {/* Вслух — только итог оплаты: он меняется сам, пока страница опрашивает

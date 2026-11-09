@@ -7,6 +7,7 @@
 
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
+import { CONTENT } from './content.ts'
 import {
   CDEK_TRACK_URL,
   closedOffers,
@@ -353,6 +354,19 @@ describe('deliveryTroubleText — что сказать об отменённо�
   it('заказ не оплачен: отдельный текст, чтобы не платить за то, что сейчас никто не повезёт', () => {
     assert.equal(deliveryTroubleText(order({ deliveryStatus: 'cancelled' })), 'deliveryCancelledUnpaid')
     assert.equal(deliveryTroubleText(order({ deliveryStatus: 'cancelled', paymentStatus: 'failed' })), 'deliveryCancelledUnpaid')
+  })
+  it('текст не велит ждать: отменил магазин, написать менеджеру по контактам рядом, иначе автоотмена (ревью, С-2)', () => {
+    const want = {
+      ru: [/Магазин отменил/, /менеджеру/, /контактам ниже/, /отмениться автоматически/],
+      en: [/shop cancelled/, /manager/, /contacts below/, /cancelled automatically/],
+      ar: [/ألغى المتجر/, /راسلي المدير/, /جهات الاتصال أدناه/, /تلقائياً/],
+    } as const
+    const stale = { ru: /Платить пока не нужно/, en: /No need to pay/, ar: /لا داعي للدفع/ } as const
+    for (const lang of ['ru', 'en', 'ar'] as const) {
+      const text = CONTENT[lang].checkout.status.deliveryCancelledUnpaid
+      for (const re of want[lang]) assert.match(text, re)
+      assert.doesNotMatch(text, stale[lang])
+    }
   })
   it('заказ оплачен или без онлайн-оплаты: прежний текст', () => {
     assert.equal(deliveryTroubleText(order({ deliveryStatus: 'cancelled', paymentStatus: 'paid' })), 'deliveryCancelled')

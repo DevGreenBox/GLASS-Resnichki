@@ -22,12 +22,13 @@ import {
   waitFor,
 } from '@/lib/checkout-pay'
 import { usePageRestore } from '@/lib/page-restore'
-import { deliveryMethod, deliveryStatusShown, deliveryTrouble, deliveryTroubleText, headlineStatus, orderCountryOf, orderSituation, payCellOf, trackView } from '@/lib/order-facts'
+import { deliveryMethod, deliveryStatusShown, deliveryTrouble, headlineStatus, orderCountryOf, orderSituation, payCellOf, trackView } from '@/lib/order-facts'
 import { NO_COUNTRY_OPTIONS, choiceShown, optionOfCurrency, optionsFor, type CountryOptions } from '@/lib/pay-options'
 import { orderDeliveryCell } from '@/lib/checkout-delivery'
 import { paymentLine } from '@/components/site/PayOptionChoice'
 import { OrderCancelled } from '@/components/site/OrderCancelled'
 import { OrderReview } from '@/components/site/OrderReview'
+import { DeliveryTrouble } from '@/components/site/DeliveryTrouble'
 import { PayButton } from '@/components/site/PayButton'
 import { SellerContacts } from '@/components/site/SellerContacts'
 
@@ -454,17 +455,7 @@ export function OrderStatusView({
                 свой блок. */}
             {/* Посылка возвращается или отправка отменена, а заказ открыт: что
                 делать — сказать словами, контакты сразу. */}
-            {trouble ? (
-              <div className="mt-8 max-w-xl" role="status">
-                <p className="t-lead">{s[deliveryTroubleText(state.order) ?? 'deliveryCancelled']}</p>
-                <SellerContacts
-                  lang={lang}
-                  contacts={contacts ?? { phone: null, email: null }}
-                  subject={`${s.title} ${number}`}
-                  className="mt-4"
-                />
-              </div>
-            ) : null}
+            <DeliveryTrouble lang={lang} order={state.order} number={number} contacts={contacts} />
 
             {method === 'arranged' && !cancelled && !trouble ? (
               <div className="mt-8 max-w-xl">
