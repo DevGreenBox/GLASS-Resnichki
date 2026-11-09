@@ -212,9 +212,17 @@ export function CatalogView({ lang }: { lang: Locale }) {
   /* ─── Снятые фильтры ──────────────────────────────────────────────────
      Один список на все виды ограничений: у каждого есть подпись и способ
      себя снять. Категория сюда не попадает — она стоит рядом с заголовком
-     раздела отдельным рядом и снимается там. */
-  const active: { key: string; label: string; drop: () => void }[] = [
-    ...(q ? [{ key: 'q', label: `«${q}»`, drop: () => { committed.current = ''; setTerm(''); setParam('q', '') } }] : []),
+     раздела отдельным рядом и снимается там.
+     Поиск снимает `dropSearch` (нет `drop`): он пишет в ref, а функция с
+     ref-ом внутри списка, который читает отрисовка, — ошибка
+     `react-hooks/refs` (eslint-config-next 16.4). */
+  const dropSearch = () => {
+    committed.current = ''
+    setTerm('')
+    setParam('q', '')
+  }
+  const active: { key: string; label: string; drop?: () => void }[] = [
+    ...(q ? [{ key: 'q', label: `«${q}»` }] : []),
     ...lengths.map((l) => ({
       key: `length-${l}`,
       label: formatLength(l, lang),
@@ -442,7 +450,7 @@ export function CatalogView({ lang }: { lang: Locale }) {
                 key={f.key}
                 type="button"
                 className="chip-active"
-                onClick={f.drop}
+                onClick={f.drop ?? dropSearch}
                 aria-label={`${t.catalog.removeFilter}: ${f.label}`}
               >
                 {f.label}

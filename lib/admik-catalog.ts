@@ -595,14 +595,14 @@ const blind = processState('catalog.render-blind', () => ({ warned: false }))
 /**
  * Страница или макет рисуется на запрос покупательницы (lib/render-mode,
  * пачка 9а8)? Не видно — как раньше, через кэш данных, и один раз в журнал:
- * значит, Next обновили и хука хранилища больше нет — Б-1 вернулся.
+ * каталог читают вне отрисовки, и Б-1 на этом пути вернулся.
  */
 function liveMode(): boolean {
   const live = liveRender()
   if (live === null && !blind.warned) {
     blind.warned = true
     console.warn(
-      '[admik-catalog] не видно, перерисовка ISR это или запрос покупательницы (нет fetch.__nextGetStaticStore) — каталог страниц читается через кэш данных Next, как до пачки 9а8',
+      '[admik-catalog] не видно, перерисовка ISR это или запрос покупательницы (нет единицы работы Next) — каталог страниц читается через кэш данных Next, как до пачки 9а8',
     )
   }
   return live === true
@@ -623,13 +623,13 @@ export async function shortenForGaps(snapshot: CatalogSnapshot, slug?: string): 
  * заголовок со счётчиком, коллекции), а каталог собирается один раз на запрос.
  *
  * `from` — `route` у ручек расчёта и заказа: всегда запрос покупательницы, и
- * кэш данных им нельзя вовсе — в ручках Next 16.2.12 ответ ждёт его фоновое
- * обновление (lib/render-mode, `liveRouteHandler`; стережёт
- * lib/route-cache.test.ts).
+ * кэш данных им нельзя вовсе — его фоновое обновление идёт без нашего таймаута,
+ * а в Next 16.2.12 ответ ручки ещё и ждал его (lib/render-mode,
+ * `liveRouteHandler`; стережёт lib/route-cache.test.ts).
  * `page` — страницы и макет: запрос это или перерисовка ISR, решает
  * `liveMode` (пачка 9а8). `params` — `generateStaticParams` на сборке: всегда
  * через кэш данных (ревью 9а8, мелочь 6). Next считает её «не пререндером»
- * (`supportsDynamicResponse`), и она читала весь каталог лишним кругом мимо
+ * (`build-time-generator`), и она читала весь каталог лишним кругом мимо
  * кэша данных: записей для страниц, собираемых следом, этот круг не оставлял.
  */
 export const getCatalog = cache(async (lang: Locale, from: 'page' | 'route' | 'params' = 'page'): Promise<CatalogSnapshot> => {
