@@ -192,6 +192,16 @@ describe('Тексты для покупательницы — без служе
   }
 })
 
+describe('Порог бесплатной доставки: сумма со скидкой, как считает админка (поиск тупиков, Н16)', () => {
+  for (const lang of LOCALES) {
+    it(`${lang}: текст говорит про скидку и называет сумму`, () => {
+      const free = CONTENT[lang].info.delivery.free
+      assert.match(free, /\{sum\}/)
+      assert.match(free, /скидк|discount|الخصم/)
+    })
+  }
+})
+
 describe('Оферты на витрине нет — и мёртвых ссылок на неё (аудит E-01, Н-9)', () => {
   const root = join(import.meta.dirname, '..')
   /** Исходники витрины, без тестов. */

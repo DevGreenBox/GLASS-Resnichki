@@ -1021,7 +1021,7 @@ const ru: Dict = {
         'В остальные страны — Узбекистан, Азербайджан, Таджикистан, Турцию, Испанию, ОАЭ и другие — заказ оформляет менеджер: оставьте заявку с корзиной при оформлении, менеджер свяжется с вами и предложит способ оплаты и доставки.',
         'Оплата на сайте — картой российского банка или по СБП в рублях, а если при оформлении предложена иностранная карта — в долларах или евро. Нет подходящей карты — оформите заказ через менеджера.{free}',
       ],
-      free: 'Доставка бесплатная при сумме товаров от {sum}.',
+      free: 'Доставка бесплатная, если сумма товаров с учётом скидки — от {sum}.',
       methodsTitle: 'Чем и куда',
       methodsCols: { name: 'Перевозчик', zone: 'Куда', time: 'Срок', cost: 'Стоимость' },
       methods: [
@@ -1616,7 +1616,7 @@ const en: Dict = {
         'For other countries — Uzbekistan, Azerbaijan, Tajikistan, Türkiye, Spain, the UAE and the rest — our manager arranges the order: leave a request with your cart at checkout, and our manager will contact you and suggest how to pay and ship.',
         'Payment on the website — by a Russian bank card or via SBP in roubles, or, if checkout offers a foreign card, in US dollars or euros. No suitable card — order through our manager.{free}',
       ],
-      free: 'Shipping is free when the items total {sum} or more.',
+      free: 'Shipping is free when the items total, after any discount, is {sum} or more.',
       methodsTitle: 'What goes where',
       methodsCols: { name: 'Carrier', zone: 'Where', time: 'Time', cost: 'Cost' },
       methods: [
@@ -2218,7 +2218,7 @@ const ar: Dict = {
         'وإلى بقية الدول — أوزبكستان وأذربيجان وطاجيكستان وتركيا وإسبانيا والإمارات وغيرها — يرتّب مدير المتجر الطلب: اتركي طلباً مع محتويات سلتكِ عند إتمام الطلب، وسيتواصل معكِ المدير ويقترح عليكِ طريقة الدفع والتوصيل.',
         'الدفع على الموقع — ببطاقة صادرة عن بنك روسي أو عبر نظام SBP بالروبل، وإن عُرضت عليكِ عند إتمام الطلب بطاقة أجنبية — بالدولار أو اليورو. إن لم تكن لديكِ بطاقة مناسبة، اطلبي عبر مدير المتجر.{free}',
       ],
-      free: 'الشحن مجاني عندما يبلغ مجموع المنتجات {sum} أو أكثر.',
+      free: 'الشحن مجاني عندما يبلغ مجموع المنتجات بعد الخصم {sum} أو أكثر.',
       methodsTitle: 'ماذا وإلى أين',
       methodsCols: { name: 'الناقل', zone: 'إلى أين', time: 'المدة', cost: 'التكلفة' },
       methods: [
