@@ -55,6 +55,7 @@ export function ManagerOrderForm({
   setPhone,
   email,
   setEmail,
+  promo,
 }: {
   lang: Locale
   /** Код страны доставки, `OTHER` — «Другая страна». */
@@ -77,6 +78,8 @@ export function ManagerOrderForm({
   setPhone: (v: string) => void
   email: string
   setEmail: (v: string) => void
+  /** Применённый на оформлении промокод — менеджеру в комментарий заявки. */
+  promo?: string
 }) {
   const t = MANAGER_ORDER_UI[lang]
   const c = CONTENT[lang].checkout
@@ -108,7 +111,7 @@ export function ManagerOrderForm({
 
   async function send() {
     if (sending) return
-    const input = managerInput({ country, countryName, name, phone, email, messenger, comment, lines })
+    const input = managerInput({ country, countryName, name, phone, email, messenger, comment, lines, promo, lang })
     const parsed = parseManagerOrder(input)
     if (!parsed.ok) {
       setBad(parsed.field)
@@ -139,6 +142,16 @@ export function ManagerOrderForm({
     }
   }
 
+  // Явный выбор менеджера в стране, где заказ на сайте есть: назад к заказу — и
+  // из формы, и после отправленной заявки. Раньше после «уже отправили» выхода
+  // обратно не было: заказать на сайте можно было, только перезагрузив страницу.
+  const back =
+    chosen && onBack ? (
+      <button type="button" className="lnk tap t-label mt-8 block" onClick={onBack}>
+        {t.back}
+      </button>
+    ) : null
+
   // Та же корзина уже ушла заявкой — не форма, а «уже отправили»; отправить
   // ещё раз можно явно: первая могла потеряться.
   if (!result && sentBefore === key) {
@@ -152,6 +165,7 @@ export function ManagerOrderForm({
         <button type="button" className="lnk tap t-label mt-8 inline-block" onClick={() => setSentBefore(null)}>
           {t.again}
         </button>
+        {back}
       </div>
     )
   }
@@ -166,6 +180,7 @@ export function ManagerOrderForm({
         </p>
         <p className="t-label t-muted mt-6">{t.okDirect}</p>
         <SellerContacts lang={lang} contacts={contacts} subject={subject} className="mt-4" />
+        {back}
       </div>
     )
   }
@@ -260,6 +275,15 @@ export function ManagerOrderForm({
       >
         {notice}
       </p>
+      {/* Куда попадут контакты — на виду; в новой вкладке: набранное живёт в памяти страницы. */}
+      <a
+        href={`/${lang}/info/privacy`}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="lnk tap t-label t-muted mt-2 inline-block"
+      >
+        {CONTENT[lang].footer.privacy}
+      </a>
       {failed && mailHref ? (
         <div className="mt-4">
           <a href={mailHref} className="btn btn-ghost">
@@ -272,11 +296,7 @@ export function ManagerOrderForm({
       <p className="t-label t-muted mt-8">{t.direct}</p>
       <SellerContacts lang={lang} contacts={contacts} subject={subject} className="mt-4" />
 
-      {chosen && onBack ? (
-        <button type="button" className="lnk tap t-label mt-8 inline-block" onClick={onBack}>
-          {t.back}
-        </button>
-      ) : null}
+      {back}
     </div>
   )
 }

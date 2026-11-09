@@ -29,6 +29,7 @@ import { PvzList } from '@/components/site/PvzList'
 import { RecentOrders, useRecentOrders } from '@/components/site/RecentOrders'
 import { Select } from '@/components/site/Select'
 import { ManagerOrderForm } from '@/components/site/ManagerOrderForm'
+import { SellerContacts } from '@/components/site/SellerContacts'
 import { MANAGER_ORDER_UI } from '@/lib/manager-order'
 import { saveOrder } from '@/lib/orders-store'
 import {
@@ -61,6 +62,7 @@ import {
   PROMO_MAX,
   attemptCounts,
   newIdempotencyKey,
+  noticeHelp,
   orderFingerprint,
   paymentUrl,
   pickProvider,
@@ -97,6 +99,7 @@ import {
   placeIn,
   pvzState,
   quoteBody,
+  quoteForm,
   servedOnline,
   totalHasDelivery,
   totalNote,
@@ -414,7 +417,8 @@ export function CheckoutView({
   // Доставку отправляем в расчёт только когда она определена: город выбран из
   // подсказки (есть код СДЭК), а для пункта выдачи выбран и пункт. Буквы в
   // поле городом не считаются — правило и причины в lib/checkout-delivery.
-  const form: DeliveryForm = { type: delivery, cityCode: city.code, pvzCode }
+  // Через менеджера доставку не считаем — её назовёт он (`quoteForm`).
+  const form: DeliveryForm = quoteForm({ type: delivery, cityCode: city.code, pvzCode }, manager)
   const choice: DeliveryChoice | null = deliveryChoice(form, city.name)
   // Строка, а не объект: эффект расчёта ниже зависит от её значения, и пока
   // покупатель печатает город, она не меняется — запрос не уходит. Код,
@@ -1126,6 +1130,15 @@ export function CheckoutView({
               ? issueText
               : ''
 
+  // Рядом с отказом — то, чем его снять: контакты и путь в корзину (`noticeHelp`).
+  const help = noticeHelp({
+    send: sendError,
+    quote: quoteError,
+    deliveryUnknown,
+    outOfStock: fresh !== null && !fresh.fulfillable,
+    named: badSlugs.length > 0,
+  })
+
   // Вариант позиции словами: «11 мм · C». Тот же — в составе заказа и в письме
   // менеджеру. Неуказанного в админке в нём нет: «микс 8–14 мм», а не
   // «микс 8–14 мм · —»; не указано ничего — пустая строка.
@@ -1511,6 +1524,7 @@ export function CheckoutView({
                 setPhone={setPhone}
                 email={email}
                 setEmail={setEmail}
+                promo={appliedPromo}
               />
             )}
           </fieldset>
@@ -1809,6 +1823,12 @@ export function CheckoutView({
             >
               {notice}
             </p>
+            {help.cart ? (
+              <Link href={`/${lang}/cart`} className="lnk tap t-label mt-2 inline-block">
+                {c.back}
+              </Link>
+            ) : null}
+            {help.contacts && !manager ? <SellerContacts lang={lang} contacts={contacts} className="mt-4" /> : null}
             {unreadPending && !manager ? (
               // Согласие и сразу отправка: форма проверит поля, как обычно.
               // flushSync — согласие должно быть в отрисовке до отправки.
@@ -1838,7 +1858,26 @@ export function CheckoutView({
               </button>
             ) : null}
 
-            {!manager ? <p className="t-label t-muted pt-3">{c.agree}</p> : null}
+            {/* Условия, с которыми соглашаются, — в новой вкладке: форма заказа
+                живёт в памяти страницы, и переход стёр бы набранное. */}
+            {!manager ? (
+              <>
+                <p className="t-label t-muted pt-3">{c.agree}</p>
+                <p className="t-label t-muted flex flex-wrap gap-x-4 pt-1">
+                  {(
+                    [
+                      ['delivery', t.footer.delivery],
+                      ['returns', t.footer.returns],
+                      ['privacy', t.footer.privacy],
+                    ] as const
+                  ).map(([slug, label]) => (
+                    <a key={slug} href={`/${lang}/info/${slug}`} target="_blank" rel="noopener noreferrer" className="lnk tap">
+                      {label}
+                    </a>
+                  ))}
+                </p>
+              </>
+            ) : null}
           </div>
         </aside>
       </form>

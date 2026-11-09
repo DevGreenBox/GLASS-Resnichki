@@ -280,3 +280,33 @@ describe('Под оплатой: «Нет карты российского ба
     })
   }
 })
+
+describe('Заявка менеджеру: промокод и язык — менеджеру видно (ревью сдачи, М-3; сквозная проверка, Н-7)', () => {
+  const lines = [{ slug: 'dune', sku: 'DUNE-1', name: 'DUNE', variant: '', qty: 1 }]
+  const form = { country: 'AE', name: 'Анна', phone: '+971501234567', lines }
+  it('применённый промокод уходит в комментарий: без него менеджер не узнает о скидке', () => {
+    assert.match(managerInput({ ...form, promo: 'QA150' }).comment ?? '', /Промокод: QA150/)
+  })
+  it('язык витрины, кроме русского, — чтобы ответить на понятном', () => {
+    assert.match(managerInput({ ...form, lang: 'ar' }).comment ?? '', /Язык витрины: арабский/)
+    assert.match(managerInput({ ...form, lang: 'en' }).comment ?? '', /Язык витрины: английский/)
+    assert.equal(managerInput({ ...form, lang: 'ru' }).comment, undefined)
+  })
+  it('комментарий покупательницы — первым, служебное — после', () => {
+    assert.equal(managerInput({ ...form, comment: 'Дубай', promo: 'X', lang: 'en' }).comment, 'Дубай\n\nПромокод: X\nЯзык витрины: английский')
+  })
+  it('ничего служебного — комментария нет', () => {
+    assert.equal(managerInput(form).comment, undefined)
+  })
+})
+
+describe('Состав заявки без повтора артикула (ревью сдачи, М-13)', () => {
+  it('вариант неизвестен (вместо слов — артикул): один раз, а не «SKU (SKU)»', () => {
+    const [item] = managerItems([{ slug: 'dune', sku: 'DUNE-1', name: 'DUNE', variant: 'DUNE-1', qty: 1 }])
+    assert.equal(item.variant, 'DUNE-1')
+  })
+  it('вариант словами — со словами и артикулом', () => {
+    const [item] = managerItems([{ slug: 'dune', sku: 'DUNE-1', name: 'DUNE', variant: '11 мм · C', qty: 1 }])
+    assert.equal(item.variant, '11 мм · C (DUNE-1)')
+  })
+})

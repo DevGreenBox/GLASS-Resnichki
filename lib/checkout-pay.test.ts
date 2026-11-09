@@ -8,6 +8,7 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   payHelpOpen,
+  noticeHelp,
   RETRY_AFTER_MAX,
   FAST_POLLS,
   SLOW_POLL_MS,
@@ -912,5 +913,35 @@ describe('payHelpOpen: «Не получается оплатить?» раск�
   })
   it('заказ спокойно ждёт оплаты — свёрнуто: одна строка под кнопкой', () => {
     for (const text of ['unpaid', 'returned', 'pendingLong']) assert.equal(payHelpOpen(text), false, text)
+  })
+})
+
+describe('noticeHelp: что рядом с отказом на оформлении (поиск тупиков 09.11)', () => {
+  const none = { send: null, quote: null, deliveryUnknown: false, outOfStock: false, named: false }
+  it('текст зовёт написать — контакты рядом', () => {
+    for (const send of ['invalid', 'bad-request', 'not-configured', 'country', 'nothing-to-pay', 'payments-off', 'no-delivery'] as const) {
+      assert.equal(noticeHelp({ ...none, send }).contacts, true, send)
+    }
+    assert.equal(noticeHelp({ ...none, quote: 'not-configured' }).contacts, true)
+    assert.equal(noticeHelp({ ...none, deliveryUnknown: true }).contacts, true)
+  })
+  it('нет в наличии или снято — путь в корзину: там позицию убирают', () => {
+    assert.equal(noticeHelp({ ...none, send: 'no-stock' }).cart, true)
+    assert.equal(noticeHelp({ ...none, send: 'unavailable' }).cart, true)
+    assert.equal(noticeHelp({ ...none, quote: 'unavailable' }).cart, true)
+    assert.equal(noticeHelp({ ...none, outOfStock: true }).cart, true)
+  })
+  it('магазин не подтвердил названные позиции — можно и убрать их в корзине', () => {
+    assert.equal(noticeHelp({ ...none, quote: 'upstream', named: true }).cart, true)
+    assert.equal(noticeHelp({ ...none, quote: 'upstream' }).cart, false)
+  })
+  it('сбой связи и лимит лечатся повтором — ни контактов, ни корзины', () => {
+    for (const quote of ['upstream', 'rate'] as const) {
+      assert.deepEqual(noticeHelp({ ...none, quote }), { contacts: false, cart: false })
+    }
+    assert.deepEqual(noticeHelp(none), { contacts: false, cart: false })
+  })
+  it('отказ отправки важнее расчёта: говорим о нём', () => {
+    assert.deepEqual(noticeHelp({ ...none, send: 'upstream', quote: 'not-configured' }), { contacts: false, cart: false })
   })
 })

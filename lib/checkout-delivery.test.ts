@@ -8,6 +8,7 @@ import assert from 'node:assert/strict'
 import {
   PVZ_PAGE,
   priceNote,
+  quoteForm,
   chargeOnButton,
   cityExample,
   cityField,
@@ -616,5 +617,19 @@ describe('priceNote: что написать под ценой на карточ
   it('цена в рублях: ни курса, ни второй суммы; менеджер — там, где он оформляет заказ', () => {
     assert.deepEqual(priceNote('RU', 'RUB', rates), { rate: null, rub: null, manager: false })
     assert.deepEqual(priceNote('OTHER', 'RUB', rates), { rate: null, rub: null, manager: true })
+  })
+})
+
+describe('quoteForm: заявка менеджеру доставку не считает (поиск тупиков 09.11)', () => {
+  const form = { type: 'courier' as const, cityCode: 44, pvzCode: '' }
+  it('заказ на сайте — как есть', () => {
+    assert.deepEqual(quoteForm(form, false), form)
+  })
+  it('через менеджера — без города: в «Итого» нет доставки, которой не считали', () => {
+    const f = quoteForm(form, true)
+    assert.equal(f.cityCode, null)
+    assert.deepEqual(deliveryLine(f, { delivery: { free: false, cost: 400, available: false }, deliveryTotal: 400 }), { kind: 'city' })
+    assert.equal(totalHasDelivery(deliveryLine(f, null)), false)
+    assert.equal(deliveryChoice(f, 'Москва'), null)
   })
 })

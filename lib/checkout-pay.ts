@@ -164,6 +164,49 @@ export function promoKindOf(raw: unknown): PromoKind | null {
   return PROMO_KINDS.find((k) => k === raw) ?? null
 }
 
+/* ─── Отказ на оформлении: что рядом с ним ─────────────────────────────── */
+
+/** Отказы, где текст зовёт написать магазину: повтор не поможет, нужен человек. */
+const NOTICE_CONTACTS: ReadonlySet<ApiErrorCode> = new Set<ApiErrorCode>([
+  'invalid',
+  'bad-request',
+  'not-configured',
+  'country',
+  'nothing-to-pay',
+  'payments-off',
+  'no-delivery',
+])
+
+/**
+ * Что дать покупательнице рядом с отказом на оформлении (поиск тупиков 09.11).
+ * Кнопка стоит внизу сводки, а контакты и «Вернуться в корзину» — в подвале и в
+ * начале страницы: «напишите нам» и «уберите в корзине» на телефоне вели в никуда.
+ *
+ * - `contacts` — текст зовёт написать (`NOTICE_CONTACTS`) или доставка не считается;
+ * - `cart` — нет в наличии, снято с продажи или магазин не подтвердил названные
+ *   позиции (`named`): их убирают в корзине.
+ *
+ * Отказ отправки важнее расчёта, как и в тексте над кнопкой.
+ */
+export function noticeHelp(args: {
+  send: ApiErrorCode | null
+  quote: ApiErrorCode | null
+  deliveryUnknown: boolean
+  /** Расчёт: не все позиции в наличии (`fulfillable: false`). */
+  outOfStock: boolean
+  named: boolean
+}): { contacts: boolean; cart: boolean } {
+  const code = args.send ?? args.quote
+  return {
+    contacts: (code !== null && NOTICE_CONTACTS.has(code)) || (code === null && args.deliveryUnknown),
+    cart:
+      code === 'no-stock' ||
+      code === 'unavailable' ||
+      (code === 'upstream' && args.named) ||
+      (code === null && args.outOfStock),
+  }
+}
+
 /* ─── Промокод ─────────────────────────────────────────────────────────── */
 
 /**

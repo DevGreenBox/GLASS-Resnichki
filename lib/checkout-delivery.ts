@@ -491,6 +491,17 @@ export function deliveryLine(
   return quote.deliveryTotal === 0 ? { kind: 'free' } : { kind: 'cost', amount: quote.deliveryTotal }
 }
 
+/**
+ * Что считать в расчёте. Заявка менеджеру доставку не считает — её назовёт он
+ * (поиск тупиков 09.11). Покупательница выбрала город и нажала «через менеджера»
+ * — раньше в сводке стояло «Доставка: через менеджера» и «Итого» уже с доставкой
+ * или «доставку рассчитать не удалось» над заявкой. Город остаётся в форме:
+ * «Вернуться к оформлению на сайте» посчитает заново.
+ */
+export function quoteForm(form: DeliveryForm, manager: boolean): DeliveryForm {
+  return manager ? { ...form, cityCode: null } : form
+}
+
 /** Входит ли доставка в «Итого». Нет — подпись «Итого без доставки». */
 export function totalHasDelivery(line: DeliveryLine): boolean {
   return line.kind === 'cost' || line.kind === 'free' || line.kind === 'pending'

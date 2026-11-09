@@ -268,7 +268,8 @@ export function managerItems(lines: readonly ManagerLine[]): ManagerItem[] {
     .filter((l) => l.slug)
     .map((l) => ({
       slug: l.slug,
-      variant: l.variant ? `${l.variant} (${l.sku})` : l.sku || null,
+      // Слов нет (вместо них артикул) — артикул один раз, а не «SKU (SKU)».
+      variant: l.variant && l.variant !== l.sku ? `${l.variant} (${l.sku})` : l.sku || null,
       name: l.name,
       qty: l.qty,
     }))
@@ -356,6 +357,20 @@ export function parseManagerOrder(raw: unknown): { ok: true; body: ManagerOrderB
   }
 }
 
+/** Как назвать язык витрины менеджеру. Русский — без пометки: он и так читает по-русски. */
+const LANG_FOR_MANAGER: Partial<Record<Locale, string>> = { en: 'английский', ar: 'арабский' }
+
+/**
+ * Комментарий заявки: слова покупательницы, а под ними — то, что менеджеру иначе
+ * неоткуда узнать: промокод (ревью сдачи, М-3 — в прежнем письме он был) и язык
+ * витрины (сквозная проверка, Н-7 — отвечать вслепую). Для менеджера — по-русски.
+ */
+function managerComment(comment: string | undefined, promo: string | undefined, lang: Locale | undefined): string | undefined {
+  const language = lang ? LANG_FOR_MANAGER[lang] : undefined
+  const notes = [promo ? `Промокод: ${promo}` : '', language ? `Язык витрины: ${language}` : ''].filter(Boolean).join('\n')
+  return [comment, notes].filter(Boolean).join('\n\n') || undefined
+}
+
 /**
  * Поля формы оформления → тело для ручки `/api/manager-order`. Пустое и
  * пробелы по краям — мимо; страна словами — только у «Другой страны» (у
@@ -371,6 +386,10 @@ export function managerInput(form: {
   messenger?: string
   comment?: string
   lines: readonly ManagerLine[]
+  /** Применённый на оформлении промокод: отдельного поля в заявке нет. */
+  promo?: string
+  /** Язык витрины: на каком языке покупательница оформляла. */
+  lang?: Locale
 }): ManagerOrderInput {
   const opt = (v: string | undefined) => {
     const t = (v ?? '').trim()
@@ -380,7 +399,7 @@ export function managerInput(form: {
   const phone = opt(form.phone)
   const email = opt(form.email)
   const messenger = opt(form.messenger)
-  const comment = opt(form.comment)
+  const comment = managerComment(opt(form.comment), opt(form.promo), form.lang)
   return {
     country: form.country,
     ...(countryName ? { countryName } : {}),
