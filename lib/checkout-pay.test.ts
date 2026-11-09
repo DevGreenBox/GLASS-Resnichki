@@ -935,13 +935,16 @@ describe('noticeHelp: что рядом с отказом на оформлен�
     assert.equal(noticeHelp({ ...none, quote: 'upstream', named: true }).cart, true)
     assert.equal(noticeHelp({ ...none, quote: 'upstream' }).cart, false)
   })
-  it('сбой связи и лимит лечатся повтором — ни контактов, ни корзины', () => {
-    for (const quote of ['upstream', 'rate'] as const) {
-      assert.deepEqual(noticeHelp({ ...none, quote }), { contacts: false, cart: false })
-    }
+  it('лимит лечится повтором — ни контактов, ни корзины', () => {
+    assert.deepEqual(noticeHelp({ ...none, quote: 'rate' }), { contacts: false, cart: false })
+    assert.deepEqual(noticeHelp({ ...none, send: 'rate' }), { contacts: false, cart: false })
     assert.deepEqual(noticeHelp(none), { contacts: false, cart: false })
   })
+  it('магазин не отвечает — контакты рядом с повтором: сбой может затянуться (ревью, мелочь 4)', () => {
+    assert.deepEqual(noticeHelp({ ...none, quote: 'upstream' }), { contacts: true, cart: false })
+    assert.deepEqual(noticeHelp({ ...none, send: 'upstream' }), { contacts: true, cart: false })
+  })
   it('отказ отправки важнее расчёта: говорим о нём', () => {
-    assert.deepEqual(noticeHelp({ ...none, send: 'upstream', quote: 'not-configured' }), { contacts: false, cart: false })
+    assert.deepEqual(noticeHelp({ ...none, send: 'rate', quote: 'not-configured' }), { contacts: false, cart: false })
   })
 })
