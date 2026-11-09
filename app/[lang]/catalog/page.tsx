@@ -3,7 +3,7 @@ import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { CONTENT } from '@/lib/content'
 import { isLocale } from '@/lib/i18n'
-import { getCatalog, shortenForGaps } from '@/lib/admik-catalog'
+import { getCatalog, pageRetry, shortenForGaps } from '@/lib/admik-catalog'
 import { Header } from '@/components/site/Header'
 import { Footer } from '@/components/site/Footer'
 import { CatalogHero } from '@/components/site/CatalogHero'
@@ -63,6 +63,8 @@ export default async function CatalogPage({ params }: { params: Promise<{ lang: 
   const { products, ok } = catalog
   // Дыра в каталоге — сетка без части товаров: срок страницы короче.
   await shortenForGaps(catalog)
+  // Страница ISR: «Обновить» в «каталог недоступен» знает срок этой копии (С-1 ревью).
+  const retry = pageRetry(catalog)
   return (
     <>
       <Header lang={lang} />
@@ -74,8 +76,8 @@ export default async function CatalogPage({ params }: { params: Promise<{ lang: 
         {/* Полоса, панель и сетка — одна секция: полоса липкая, и прилипать
             она обязана к тому же потоку, по которому едет сетка. */}
         <section className="pb-[clamp(3.5rem,8vh,6rem)]">
-          <Suspense fallback={<CatalogFallback lang={lang} products={products} ok={ok} />}>
-            <CatalogView lang={lang} />
+          <Suspense fallback={<CatalogFallback lang={lang} products={products} ok={ok} {...retry} />}>
+            <CatalogView lang={lang} {...retry} />
           </Suspense>
         </section>
 

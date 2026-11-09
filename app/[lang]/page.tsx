@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { CONTENT } from '@/lib/content'
 import { isLocale } from '@/lib/i18n'
-import { getCatalog, shortenForGaps } from '@/lib/admik-catalog'
+import { getCatalog, pageRetry, shortenForGaps } from '@/lib/admik-catalog'
 import { Header } from '@/components/site/Header'
 import { Footer } from '@/components/site/Footer'
 import { Hero } from '@/components/site/Hero'
@@ -88,7 +88,7 @@ export default async function HomePage({ params }: { params: Promise<{ lang: str
                 весь каталог стоит под ним отдельной целью. */}
             {/* Каталог не прочитан — говорим это словами. Пустая витрина без
                 объяснения читается как «товар кончился». */}
-            {!ok && best.length === 0 ? <CatalogOffline lang={lang} /> : null}
+            {!ok && best.length === 0 ? <CatalogOffline lang={lang} {...pageRetry(catalog)} /> : null}
 
             <div className="mrail rail-cards mt-8 sm:grid sm:grid-cols-12 sm:gap-x-[var(--col-gap)] sm:gap-y-10">
               {best.map((p) => (

@@ -68,7 +68,16 @@ function Cross() {
   )
 }
 
-export function CatalogView({ lang }: { lang: Locale }) {
+export function CatalogView({
+  lang,
+  retryIn,
+  renderedAt,
+}: {
+  lang: Locale
+  /** Срок этой копии страницы — для «Обновить» в CatalogOffline (`pageRetry`). */
+  retryIn?: number
+  renderedAt?: number
+}) {
   const t = CONTENT[lang]
   const pathname = usePathname()
   const sp = useSearchParams()
@@ -508,7 +517,7 @@ export function CatalogView({ lang }: { lang: Locale }) {
         ) : !ok ? (
           /* Каталог не прочитан — это не «ничего не нашлось»: сбрасывать
              фильтры бесполезно, и кнопки сброса здесь нет. */
-          <CatalogOffline lang={lang} />
+          <CatalogOffline lang={lang} retryIn={retryIn} renderedAt={renderedAt} />
         ) : (
           <div className="border-t border-[var(--color-rule)] py-20 text-center">
             <p className="t-h3">{t.catalog.empty}</p>

@@ -24,11 +24,16 @@ export function CatalogFallback({
   lang,
   products,
   ok,
+  retryIn,
+  renderedAt,
 }: {
   lang: Locale
   products: Product[]
   /** Каталог прочитан. `false` — админка не ответила, см. CatalogOffline. */
   ok: boolean
+  /** Срок этой копии страницы — для «Обновить» в CatalogOffline (`pageRetry`). */
+  retryIn?: number
+  renderedAt?: number
 }) {
   const t = CONTENT[lang]
   const all = [...products].sort((a, b) => a.rank - b.rank)
@@ -82,7 +87,7 @@ export function CatalogFallback({
       </div>
 
       <div className="wrap pt-10">
-        {!ok ? <CatalogOffline lang={lang} /> : null}
+        {!ok ? <CatalogOffline lang={lang} retryIn={retryIn} renderedAt={renderedAt} /> : null}
         <div className="grid grid-cols-12 content-start gap-x-[var(--col-gap)] gap-y-12">
           {all.map((p, i) => (
             <div key={p.id} className="col-span-6 md:col-span-4 lg:col-span-3">
