@@ -18,9 +18,8 @@ import { ReloadButton } from '@/components/site/ReloadButton'
  *
  * `card` — карточка товара, у которого не загрузилась только своя карточка, а
  * каталог работает (пачка 9а+++, М-1): «этот товар не загрузился», а не
- * «каталог недоступен». `actions` — «Обновить страницу» и «В каталог»: на
- * отдельной странице (карточке товара) без них оставались только шапка и
- * подвал.
+ * «каталог недоступен». «Обновить страницу» есть всегда; `actions` — рядом «В
+ * каталог» (отдельная страница, карточка товара), иначе — контакты.
  */
 export function CatalogOffline({
   lang,
@@ -42,14 +41,21 @@ export function CatalogOffline({
     <div className="border-t border-[var(--color-rule)] py-20 text-center">
       <p className="t-h3">{card ? t.catalog.cardOffline : t.catalog.offline}</p>
       <p className="t-label t-muted mx-auto mt-4 max-w-sm">{card ? t.catalog.cardOfflineHint : t.catalog.offlineHint}</p>
-      {actions ? (
-        <div className="mt-8 flex flex-wrap justify-center gap-4">
-          <ReloadButton label={t.cart.refresh} waitLabel={t.cart.refreshIn} retryIn={retryIn} renderedAt={renderedAt} />
+      {/* Подсказка зовёт обновить страницу и написать — оба действия здесь же:
+          раньше в каталоге и на главной под ней не было ни кнопки, ни контактов,
+          только подвал. На отдельной карточке вместо контактов — путь в каталог. */}
+      <div className="mt-8 flex flex-wrap justify-center gap-4">
+        <ReloadButton label={t.cart.refresh} waitLabel={t.cart.refreshIn} retryIn={retryIn} renderedAt={renderedAt} />
+        {actions ? (
           <Link href={`/${lang}/catalog`} className="btn btn-wide">
             {t.cart.toShop}
           </Link>
-        </div>
-      ) : null}
+        ) : (
+          <Link href={`/${lang}/info/contacts`} className="btn btn-ghost btn-wide">
+            {t.footer.contacts}
+          </Link>
+        )}
+      </div>
     </div>
   )
 }

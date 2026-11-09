@@ -31,7 +31,7 @@ const LIST_ID = 'search-suggest'
 
 export function SearchPanel({ lang, label = false }: { lang: Locale; label?: boolean }) {
   const t = CONTENT[lang]
-  const { products } = useCatalog()
+  const { products, ok } = useCatalog()
   const router = useRouter()
   const dlg = useRef<HTMLDialogElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -154,8 +154,9 @@ export function SearchPanel({ lang, label = false }: { lang: Locale; label?: boo
               <p className="t-label t-muted py-10">{t.search.loading}</p>
             ) : results.length === 0 ? (
               <div className="py-10">
-                <p className="t-h3">{t.catalog.empty}</p>
-                <p className="t-label t-muted mt-3">{t.search.emptyHint}</p>
+                {/* Каталог не прочитан — это не «ничего не нашлось»: править запрос бесполезно. */}
+                <p className="t-h3">{ok ? t.catalog.empty : t.catalog.offline}</p>
+                <p className="t-label t-muted mt-3">{ok ? t.search.emptyHint : t.catalog.offlineHint}</p>
               </div>
             ) : (
               <ul id={LIST_ID} role="listbox" aria-label={t.search.suggestions} className="py-2">
