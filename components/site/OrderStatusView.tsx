@@ -22,7 +22,7 @@ import {
   waitFor,
 } from '@/lib/checkout-pay'
 import { usePageRestore } from '@/lib/page-restore'
-import { deliveryMethod, deliveryStatusShown, deliveryTrouble, headlineStatus, orderCountryOf, orderSituation, payCellOf, trackView } from '@/lib/order-facts'
+import { arrangedNoteOf, deliveryMethod, deliveryStatusShown, deliveryTrouble, headlineStatus, orderCountryOf, orderSituation, payCellOf, trackView } from '@/lib/order-facts'
 import { NO_COUNTRY_OPTIONS, choiceShown, optionOfCurrency, optionsFor, type CountryOptions } from '@/lib/pay-options'
 import { orderDeliveryCell } from '@/lib/checkout-delivery'
 import { paymentLine } from '@/components/site/PayOptionChoice'
@@ -459,7 +459,7 @@ export function OrderStatusView({
 
             {method === 'arranged' && !cancelled && !trouble ? (
               <div className="mt-8 max-w-xl">
-                <p className="t-label t-muted">{track?.kind === 'plain' ? s.arrangedTrackNote : s.arrangedNote}</p>
+                <p className="t-label t-muted">{s[arrangedNoteOf(state.order)]}</p>
                 {contacts ? <SellerContacts lang={lang} contacts={contacts} className="mt-4" /> : null}
               </div>
             ) : null}

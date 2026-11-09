@@ -260,13 +260,17 @@ export function headlineStatus(order: Pick<OrderState, 'status' | 'paymentStatus
 /** Отслеживание посылки на сайте СДЭК — тот же адрес, что в письме «Заказ отправлен». */
 export const CDEK_TRACK_URL = 'https://www.cdek.ru/ru/tracking?order_id='
 
+/** Заказ уже ушёл к покупательнице или закрыт: «доставка ожидает» и «номер появится» с ним спорят. */
+const PAST_WAITING: readonly string[] = ['shipped', 'delivered', 'completed', 'cancelled', 'refunded']
+
 /**
  * Трек-номер на странице заказа. Есть — ссылкой на отслеживание СДЭК.
  * Нет, а накладная ещё не создана или без номера (`pending`, `registered`), и
  * заказ уже идёт к отправке (оплачен или оплата при получении/по счёту) —
  * «номер появится, когда служба доставки его присвоит», а не пустое место
  * (docs/21 §2, 10в). Не оплачен онлайн, на проверке, закрыт, самовывоз —
- * строки нет: отправлять пока нечего или некуда.
+ * строки нет: отправлять пока нечего или некуда. Отгружен, доставлен, завершён —
+ * тоже нет: ждать больше нечего, а такая строка осталась бы навсегда (ревью, мелочь 3).
  */
 export function trackView(
   order: Pick<OrderState, 'status' | 'paymentStatus' | 'paymentMethod' | 'deliveryStatus' | 'delivery'> &
@@ -277,7 +281,7 @@ export function trackView(
   // его нет — без «номер появится»: его сообщит менеджер.
   if (order.delivery.arranged === true) return track ? { kind: 'plain', number: track } : null
   if (track) return { kind: 'link', number: track, href: `${CDEK_TRACK_URL}${encodeURIComponent(track)}` }
-  if (closedStatus(order.status) || order.paymentUnderReview === true) return null
+  if (PAST_WAITING.includes(order.status) || order.paymentUnderReview === true) return null
   if (order.delivery.type !== 'courier' && order.delivery.type !== 'pvz') return null
   if (order.deliveryStatus !== '' && order.deliveryStatus !== 'pending' && order.deliveryStatus !== 'registered') {
     return null
@@ -312,9 +316,6 @@ export function deliveryTroubleText(
   return null
 }
 
-/** Заказ уже ушёл к покупательнице или закрыт: «доставка ожидает» с ним спорит. */
-const PAST_WAITING: readonly string[] = ['shipped', 'delivered', 'completed', 'cancelled', 'refunded']
-
 /**
  * Показывать ли ячейку «Доставка» на странице заказа (С-4 ревью админки).
  *
@@ -335,6 +336,17 @@ export function deliveryStatusShown(order: Pick<OrderState, 'status' | 'delivery
   if (order.delivery.type === 'pickup' || order.deliveryStatus === '') return false
   if (order.deliveryStatus !== 'pending') return true
   return order.delivery.arranged !== true && !PAST_WAITING.includes(order.status)
+}
+
+/**
+ * Текст под доставкой по договорённости. Номер есть — про номер. Заказ уже отгружен,
+ * доставлен или завершён — без обещания «менеджер согласует»: ждать нечего (ревью, мелочь 3).
+ */
+export function arrangedNoteOf(
+  order: Pick<OrderState, 'status' | 'paymentStatus' | 'deliveryStatus'> & { delivery: Pick<OrderDelivery, 'track'> },
+): 'arrangedNote' | 'arrangedTrackNote' | 'arrangedDoneNote' {
+  if (order.delivery.track) return 'arrangedTrackNote'
+  return PAST_WAITING.includes(headlineStatus(order)) ? 'arrangedDoneNote' : 'arrangedNote'
 }
 
 /** Способ доставки словами витрины; незнакомый тип — `null` (тогда подпись админки). */

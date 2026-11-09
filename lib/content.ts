@@ -747,6 +747,8 @@ type Dict = {
       arrangedNote: string
       /** То же, когда менеджер уже дал номер: он на экране, «сообщит сам» было бы неправдой. */
       arrangedTrackNote: string
+      /** Заказ отгружен, доставлен или завершён, номера нет: ждать нечего, только контакты. */
+      arrangedDoneNote: string
       /** Заказ открыт, а посылка возвращается или отправка отменена (`deliveryTrouble`). */
       deliveryReturned: string
       deliveryCancelled: string
@@ -1384,6 +1386,7 @@ const ru: Dict = {
       deliveryCancelledUnpaid: 'Магазин отменил отправку этого заказа, оплаты по нему не было. Напишите менеджеру по контактам ниже: без ответа заказ может отмениться автоматически.',
       errLoad: 'Заказ не загрузился: магазин не ответил. Попробуйте ещё раз — или свяжитесь с магазином и назовите номер заказа.',
       arrangedTrackNote: 'Доставку этого заказа ведёт менеджер, номер для отслеживания — выше. Вопросы — по контактам ниже.',
+      arrangedDoneNote: 'Доставку этого заказа организовал менеджер. Вопросы — по контактам ниже.',
       arrangedNote:
         'Доставку этого заказа менеджер согласует с вами — способ, срок и номер для отслеживания он сообщит сам. Вопросы — по контактам ниже.',
       pointCode: 'пункт выдачи СДЭК, код {code}',
@@ -1985,6 +1988,7 @@ const en: Dict = {
       deliveryCancelledUnpaid: 'The shop cancelled shipping for this order, and it hasn’t been paid. Message our manager using the contacts below: without a reply, the order may be cancelled automatically.',
       errLoad: 'The order did not load: the shop did not answer. Try again — or contact the shop and give the order number.',
       arrangedTrackNote: 'Our manager is handling delivery of this order; the tracking number is above. Questions — use the contacts below.',
+      arrangedDoneNote: 'Our manager organised delivery of this order. Questions — use the contacts below.',
       arrangedNote:
         'Our manager will arrange delivery of this order with you — they will tell you the method, the timing and a tracking number. Questions — use the contacts below.',
       pointCode: 'CDEK pick-up point, code {code}',
@@ -2588,6 +2592,7 @@ const ar: Dict = {
       deliveryCancelledUnpaid: 'ألغى المتجر شحن هذا الطلب ولم يُدفع ثمنه. راسلي المدير عبر جهات الاتصال أدناه: من دون رد قد يُلغى الطلب تلقائياً.',
       errLoad: 'لم يُحمَّل الطلب: لم يستجب المتجر. حاولي مرة أخرى — أو تواصلي مع المتجر واذكري رقم الطلب.',
       arrangedTrackNote: 'يتولّى المدير توصيل هذا الطلب، ورقم التتبّع أعلاه. للأسئلة — استخدمي جهات الاتصال أدناه.',
+      arrangedDoneNote: 'نظّم المدير توصيل هذا الطلب. للأسئلة — استخدمي جهات الاتصال أدناه.',
       arrangedNote:
         'سيتّفق معكِ المدير على توصيل هذا الطلب — وسيخبركِ بالطريقة والموعد ورقم التتبّع. للأسئلة — استخدمي جهات الاتصال أدناه.',
       pointCode: 'نقطة استلام CDEK، الرمز {code}',

@@ -10,6 +10,7 @@ import assert from 'node:assert/strict'
 import { CONTENT } from './content.ts'
 import {
   CDEK_TRACK_URL,
+  arrangedNoteOf,
   closedOffers,
   deliveryMethod,
   deliveryStatusShown,
@@ -329,6 +330,14 @@ describe('trackView — трек ссылкой на СДЭК или «номе�
     assert.deepEqual(trackView(order({ paymentMethod: 'cod', deliveryStatus: '' })), { kind: 'soon' })
   })
 
+  it('заказ уже отгружен, доставлен или завершён: «номер появится» не ждать, строки нет (ревью, мелочь 3)', () => {
+    for (const status of ['shipped', 'delivered', 'completed']) {
+      assert.equal(trackView(order({ status, paymentStatus: 'paid', delivery: pvz })), null, status)
+      assert.equal(trackView(order({ status, paymentStatus: 'paid', deliveryStatus: 'registered', delivery: pvz })), null, status)
+    }
+    assert.deepEqual(trackView(order({ status: 'packed', paymentStatus: 'paid', delivery: pvz })), { kind: 'soon' })
+  })
+
   it('не оплачен онлайн, на проверке, закрыт, самовывоз или посылка уже в пути без номера — строки нет', () => {
     assert.equal(trackView(order()), null)
     assert.equal(trackView(order({ paymentUnderReview: true })), null)
@@ -347,6 +356,30 @@ describe('deliveryMethod — способ доставки словами вит
     assert.equal(deliveryMethod({ type: 'pickup' }), 'pickup')
     assert.equal(deliveryMethod({ type: 'drone' }), null)
     assert.equal(deliveryMethod({ type: '' }), null)
+  })
+})
+
+describe('arrangedNoteOf — текст под доставкой по договорённости (ревью, мелочь 3)', () => {
+  const arranged = { ...order().delivery, type: 'courier', arranged: true, track: '' }
+  const of = (over: Partial<Order>) => arrangedNoteOf(order({ paymentStatus: 'paid', delivery: arranged, ...over }))
+  it('заказ в работе: менеджер согласует', () => {
+    assert.equal(of({ status: 'paid' }), 'arrangedNote')
+    assert.equal(of({ status: 'packed' }), 'arrangedNote')
+  })
+  it('отгружен, доставлен, завершён: обещания «согласует» больше нет', () => {
+    for (const status of ['shipped', 'delivered', 'completed']) assert.equal(of({ status }), 'arrangedDoneNote', status)
+    assert.equal(of({ status: 'paid', deliveryStatus: 'in_transit' }), 'arrangedDoneNote')
+    assert.equal(of({ status: 'paid', deliveryStatus: 'delivered' }), 'arrangedDoneNote')
+  })
+  it('номер есть: текст про номер', () => {
+    assert.equal(of({ status: 'shipped', delivery: { ...arranged, track: 'X1' } }), 'arrangedTrackNote')
+  })
+  it('новый текст есть на всех языках и ничего не обещает', () => {
+    for (const lang of ['ru', 'en', 'ar'] as const) {
+      const text = CONTENT[lang].checkout.status.arrangedDoneNote
+      assert.ok(text.length > 20)
+      assert.doesNotMatch(text, /согласует|will arrange|سيتّفق/)
+    }
   })
 })
 
