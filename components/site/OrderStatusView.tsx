@@ -24,6 +24,7 @@ import {
 import { usePageRestore } from '@/lib/page-restore'
 import { deliveryMethod, deliveryTrouble, headlineStatus, orderCountryOf, orderSituation, payCellOf, trackView } from '@/lib/order-facts'
 import { NO_COUNTRY_OPTIONS, choiceShown, optionOfCurrency, optionsFor, type CountryOptions } from '@/lib/pay-options'
+import { orderDeliveryCell } from '@/lib/checkout-delivery'
 import { paymentLine } from '@/components/site/PayOptionChoice'
 import { OrderCancelled } from '@/components/site/OrderCancelled'
 import { OrderReview } from '@/components/site/OrderReview'
@@ -258,6 +259,7 @@ export function OrderStatusView({
   const track = state.kind === 'ok' ? trackView(state.order) : null
   const method = state.kind === 'ok' ? deliveryMethod(state.order.delivery) : null
   const trouble = state.kind === 'ok' ? deliveryTrouble(state.order) : null
+  const deliveryCell = state.kind === 'ok' ? orderDeliveryCell(state.order.deliveryTotal, state.order.delivery) : null
 
   // Тихое перечитывание: сбой связи здесь не заменяет заказ ошибкой — на
   // экране остаётся прежний статус, а следующая попытка будет через шаг.
@@ -584,9 +586,11 @@ export function OrderStatusView({
                 <Line
                   label={t.cart.shipping}
                   value={
-                    state.order.deliveryTotal === 0
+                    deliveryCell === 'free'
                       ? t.cart.shippingFree
-                      : money(state.order.deliveryTotal, state.order.currency)
+                      : deliveryCell === 'manager'
+                        ? t.cart.shippingManual
+                        : money(state.order.deliveryTotal, state.order.currency)
                   }
                 />
               </dl>

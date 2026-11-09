@@ -7,6 +7,7 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   PVZ_PAGE,
+  orderDeliveryCell,
   priceNote,
   quoteForm,
   chargeOnButton,
@@ -440,6 +441,49 @@ describe('deliveryLine — строка «Доставка»', () => {
     assert.deepEqual(deliveryLine(courier(44), quote(350)), { kind: 'cost', amount: 350 })
     assert.deepEqual(deliveryLine(pvz(44, 'MSK1'), quote(0)), { kind: 'free' })
     assert.deepEqual(deliveryLine(courier(44), quote(0, false)), { kind: 'unknown' })
+  })
+})
+
+describe('deliveryLine — расчёт не сделан не значит «бесплатно» (поиск тупиков, Н13)', () => {
+  const stub = (patch: { free?: boolean; available?: boolean; calculated?: boolean; total?: number }) => ({
+    deliveryTotal: patch.total ?? 0,
+    delivery: { free: patch.free ?? false, cost: patch.total ?? 0, available: patch.available ?? true, calculated: patch.calculated },
+  })
+
+  it('не считали (модуль СДЭК выключен: 0 ₽, available, calculated: false) — не «бесплатно»', () => {
+    const line = deliveryLine(courier(44), stub({ calculated: false }))
+    assert.deepEqual(line, { kind: 'unknown' })
+    assert.equal(totalHasDelivery(line), false)
+    assert.equal(chargeOnButton(line), false)
+  })
+  it('бесплатность по порогу или промокоду от расчёта не зависит (docs/21 §2)', () => {
+    assert.deepEqual(deliveryLine(courier(44), stub({ free: true, calculated: false })), { kind: 'free' })
+  })
+  it('посчитали ноль (самовывоз, тариф 0) — бесплатно', () => {
+    assert.deepEqual(deliveryLine(pvz(44, 'MSK1'), stub({ calculated: true })), { kind: 'free' })
+  })
+  it('посчитали сумму — сумма', () => {
+    assert.deepEqual(deliveryLine(courier(44), stub({ calculated: true, total: 350 })), { kind: 'cost', amount: 350 })
+  })
+  it('СДЭК не ответил (available: false) — как раньше, и при free', () => {
+    assert.deepEqual(deliveryLine(courier(44), stub({ available: false, calculated: false })), { kind: 'unknown' })
+    assert.deepEqual(deliveryLine(courier(44), stub({ available: false, free: true, calculated: false })), { kind: 'unknown' })
+  })
+  it('поля нет — админка старее 05.11: судим, как раньше, по available', () => {
+    assert.deepEqual(deliveryLine(courier(44), stub({})), { kind: 'free' })
+  })
+})
+
+describe('orderDeliveryCell — строка «Доставка» на странице заказа', () => {
+  it('ноль у заказа по договорённости — не «бесплатно»: стоимость согласует менеджер', () => {
+    assert.equal(orderDeliveryCell(0, { arranged: true }), 'manager')
+  })
+  it('сумма по договорённости — сумма', () => {
+    assert.equal(orderDeliveryCell(1500, { arranged: true }), 'cost')
+  })
+  it('обычный заказ: ноль — бесплатно, сумма — сумма', () => {
+    assert.equal(orderDeliveryCell(0, {}), 'free')
+    assert.equal(orderDeliveryCell(350, {}), 'cost')
   })
 })
 

@@ -465,7 +465,9 @@ export function pvzView<T extends PointText>(args: {
 /**
  * `city` — город не выбран из списка; `pvz` — город есть, пункта нет;
  * `pending` — доставка определена, расчёт на неё ещё не пришёл;
- * `unknown` — расчёт пришёл, а доставить туда админка не может.
+ * `unknown` — расчёт пришёл, а стоимости в нём нет: доставить туда админка не
+ * может или расчёта не делала. Заказ не уходит (`blocked`), а рядом — «Попробовать
+ * ещё раз», контакты и «Оформить через менеджера».
  */
 export type DeliveryLine =
   | { kind: 'city' }
@@ -488,7 +490,22 @@ export function deliveryLine(
   if (form.type === 'pvz' && !form.pvzCode) return { kind: 'pvz' }
   if (!quote) return { kind: 'pending' }
   if (!quote.delivery.available) return { kind: 'unknown' }
+  // Не считали (модуль СДЭК выключен): админка отдаёт 0 ₽ и `available: true`, и
+  // это не «бесплатно» (docs/21 §2, Н13): заказ ушёл бы с доставкой, которую никто
+  // не оплатил. Бесплатность по порогу или промокоду — `free`, от расчёта она не
+  // зависит. Поля `calculated` нет — админка старее, судим, как раньше.
+  if (quote.delivery.calculated === false && !quote.delivery.free) return { kind: 'unknown' }
   return quote.deliveryTotal === 0 ? { kind: 'free' } : { kind: 'cost', amount: quote.deliveryTotal }
+}
+
+/**
+ * Строка «Доставка» на странице заказа. Ноль у заказа по договорённости — не
+ * «бесплатно»: стоимость менеджер ещё не назвал или она в общей сумме (`manager`).
+ * Обычный заказ с нулём расчёт уже прошёл — это бесплатная доставка.
+ */
+export function orderDeliveryCell(total: number, delivery: { arranged?: boolean }): 'free' | 'cost' | 'manager' {
+  if (total !== 0) return 'cost'
+  return delivery.arranged === true ? 'manager' : 'free'
 }
 
 /**
