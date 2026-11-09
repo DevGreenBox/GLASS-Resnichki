@@ -158,6 +158,12 @@ export function SearchPanel({ lang, label = false }: { lang: Locale; label?: boo
                 {/* Каталог не прочитан — это не «ничего не нашлось»: править запрос бесполезно. */}
                 <p className="t-h3">{ok ? t.catalog.empty : t.catalog.offline}</p>
                 <p className="t-label t-muted mt-3">{ok ? t.search.emptyHint : t.catalog.offlineHint}</p>
+                {/* Текст зовёт написать нам — путь туда здесь же: подвал закрыт диалогом. */}
+                {ok ? null : (
+                  <Link href={`/${lang}/info/contacts`} className="lnk tap t-label mt-4 inline-block" onClick={close}>
+                    {t.footer.contacts}
+                  </Link>
+                )}
               </div>
             ) : (
               <ul id={LIST_ID} role="listbox" aria-label={t.search.suggestions} className="py-2">
