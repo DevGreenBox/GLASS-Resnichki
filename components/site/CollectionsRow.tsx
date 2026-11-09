@@ -3,7 +3,7 @@ import { AnchorLink } from '@/components/site/AnchorLink'
 import { CONTENT } from '@/lib/content'
 import { plural, type Locale } from '@/lib/i18n'
 import type { Product } from '@/lib/catalog'
-import { lookQuery, visibleLooks } from '@/lib/looks'
+import { lookQuery, lookSpec, visibleLooks } from '@/lib/looks'
 
 /**
  * Коллекции — вход в каталог не по артикулу, а по результату.
@@ -34,7 +34,7 @@ export function CollectionsRow({ lang, products }: { lang: Locale; products: Pro
         <h2 className="t-h2">{t.blocks.looksTitle}</h2>
 
         <ul className="mt-10 grid grid-cols-12 gap-x-[var(--col-gap)] gap-y-8">
-          {looks.map(({ index, look: source, count, image }) => {
+          {looks.map(({ index, look: source, count, image, curls }) => {
             const look = t.blocks.looks[index]
             if (!look) return null
 
@@ -62,7 +62,7 @@ export function CollectionsRow({ lang, products }: { lang: Locale; products: Pro
                   </span>
                   <span className="t-h3 mt-4 block">{look.name}</span>
                   <span className="t-label t-muted mt-1 block">{look.effect}</span>
-                  <span className="t-label mt-2 block">{look.spec}</span>
+                  <span className="t-label mt-2 block">{lookSpec(look.spec, curls, lang)}</span>
                   <span className="t-label t-muted mt-2 block tabular-nums">
                     {plural(count, lang, t.catalog.items)}
                   </span>

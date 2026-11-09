@@ -3,7 +3,7 @@ import Image from 'next/image'
 import { CONTENT } from '@/lib/content'
 import type { Locale } from '@/lib/i18n'
 import { bySlug, pickBySlugs, type Product } from '@/lib/catalog'
-import { lookQuery, visibleLooks } from '@/lib/looks'
+import { lookQuery, lookSpec, visibleLooks } from '@/lib/looks'
 import { AddToCart } from '@/components/site/AddToCart'
 import { PhotoBlank } from '@/components/site/PhotoBlank'
 import { LashFinder } from '@/components/site/LashFinder'
@@ -136,7 +136,7 @@ export function LooksBlock({ lang, products }: { lang: Locale; products: Product
             С 1024 лента разворачивается в прежний ряд из четырёх. */}
         {looks.length > 0 ? (
           <ul className="mrail rail-looks mt-10 sm:grid sm:grid-cols-12 sm:gap-x-[var(--col-gap)] sm:gap-y-8">
-            {looks.map(({ index, look: source, image }) => {
+            {looks.map(({ index, look: source, image, curls }) => {
               const look = t.blocks.looks[index]
               if (!look) return null
               return (
@@ -158,7 +158,7 @@ export function LooksBlock({ lang, products }: { lang: Locale; products: Product
                         Порядок обратный привычной карточке товара намеренно. */}
                     <span className="mt-4 block t-h3">{look.name}</span>
                     <span className="mt-1 block t-label t-muted">{look.effect}</span>
-                    <span className="mt-2 block t-label">{look.spec}</span>
+                    <span className="mt-2 block t-label">{lookSpec(look.spec, curls, lang)}</span>
                   </Link>
                 </li>
               )

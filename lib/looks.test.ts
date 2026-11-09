@@ -6,8 +6,8 @@
 
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { LOOKS, lookCount, lookLengths, lookQuery, visibleLooks } from './looks.ts'
-import { COLLECTION_SLUGS, pickBySlugs, type Product } from './catalog.ts'
+import { LOOKS, lookCount, lookLengths, lookQuery, lookSpec, visibleLooks } from './looks.ts'
+import { COLLECTION_SLUGS, UNSET, pickBySlugs, type Product } from './catalog.ts'
 
 const product = (
   slug: string,
@@ -120,6 +120,32 @@ describe('lookQuery: в адресе и плашках только длины, 
 
   it('категория остаётся в адресе', () => {
     assert.equal(lookQuery(NOW, LOOKS[1]).get('category'), 'lashes')
+  })
+})
+
+describe('изгиб в подписи образа — только из данных (З-3)', () => {
+  const curled = (slug: string, length: string, curl: string): Product => ({
+    ...product(slug, [length]),
+    variants: [{ sku: slug, length, curl, inStock: true }],
+  })
+
+  it('в каталоге изгиба нет — в подписи его нет, «изгиб C» на плитке не обещан', () => {
+    const [wispy] = visibleLooks(NOW)
+    assert.deepEqual(wispy.curls, [])
+    assert.equal(lookSpec('микс 8–14 мм', wispy.curls, 'ru'), 'микс 8–14 мм')
+  })
+
+  it('заполнили в админке — подпись дополнилась сама, на языке страницы', () => {
+    const [wispy] = visibleLooks([curled('a', 'микс 8–14 мм', 'C'), curled('b', 'микс 8–14 мм', 'D')])
+    assert.deepEqual(wispy.curls, ['C', 'D'])
+    assert.equal(lookSpec('микс 8–14 мм', wispy.curls, 'ru'), 'микс 8–14 мм · изгиб C, D')
+    assert.equal(lookSpec('8–14 mm mix', wispy.curls, 'en'), '8–14 mm mix · C, D curl')
+    assert.equal(lookSpec('ميكس 8–14 مم', wispy.curls, 'ar'), 'ميكس 8–14 مم · انحناء C, D')
+  })
+
+  it('изгиб товара другой длины образу не приписывается', () => {
+    const [wispy] = visibleLooks([curled('a', 'микс 8–14 мм', UNSET), curled('b', 'микс 10–14 мм', 'D')])
+    assert.deepEqual(wispy.curls, [])
   })
 })
 

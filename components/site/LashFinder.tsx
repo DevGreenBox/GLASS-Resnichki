@@ -4,10 +4,15 @@ import { useMemo, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { CONTENT } from "@/lib/content";
 import { formatLength, type Locale } from "@/lib/i18n";
+import { curlsOf } from "@/lib/catalog";
 import { useCatalog } from "@/components/CatalogProvider";
 
 /**
- * Подбор по длине и изгибу.
+ * Подбор по длине и изгибу — по тому из двух, что есть в данных.
+ *
+ * Колонка, заголовок и подпись следуют за каталогом: изгиба у товаров нет — нет
+ * и колонки «Изгиб» с заголовком над пустотой, а блок называется «Подбор по
+ * длине» (З-3). Заполнят изгиб в админке — всё появится само.
  *
  * Ресницы выбирают по двум числам, и до сих пор эти два числа жили только
  * в каталоге — девятью текстовыми чекбоксами в боковой колонке, куда ещё надо
@@ -68,13 +73,7 @@ export function LashFinder({
       ),
     [lashes],
   );
-  const curlOptions = useMemo(
-    () =>
-      uniq(lashes.flatMap((p) => p.variants.map((v) => v.curl))).filter(
-        (c) => c !== "—",
-      ),
-    [lashes],
-  );
+  const curlOptions = useMemo(() => curlsOf(lashes), [lashes]);
 
   const toggle = (value: string, list: string[], set: (v: string[]) => void) =>
     set(
@@ -127,7 +126,13 @@ export function LashFinder({
     <details className={`fold ${standalone ? "" : "finder"}`}>
       <summary className="flex flex-wrap items-baseline gap-4">
         {standalone ? (
-          <h2 className="t-h2">{t.blocks.finderExact}</h2>
+          <h2 className="t-h2">
+            {lengthOptions.length === 0
+              ? t.blocks.finderCurl
+              : curlOptions.length === 0
+                ? t.blocks.finderLength
+                : t.blocks.finderExact}
+          </h2>
         ) : (
           <h3 className="t-h3">{t.blocks.finderTitle}</h3>
         )}
@@ -155,39 +160,43 @@ export function LashFinder({
         ) : null}
 
         <div className="mt-8 grid gap-8 lg:grid-cols-12 lg:gap-[var(--col-gap)]">
-          <fieldset className="border-0 p-0 lg:col-span-7">
-            <legend className="t-label t-muted">{t.catalog.length}</legend>
-            <div className="mt-3 flex flex-wrap gap-2">
-              {lengthOptions.map((l) => (
-                <button
-                  key={l}
-                  type="button"
-                  className="chip"
-                  aria-pressed={lengths.includes(l)}
-                  onClick={() => toggle(l, lengths, setLengths)}
-                >
-                  {formatLength(l, lang)}
-                </button>
-              ))}
-            </div>
-          </fieldset>
+          {lengthOptions.length > 0 ? (
+            <fieldset className="border-0 p-0 lg:col-span-7">
+              <legend className="t-label t-muted">{t.catalog.length}</legend>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {lengthOptions.map((l) => (
+                  <button
+                    key={l}
+                    type="button"
+                    className="chip"
+                    aria-pressed={lengths.includes(l)}
+                    onClick={() => toggle(l, lengths, setLengths)}
+                  >
+                    {formatLength(l, lang)}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+          ) : null}
 
-          <fieldset className="border-0 p-0 lg:col-span-4 lg:col-start-9">
-            <legend className="t-label t-muted">{t.catalog.curl}</legend>
-            <div className="mt-3 flex flex-wrap gap-2">
-              {curlOptions.map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  className="chip"
-                  aria-pressed={curls.includes(c)}
-                  onClick={() => toggle(c, curls, setCurls)}
-                >
-                  {c}
-                </button>
-              ))}
-            </div>
-          </fieldset>
+          {curlOptions.length > 0 ? (
+            <fieldset className="border-0 p-0 lg:col-span-4 lg:col-start-9">
+              <legend className="t-label t-muted">{t.catalog.curl}</legend>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {curlOptions.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    className="chip"
+                    aria-pressed={curls.includes(c)}
+                    onClick={() => toggle(c, curls, setCurls)}
+                  >
+                    {c}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+          ) : null}
         </div>
 
         <div className="mt-8 flex flex-wrap items-center gap-6">

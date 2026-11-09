@@ -1,4 +1,5 @@
-import type { Product } from '@/lib/catalog'
+import { curlsOf, type Product } from './catalog.ts'
+import { formatCurl, type Locale } from './i18n.ts'
 
 /**
  * Образы — эффект вместо артикула.
@@ -76,8 +77,22 @@ function inLook(p: Product, look: Look): boolean {
   return p.category === 'lashes' && p.variants.some((v) => look.length.includes(v.length))
 }
 
-/** Образ, который стоит показать: его номер в `LOOKS` и `blocks.looks`, число товаров и кадр. */
-export type ShownLook = { index: number; look: Look; count: number; image: string }
+/**
+ * Образ, который стоит показать: его номер в `LOOKS` и `blocks.looks`, число
+ * товаров, кадр и изгибы его товаров по данным админки.
+ */
+export type ShownLook = { index: number; look: Look; count: number; image: string; curls: string[] }
+
+/**
+ * Подпись образа: характеристика из текстов и изгиб из каталога.
+ *
+ * Изгиба в текстах витрины нет намеренно. Плитка обещала «изгиб C», а в данных
+ * его нет: поиск «изгиб C» приводил к нулю (З-3). Заполнят в админке — допишется
+ * сам, и ровно то, что записано у товаров образа.
+ */
+export function lookSpec(spec: string, curls: readonly string[], lang: Locale): string {
+  return curls.length > 0 ? `${spec} · ${formatCurl(curls, lang)}` : spec
+}
 
 /**
  * Образы, под которые в каталоге есть товары (аудит E-03).
@@ -96,6 +111,7 @@ export function visibleLooks(products: Product[]): ShownLook[] {
     const matched = products.filter((p) => inLook(p, look)).sort((a, b) => a.rank - b.rank)
     if (matched.length === 0) return []
     const image = matched.find((p) => p.images[0])?.images[0] ?? look.image
-    return [{ index, look, count: matched.length, image }]
+    const ofLook = matched.map((p) => ({ ...p, variants: p.variants.filter((v) => look.length.includes(v.length)) }))
+    return [{ index, look, count: matched.length, image, curls: curlsOf(ofLook) }]
   })
 }

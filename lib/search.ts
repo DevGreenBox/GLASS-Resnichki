@@ -7,16 +7,21 @@
  * Каталог приходит из админки и передаётся параметром — своего у поиска нет.
  */
 
-import type { Product } from './catalog'
-import { formatLength, type Locale } from './i18n'
+import { isSet, type Product } from './catalog.ts'
+import { curlSearchForms, formatLength, type Locale } from './i18n.ts'
 
 /* Длина хранится по-русски («11 мм», «микс 8–13 мм»), поэтому в строку поиска
-   кладём и исходник, и локализованный вид: «11 mm» тоже должно находиться. */
+   кладём и исходник, и локализованный вид: «11 mm» тоже должно находиться.
+   Изгиб — вместе со словом: подсказка обещает поиск по изгибу, и «изгиб C» не
+   находил ничего, даже когда изгиб есть (З-3). «—» значит «не указано» и не ищется. */
 function haystack(p: Product, lang: Locale): string {
   return [
     p.name[lang],
     p.summary[lang],
-    ...p.variants.flatMap((v) => [v.length, formatLength(v.length, lang), v.curl]),
+    ...p.variants.flatMap((v) => [
+      ...(isSet(v.length) ? [v.length, formatLength(v.length, lang)] : []),
+      ...(isSet(v.curl) ? [v.curl, ...curlSearchForms(v.curl, lang)] : []),
+    ]),
   ]
     .join(' ')
     .toLocaleLowerCase(lang)

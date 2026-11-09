@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { CONTENT } from '@/lib/content'
 import { IconSearch } from '@/components/site/Icon'
 import type { Locale } from '@/lib/i18n'
+import { curlsOf } from '@/lib/catalog'
 import { useCatalog } from '@/components/CatalogProvider'
 import { searchProducts } from '@/lib/search'
 import { SuggestRow } from '@/components/site/SuggestRow'
@@ -128,7 +129,7 @@ export function SearchPanel({ lang, label = false }: { lang: Locale; label?: boo
               aria-activedescendant={cur >= 0 ? `${LIST_ID}-${cur}` : undefined}
               aria-label={t.nav.search}
               value={term}
-              placeholder={t.nav.searchHint}
+              placeholder={curlsOf(products).length > 0 ? t.nav.searchHint : t.nav.searchHintShort}
               onChange={(e) => {
                 setTerm(e.target.value)
                 setActive(0)

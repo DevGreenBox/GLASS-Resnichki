@@ -139,7 +139,10 @@ type Dict = {
     /** Ссылка для клавиатуры: перепрыгнуть шапку и меню, попасть сразу в текст. */
     skip: string
     search: string
+    /** Подсказка поиска, когда изгиб есть в данных (`curlsOf`). */
     searchHint: string
+    /** Та же подсказка без изгиба: обещать поиск по тому, чего нет в данных, нельзя (З-3). */
+    searchHintShort: string
     cart: string
     favorites: string
     menu: string
@@ -202,6 +205,10 @@ type Dict = {
     finderTitle: string
     /** Заголовок того же подбора, когда он стоит отдельной секцией каталога. */
     finderExact: string
+    /** Он же, когда в данных есть только длина. */
+    finderLength: string
+    /** Он же, когда в данных есть только изгиб. */
+    finderCurl: string
     /** Кнопка «положить всё нужное сразу» в блоке про нанесение. */
     kitCta: string
     kitDone: string
@@ -924,6 +931,7 @@ const ru: Dict = {
     skip: 'К содержимому',
     search: 'Поиск',
     searchHint: 'Название, длина, изгиб',
+    searchHintShort: 'Название, длина',
     cart: 'Корзина',
     favorites: 'Избранное',
     menu: 'Меню',
@@ -950,9 +958,9 @@ const ru: Dict = {
     featureCta: 'Открыть карточку',
     looksTitle: 'Найдите свой образ',
     looks: [
-      { name: 'NATURAL', effect: 'Мягкий, незаметный', spec: '8–11 мм · изгиб C · 10D' },
-      { name: 'WISPY', effect: 'Воздушный, с просветом', spec: 'микс 8–14 мм · изгиб C' },
-      { name: 'CAT EYE', effect: 'Удлинённый к виску', spec: '14 мм · изгиб C и L' },
+      { name: 'NATURAL', effect: 'Мягкий, незаметный', spec: '8–11 мм · 10D' },
+      { name: 'WISPY', effect: 'Воздушный, с просветом', spec: 'микс 8–14 мм' },
+      { name: 'CAT EYE', effect: 'Удлинённый к виску', spec: '14 мм' },
       { name: 'VOLUME', effect: 'Плотный, заметный', spec: '20D · лента и микс' },
     ],
     realTitle: 'Как это выглядит',
@@ -992,6 +1000,8 @@ const ru: Dict = {
     finalCta: 'Выбрать ресницы',
     finderTitle: 'Или подберите точнее',
     finderExact: 'Подбор по длине и изгибу',
+    finderLength: 'Подбор по длине',
+    finderCurl: 'Подбор по изгибу',
     kitCta: 'Собрать набор',
     kitDone: 'Набор в корзине',
   },
@@ -1519,6 +1529,7 @@ const en: Dict = {
     skip: 'Skip to content',
     search: 'Search',
     searchHint: 'Name, length, curl',
+    searchHintShort: 'Name, length',
     cart: 'Cart',
     favorites: 'Saved',
     menu: 'Menu',
@@ -1545,9 +1556,9 @@ const en: Dict = {
     featureCta: 'Open the product',
     looksTitle: 'Find your signature look',
     looks: [
-      { name: 'NATURAL', effect: 'Soft, barely there', spec: '8–11 mm · C curl · 10D' },
-      { name: 'WISPY', effect: 'Airy, with gaps', spec: '8–14 mm mix · C curl' },
-      { name: 'CAT EYE', effect: 'Longer to the temple', spec: '14 mm · C and L curl' },
+      { name: 'NATURAL', effect: 'Soft, barely there', spec: '8–11 mm · 10D' },
+      { name: 'WISPY', effect: 'Airy, with gaps', spec: '8–14 mm mix' },
+      { name: 'CAT EYE', effect: 'Longer to the temple', spec: '14 mm' },
       { name: 'VOLUME', effect: 'Dense, unmistakable', spec: '20D · strip and mix' },
     ],
     realTitle: 'How it looks',
@@ -1587,6 +1598,8 @@ const en: Dict = {
     finalCta: 'Choose your lashes',
     finderTitle: 'Or pick it exactly',
     finderExact: 'Pick by length and curl',
+    finderLength: 'Pick by length',
+    finderCurl: 'Pick by curl',
     kitCta: 'Build the kit',
     kitDone: 'Kit is in the cart',
   },
@@ -2121,6 +2134,7 @@ const ar: Dict = {
     skip: 'تخطٍ إلى المحتوى',
     search: 'بحث',
     searchHint: 'الاسم أو الطول أو التجعيد',
+    searchHintShort: 'الاسم أو الطول',
     cart: 'السلة',
     favorites: 'المفضلة',
     menu: 'القائمة',
@@ -2147,9 +2161,9 @@ const ar: Dict = {
     featureCta: 'فتح المنتج',
     looksTitle: 'اعثري على إطلالتكِ',
     looks: [
-      { name: 'NATURAL', effect: 'ناعمة وغير ملحوظة', spec: '8–11 مم · انحناء C · 10D' },
-      { name: 'WISPY', effect: 'خفيفة بفراغات', spec: 'ميكس 8–14 مم · انحناء C' },
-      { name: 'CAT EYE', effect: 'ممتدّة نحو الصدغ', spec: '14 مم · انحناء C و L' },
+      { name: 'NATURAL', effect: 'ناعمة وغير ملحوظة', spec: '8–11 مم · 10D' },
+      { name: 'WISPY', effect: 'خفيفة بفراغات', spec: 'ميكس 8–14 مم' },
+      { name: 'CAT EYE', effect: 'ممتدّة نحو الصدغ', spec: '14 مم' },
       { name: 'VOLUME', effect: 'كثيفة وواضحة', spec: '20D · شريط وميكس' },
     ],
     realTitle: 'كيف تبدو',
@@ -2189,6 +2203,8 @@ const ar: Dict = {
     finalCta: 'اختاري رموشكِ',
     finderTitle: 'أو اختاري بدقة',
     finderExact: 'اختيار حسب الطول والانحناء',
+    finderLength: 'اختيار حسب الطول',
+    finderCurl: 'اختيار حسب الانحناء',
     kitCta: 'تجهيز الطقم',
     kitDone: 'الطقم في السلة',
   },

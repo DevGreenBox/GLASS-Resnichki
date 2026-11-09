@@ -383,6 +383,30 @@ export function formatLength(value: string, locale: Locale): string {
 }
 
 /**
+ * Изгиб словами страницы: «изгиб C», «C curl», «انحناء C». Значения — как в
+ * админке, через запятую: один образ может объединять несколько изгибов.
+ */
+export function formatCurl(curls: string | readonly string[], locale: Locale): string {
+  const value = typeof curls === 'string' ? curls : curls.join(', ')
+  if (locale === 'en') return `${value} curl`
+  return locale === 'ar' ? `انحناء ${value}` : `изгиб ${value}`
+}
+
+/**
+ * Как изгиб называют в строке поиска. Подпись фильтра и подпись образа звучат
+ * по-разному («Curl» и «C curl», «التجعيد» и «انحناء»), а по-русски букву часто
+ * набирают кириллицей: «изгиб с» на русской раскладке — тот же изгиб C.
+ */
+const CURL_LOOKALIKE: Readonly<Record<string, string>> = { C: 'С', D: 'Д', L: 'Л', M: 'М' }
+
+export function curlSearchForms(curl: string, locale: Locale): string[] {
+  if (locale === 'en') return [formatCurl(curl, 'en'), `curl ${curl}`]
+  if (locale === 'ar') return [formatCurl(curl, 'ar'), `التجعيد ${curl}`, `الانحناء ${curl}`]
+  const cyrillic = curl.replace(/[A-Z]/g, (c) => CURL_LOOKALIKE[c] ?? c)
+  return [formatCurl(curl, 'ru'), formatCurl(cyrillic, 'ru')]
+}
+
+/**
  * Определение языка и страны по заголовку Accept-Language.
  *
  * Геолокации по IP здесь нет намеренно: она требует внешнего сервиса, врёт при

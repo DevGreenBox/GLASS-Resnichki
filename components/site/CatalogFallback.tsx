@@ -1,6 +1,6 @@
 import { CONTENT } from '@/lib/content'
 import { plural, type Locale } from '@/lib/i18n'
-import type { Product } from '@/lib/catalog'
+import { curlsOf, type Product } from '@/lib/catalog'
 import { ProductCard } from '@/components/site/ProductCard'
 import { CatalogOffline } from '@/components/site/CatalogOffline'
 
@@ -44,7 +44,7 @@ export function CatalogFallback({
                 <input
                   type="search"
                   disabled
-                  placeholder={t.nav.searchHint}
+                  placeholder={curlsOf(products).length > 0 ? t.nav.searchHint : t.nav.searchHintShort}
                   className="t-nav w-full border-b border-[var(--color-rule-ink)] bg-transparent py-2"
                 />
               </label>

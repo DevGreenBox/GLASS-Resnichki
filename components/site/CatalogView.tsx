@@ -4,8 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { CONTENT } from '@/lib/content'
-import { plural, rateMult, type Locale, formatLength } from '@/lib/i18n'
-import { CATEGORIES, knownValues, type Variant } from '@/lib/catalog'
+import { plural, rateMult, type Locale, formatCurl, formatLength } from '@/lib/i18n'
+import { CATEGORIES, curlsOf, knownValues, type Variant } from '@/lib/catalog'
 import { useCatalog } from '@/components/CatalogProvider'
 import { useStore } from '@/components/StoreProvider'
 import { ProductCard } from '@/components/site/ProductCard'
@@ -77,10 +77,7 @@ export function CatalogView({ lang }: { lang: Locale }) {
     () => uniq(products.flatMap((p) => p.variants.map((v) => v.length))).filter((l) => l !== '—'),
     [products],
   )
-  const curlOptions = useMemo(
-    () => uniq(products.flatMap((p) => p.variants.map((v) => v.curl))).filter((c) => c !== '—'),
-    [products],
-  )
+  const curlOptions = useMemo(() => curlsOf(products), [products])
   const bounds = useMemo(() => {
     const prices = products.map((p) => p.price).filter((v) => v > 0)
     return prices.length
@@ -232,7 +229,7 @@ export function CatalogView({ lang }: { lang: Locale }) {
     })),
     ...curls.map((c) => ({
       key: `curl-${c}`,
-      label: c,
+      label: formatCurl(c, lang),
       drop: () => toggle('curl', c, curls),
     })),
     ...(onlyStock
@@ -384,7 +381,7 @@ export function CatalogView({ lang }: { lang: Locale }) {
                   onChange={(e) => setTerm(e.target.value)}
                   onFocus={() => setFocused(true)}
                   onBlur={() => setTimeout(() => setFocused(false), 120)}
-                  placeholder={t.nav.searchHint}
+                  placeholder={curlOptions.length > 0 ? t.nav.searchHint : t.nav.searchHintShort}
                   className={`${field} t-nav`}
                 />
               </label>

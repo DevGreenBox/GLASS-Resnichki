@@ -6,7 +6,7 @@
 
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { UNSET, dropBlanks, isSet, knownValues, lineName, productLd, variantLabel, type Product } from './catalog.ts'
+import { UNSET, curlsOf, dropBlanks, isSet, knownValues, lineName, productLd, variantLabel, type Product } from './catalog.ts'
 
 const product = (over: Partial<Product> = {}): Product => ({
   id: 'dune-cocoa',
@@ -52,6 +52,30 @@ describe('knownValues: значения фильтра из адреса — т�
 
   it('порядок — как в адресе, повторов нет', () => {
     assert.deepEqual(knownValues('микс 10–14 мм,микс 8–14 мм,микс 10–14 мм', options), ['микс 10–14 мм', 'микс 8–14 мм'])
+  })
+})
+
+describe('curlsOf: изгибы, которые указаны в админке (З-3)', () => {
+  const withCurls = (...curls: string[]): Product[] =>
+    curls.map((curl, i) => ({
+      id: `p${i}`,
+      slug: `p${i}`,
+      name: { ru: '', en: '', ar: '' },
+      summary: { ru: '', en: '', ar: '' },
+      description: { ru: '', en: '', ar: '' },
+      category: 'lashes',
+      price: 1,
+      images: [],
+      rank: i,
+      variants: [{ sku: `s${i}`, length: UNSET, curl, inStock: true }],
+    }))
+
+  it('у всех вариантов прочерк — изгибов нет, подбор и подсказка о них молчат', () => {
+    assert.deepEqual(curlsOf(withCurls(UNSET, UNSET, '')), [])
+  })
+
+  it('заполнили в админке — появились сами, по порядку и без повторов', () => {
+    assert.deepEqual(curlsOf(withCurls('D', UNSET, 'C', 'D')), ['C', 'D'])
   })
 })
 
