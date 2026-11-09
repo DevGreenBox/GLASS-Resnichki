@@ -161,6 +161,20 @@ describe('У кнопки «Оплатить» есть путь к живому
   }
 })
 
+describe('Страница заказа: сбой чтения не говорит об отправке заказа (поиск тупиков 09.11)', () => {
+  for (const lang of LOCALES) {
+    it(`${lang}: «не загрузился», без «второго заказа» и «не подключено»`, () => {
+      const s = CONTENT[lang].checkout.status
+      assert.ok(s.errLoad)
+      assert.doesNotMatch(s.errLoad, /второй заказ|second order|طلباً ثانياً|не подключено/)
+    })
+    it(`${lang}: посылка вернулась, отправка отменена — словами`, () => {
+      const s = CONTENT[lang].checkout.status
+      assert.ok(s.deliveryReturned && s.deliveryCancelled)
+    })
+  }
+})
+
 describe('Оферты на витрине нет — и мёртвых ссылок на неё (аудит E-01, Н-9)', () => {
   const root = join(import.meta.dirname, '..')
   /** Исходники витрины, без тестов. */

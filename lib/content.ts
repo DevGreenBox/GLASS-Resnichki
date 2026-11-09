@@ -738,6 +738,11 @@ type Dict = {
       arrangedNote: string
       /** То же, когда менеджер уже дал номер: он на экране, «сообщит сам» было бы неправдой. */
       arrangedTrackNote: string
+      /** Заказ открыт, а посылка возвращается или отправка отменена (`deliveryTrouble`). */
+      deliveryReturned: string
+      deliveryCancelled: string
+      /** Заказ не прочитан: сбой связи или админки. Не про отправку заказа — его уже оформили. */
+      errLoad: string
       address: string
       point: string
       /** Пункт выдачи без адреса — код с подписью, а не голый «MSK2» (С-3). `{code}` — код. */
@@ -1359,6 +1364,9 @@ const ru: Dict = {
         pickup: 'Самовывоз',
         arranged: 'По договорённости с менеджером',
       },
+      deliveryReturned: 'Посылка возвращается в магазин. Свяжитесь с магазином — подскажем, что делать дальше.',
+      deliveryCancelled: 'Отправка этого заказа отменена. Если магазин ещё не связался с вами — напишите ему.',
+      errLoad: 'Заказ не загрузился: магазин не ответил. Попробуйте ещё раз — или свяжитесь с магазином и назовите номер заказа.',
       arrangedTrackNote: 'Доставку этого заказа ведёт менеджер, номер для отслеживания — выше. Вопросы — по контактам ниже.',
       arrangedNote:
         'Доставку этого заказа менеджер согласует с вами — способ, срок и номер для отслеживания он сообщит сам. Вопросы — по контактам ниже.',
@@ -1952,6 +1960,9 @@ const en: Dict = {
         pickup: 'Pick-up from the shop',
         arranged: 'Arranged with our manager',
       },
+      deliveryReturned: 'The parcel is on its way back to the shop. Contact the shop — we’ll tell you what to do next.',
+      deliveryCancelled: 'Shipping for this order was cancelled. If the shop hasn’t contacted you yet, message them.',
+      errLoad: 'The order did not load: the shop did not answer. Try again — or contact the shop and give the order number.',
       arrangedTrackNote: 'Our manager is handling delivery of this order; the tracking number is above. Questions — use the contacts below.',
       arrangedNote:
         'Our manager will arrange delivery of this order with you — they will tell you the method, the timing and a tracking number. Questions — use the contacts below.',
@@ -2547,6 +2558,9 @@ const ar: Dict = {
         pickup: 'الاستلام من المتجر',
         arranged: 'بالاتفاق مع مدير المتجر',
       },
+      deliveryReturned: 'الطرد في طريق عودته إلى المتجر. تواصلي مع المتجر — وسنخبركِ بما يمكنكِ فعله.',
+      deliveryCancelled: 'أُلغي شحن هذا الطلب. إن لم يتواصل معكِ المتجر بعد، فراسليه.',
+      errLoad: 'لم يُحمَّل الطلب: لم يستجب المتجر. حاولي مرة أخرى — أو تواصلي مع المتجر واذكري رقم الطلب.',
       arrangedTrackNote: 'يتولّى المدير توصيل هذا الطلب، ورقم التتبّع أعلاه. للأسئلة — استخدمي جهات الاتصال أدناه.',
       arrangedNote:
         'سيتّفق معكِ المدير على توصيل هذا الطلب — وسيخبركِ بالطريقة والموعد ورقم التتبّع. للأسئلة — استخدمي جهات الاتصال أدناه.',

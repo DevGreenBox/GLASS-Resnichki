@@ -22,7 +22,7 @@ import {
   waitFor,
 } from '@/lib/checkout-pay'
 import { usePageRestore } from '@/lib/page-restore'
-import { deliveryMethod, headlineStatus, orderCountryOf, orderSituation, payCellOf, trackView } from '@/lib/order-facts'
+import { deliveryMethod, deliveryTrouble, headlineStatus, orderCountryOf, orderSituation, payCellOf, trackView } from '@/lib/order-facts'
 import { NO_COUNTRY_OPTIONS, choiceShown, optionOfCurrency, optionsFor, type CountryOptions } from '@/lib/pay-options'
 import { paymentLine } from '@/components/site/PayOptionChoice'
 import { OrderCancelled } from '@/components/site/OrderCancelled'
@@ -257,6 +257,7 @@ export function OrderStatusView({
   const headline = state.kind === 'ok' ? headlineStatus(state.order) : ''
   const track = state.kind === 'ok' ? trackView(state.order) : null
   const method = state.kind === 'ok' ? deliveryMethod(state.order.delivery) : null
+  const trouble = state.kind === 'ok' ? deliveryTrouble(state.order) : null
 
   // Тихое перечитывание: сбой связи здесь не заменяет заказ ошибкой — на
   // экране остаётся прежний статус, а следующая попытка будет через шаг.
@@ -336,14 +337,14 @@ export function OrderStatusView({
               ? state.hadToken
                 ? s.notFound
                 : s.noToken
-              : state.code === 'not-configured'
-                ? t.checkout.errOff
-                : state.code === 'rate'
-                  ? t.checkout.errRate.replace('{wait}', waitFor(state.wait ?? rateWait(null), t.checkout.wait))
-                  : t.checkout.errNetwork}
+              : state.code === 'rate'
+                ? t.checkout.errRate.replace('{wait}', waitFor(state.wait ?? rateWait(null), t.checkout.wait))
+                : s.errLoad}
           </p>
-          {/* Не найден — заказ здесь не открыть, и выход — живой человек. */}
-          {state.code === 'not-found' ? (
+          {/* Заказ здесь не открылся — выход и живой человек, а не только повтор:
+              админка может лежать дольше, чем покупательница готова нажимать.
+              У лимита запросов (`rate`) срок назван — там достаточно подождать. */}
+          {state.code !== 'rate' ? (
             <SellerContacts lang={lang} contacts={contacts ?? { phone: null, email: null }} />
           ) : null}
           {state.code !== 'not-found' ? (
@@ -447,7 +448,21 @@ export function OrderStatusView({
                 скажет менеджер, а номер, если он его дал, — выше, без ссылки на
                 СДЭК (`trackView` → `plain`); контакты сразу, у закрытого заказа —
                 свой блок. */}
-            {method === 'arranged' && !cancelled ? (
+            {/* Посылка возвращается или отправка отменена, а заказ открыт: что
+                делать — сказать словами, контакты сразу. */}
+            {trouble ? (
+              <div className="mt-8 max-w-xl" role="status">
+                <p className="t-lead">{trouble === 'returned' ? s.deliveryReturned : s.deliveryCancelled}</p>
+                <SellerContacts
+                  lang={lang}
+                  contacts={contacts ?? { phone: null, email: null }}
+                  subject={`${s.title} ${number}`}
+                  className="mt-4"
+                />
+              </div>
+            ) : null}
+
+            {method === 'arranged' && !cancelled && !trouble ? (
               <div className="mt-8 max-w-xl">
                 <p className="t-label t-muted">{track?.kind === 'plain' ? s.arrangedTrackNote : s.arrangedNote}</p>
                 {contacts ? <SellerContacts lang={lang} contacts={contacts} className="mt-4" /> : null}

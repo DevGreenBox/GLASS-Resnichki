@@ -11,6 +11,7 @@ import {
   CDEK_TRACK_URL,
   closedOffers,
   deliveryMethod,
+  deliveryTrouble,
   doneLeadShown,
   headlineStatus,
   orderDeliveryOf,
@@ -398,5 +399,21 @@ describe('Доставка «по договорённости» (сквозна
       kind: 'plain',
       number: 'RA123456789RU',
     })
+  })
+})
+
+describe('deliveryTrouble: посылка вернулась или отправка отменена (поиск тупиков 09.11)', () => {
+  it('заказ открыт, доставка «Возврат» или «Отменена» — сказать словами и дать контакты', () => {
+    assert.equal(deliveryTrouble(order({ paymentStatus: 'paid', deliveryStatus: 'returned' })), 'returned')
+    assert.equal(deliveryTrouble(order({ paymentStatus: 'paid', deliveryStatus: 'cancelled' })), 'cancelled')
+  })
+  it('заказ закрыт — у него свой блок, второго не нужно', () => {
+    assert.equal(deliveryTrouble(order({ status: 'cancelled', deliveryStatus: 'cancelled' })), null)
+    assert.equal(deliveryTrouble(order({ status: 'refunded', deliveryStatus: 'returned' })), null)
+  })
+  it('в остальных статусах доставки сказать нечего', () => {
+    for (const deliveryStatus of ['', 'pending', 'registered', 'in_transit', 'delivered']) {
+      assert.equal(deliveryTrouble(order({ deliveryStatus })), null, deliveryStatus)
+    }
   })
 })

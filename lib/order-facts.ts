@@ -286,6 +286,17 @@ export function trackView(
   return !online || order.paymentStatus === 'paid' ? { kind: 'soon' } : null
 }
 
+/**
+ * Доставка не удалась, а заказ ещё открыт: посылка возвращается (`returned`) или
+ * отправка отменена (`cancelled`). Раньше в ячейке стояло «Возврат» или
+ * «Отменена», и больше ни слова: что делать, покупательнице не сказано. У
+ * закрытого заказа свой блок — `null`.
+ */
+export function deliveryTrouble(order: Pick<OrderState, 'status' | 'deliveryStatus'>): 'returned' | 'cancelled' | null {
+  if (closedStatus(order.status)) return null
+  return order.deliveryStatus === 'returned' || order.deliveryStatus === 'cancelled' ? order.deliveryStatus : null
+}
+
 /** Способ доставки словами витрины; незнакомый тип — `null` (тогда подпись админки). */
 export function deliveryMethod(
   delivery: Pick<OrderDelivery, 'type'> & Partial<Pick<OrderDelivery, 'pointType' | 'arranged'>>,
