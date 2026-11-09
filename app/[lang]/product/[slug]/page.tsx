@@ -314,17 +314,22 @@ export default async function ProductPage({
               {/* Применение — только у ресниц: у клея и пинцета своя инструкция,
                   а у праймера её нет вовсе. Предупреждение про клей стоит
                   последним и отдельной строкой: это единственное, что человек
-                  обязан узнать до покупки, а не после. */}
+                  обязан узнать до покупки, а не после.
+
+                  Абзацы здесь и ниже набраны как «Описание» и текст тех же
+                  условий на страницах «Доставка» и «Возврат»: 11 px прописными
+                  с разрядкой годится для меток, а условия в двести знаков так
+                  не читаются (З-8). */}
               {isLashes ? (
                 <details className="acc">
                   <summary className="t-h3">{t.product.usage}</summary>
                   <div className="acc-body flex flex-col gap-4">
                     {t.product.usageBody.map((par) => (
-                      <p key={par} className="t-label t-muted">
+                      <p key={par} className="t-lead t-muted">
                         {par}
                       </p>
                     ))}
-                    <p className="t-label">{t.product.noGlue}</p>
+                    <p className="t-lead">{t.product.noGlue}</p>
                   </div>
                 </details>
               ) : null}
@@ -333,7 +338,7 @@ export default async function ProductPage({
                 <summary className="t-h3">{t.footer.delivery}</summary>
                 <div className="acc-body flex flex-col gap-4">
                   {t.info.delivery.body.map((par) => fillFree(par, lang, freeSum)).map((par) => (
-                    <p key={par} className="t-label t-muted">
+                    <p key={par} className="t-lead t-muted">
                       {par}
                     </p>
                   ))}
@@ -349,7 +354,7 @@ export default async function ProductPage({
                 <summary className="t-h3">{t.footer.returns}</summary>
                 <div className="acc-body flex flex-col gap-4">
                   {t.info.returns.body.map((par) => (
-                    <p key={par} className="t-label t-muted">
+                    <p key={par} className="t-lead t-muted">
                       {par}
                     </p>
                   ))}
