@@ -434,7 +434,7 @@ function ContactList({ lang, seller }: { lang: Locale; seller: Seller }) {
     /* Изготовитель — юридическое имя производителя товара; продавец ниже
        отдельной строкой, это разные лица и путать их нельзя. */
     { label: t.product.specMaker, value: MAKER },
-    { label: t.footer.offer, value: seller.legal },
+    { label: t.info.contacts.seller, value: seller.legal },
   ].filter((r) => r.value)
   return (
     <dl className="mt-8">

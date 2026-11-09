@@ -6,6 +6,8 @@
 
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
 import { BLANKS, CONTENT } from './content.ts'
 import { LOCALES } from './i18n.ts'
 
@@ -147,6 +149,34 @@ describe('Справочная сумма подписана честно (ск�
       assert.ok(s.methods.arranged && s.arrangedNote && s.pointCode.includes('{code}'))
       // Номер менеджера уже на экране — «номер он сообщит сам» было бы неправдой (мелочь 7).
       assert.doesNotMatch(s.arrangedTrackNote, /сообщит сам|will tell you himself|سيخبركِ/)
+    })
+  }
+})
+
+describe('Оферты на витрине нет — и мёртвых ссылок на неё (аудит E-01, Н-9)', () => {
+  const root = join(import.meta.dirname, '..')
+  /** Исходники витрины, без тестов. */
+  const sources = (dir: string): string[] =>
+    readdirSync(join(root, dir), { withFileTypes: true }).flatMap((e) => {
+      const rel = join(dir, e.name)
+      if (e.isDirectory()) return sources(rel)
+      return /\.tsx?$/.test(e.name) && !/\.test\./.test(e.name) ? [rel] : []
+    })
+  const infoPage = readFileSync(join(root, 'app/[lang]/info/[slug]/page.tsx'), 'utf8')
+  const hasOffer = /INFO_SLUGS = \[[^\]]*'offer'/.test(infoPage)
+
+  it('страницы оферты нет — ни одна ссылка на неё не ведёт: придёт текст, вернутся вместе', () => {
+    if (hasOffer) return
+    const bad = ['app', 'components', 'lib'].flatMap(sources).filter((f) => {
+      return /info\/offer/.test(readFileSync(join(root, f), 'utf8'))
+    })
+    assert.deepEqual(bad, [])
+  })
+  for (const lang of LOCALES) {
+    it(`${lang}: строка реквизитов подписана продавцом, а не офертой`, () => {
+      assert.ok(CONTENT[lang].info.contacts.seller)
+      assert.doesNotMatch(CONTENT[lang].info.contacts.seller, /Оферта|Terms|الشروط/)
+      if (!hasOffer) assert.equal('offer' in CONTENT[lang].footer, false)
     })
   }
 })

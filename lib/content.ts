@@ -36,7 +36,7 @@ export type Seller = {
   phone: string | null
   email: string | null
   address: string | null
-  /** Одной строкой, как в оферте: «ИП …, ОГРНИП …, ИНН …». */
+  /** Реквизиты одной строкой: «ИП …, ОГРНИП …, ИНН …». */
   legal: string | null
   /** Юридический адрес — им подписан оператор персональных данных. */
   legalAddress: string | null
@@ -214,7 +214,7 @@ type Dict = {
       claim: string
       body: string[]
     }
-    contacts: { title: string; lead: string; phone: string; address: string }
+    contacts: { title: string; lead: string; phone: string; address: string; seller: string }
     delivery: {
       title: string
       lead: string
@@ -861,7 +861,6 @@ type Dict = {
     payment: string
     returns: string
     contacts: string
-    offer: string
     privacy: string
     rights: string
     social: string
@@ -1005,6 +1004,7 @@ const ru: Dict = {
       lead: 'Пишите по любому вопросу — ответим в рабочее время.',
       phone: 'Телефон',
       address: 'Адрес',
+      seller: 'Продавец',
     },
     delivery: {
       title: 'Доставка и оплата',
@@ -1464,7 +1464,6 @@ const ru: Dict = {
     payment: 'Оплата',
     returns: 'Возврат',
     contacts: 'Контакты',
-    offer: 'Оферта',
     privacy: 'Конфиденциальность',
     rights: 'Все права защищены',
     social: 'Соцсети',
@@ -1596,6 +1595,7 @@ const en: Dict = {
       lead: 'Write to us about anything — we answer during working hours.',
       phone: 'Phone',
       address: 'Address',
+      seller: 'Seller',
     },
     delivery: {
       title: 'Shipping & payment',
@@ -2056,7 +2056,6 @@ const en: Dict = {
     payment: 'Payment',
     returns: 'Returns',
     contacts: 'Contact',
-    offer: 'Terms',
     privacy: 'Privacy',
     rights: 'All rights reserved',
     social: 'Social',
@@ -2194,6 +2193,7 @@ const ar: Dict = {
       lead: 'اكتبي إلينا في أي أمر — نردّ خلال ساعات العمل.',
       phone: 'الهاتف',
       address: 'العنوان',
+      seller: 'البائع',
     },
     delivery: {
       title: 'الشحن والدفع',
@@ -2650,7 +2650,6 @@ const ar: Dict = {
     payment: 'الدفع',
     returns: 'الإرجاع',
     contacts: 'التواصل',
-    offer: 'الشروط',
     privacy: 'الخصوصية',
     rights: 'جميع الحقوق محفوظة',
     social: 'التواصل الاجتماعي',
