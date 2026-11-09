@@ -174,7 +174,16 @@ export async function POST(request: Request): Promise<Response> {
   const res = await admik<AdmikOrder>('/orders', {
     method: 'POST',
     headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {},
-    body: orderRequestBody({ items: refs.lines, customer, delivery, paymentMethod: method, promoCode, comment, country }),
+    // Выбрана СБП — так и в заказе: менеджер видит то, что выбрала покупательница.
+    body: orderRequestBody({
+      items: refs.lines,
+      customer,
+      delivery,
+      paymentMethod: method === 'card' && body.paymentOption === 'sbp_rub' ? 'sbp' : method,
+      promoCode,
+      comment,
+      country,
+    }),
   })
   if (!res.ok) {
     if (res.status === 422 || res.status === 409) {

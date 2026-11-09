@@ -115,7 +115,10 @@ describe('«через менеджера» не обещает оплату, к
     })
     it(`${lang}: «Доставка и оплата» не говорит «только картой российского банка» — есть и иностранная карта`, () => {
       const info = CONTENT[lang].info.delivery.body.join(' ')
-      assert.match(info, /иностранн|foreign|أجنبية/)
+      assert.match(info, /иностранн|foreign|أجنبي/)
+      // Долларов в кабинете Продамуса нет (09.11.2026): обещать их нельзя, подпись евро обязательна.
+      assert.doesNotMatch(info, /доллар|dollar|دولار/i)
+      assert.match(info, /кроме России, США и Украины|except Russia, the USA and Ukraine|عدا روسيا والولايات المتحدة وأوكرانيا/)
     })
   }
 })

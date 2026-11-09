@@ -1,19 +1,17 @@
 /**
- * Варианты оплаты покупательницы: в рублях, в долларах, в евро (пачка 11,
- * решение владельца 06.11.2026, договор Storefront API — 11-vybor-oplaty.md).
+ * Варианты оплаты покупательницы (решения владельца 06.11 и 09.11.2026, договор
+ * Storefront API — 11-vybor-oplaty.md).
  *
  * Чем платить, решает покупательница, а не страна доставки: у неё может быть
  * карта российского банка, а живёт она где угодно, и наоборот. Варианты
- * присылает админка (`GET /payments/options?country=`): «картой российского
- * банка или СБП — в рублях» (Продамус `AC|SBP`, позже — Т-Банк, это решает
- * настройка админки) и, если включены и курс известен, «иностранной картой — в
- * долларах / в евро» (Продамус). Сумма в валюте — из расчёта корзины
- * (`totals.foreign` в `/cart/quote`), с подписью курса «по курсу ЦБ на ДД.ММ»
- * или «по курсу магазина».
+ * присылает админка (`GET /payments/options?country=`): «карта российского
+ * банка» и «СБП» — в рублях (эквайера решает настройка админки) и, если включены
+ * и курс известен, «Visa или Mastercard иностранного банка» в валюте (Продамус).
+ * Сумма в валюте — из расчёта корзины (`totals.foreign` в `/cart/quote`), с
+ * подписью курса «по курсу ЦБ на ДД.ММ» или «по курсу магазина».
  *
- * Без иностранных вариантов (настройка админки пуста, админка старее пачки 11
- * и ручки нет) витрина выглядит как раньше: выбор способа по провайдеру или
- * его название (`choiceShown`).
+ * Вариант один или ручки нет (админка старее пачки 11) — витрина выглядит как
+ * раньше: выбор способа по провайдеру или его название (`choiceShown`).
  *
  * Правила без сети и без React — их исполняет `node --test`. Импортов нет.
  */
@@ -26,8 +24,19 @@ export type RateSource = 'cbr' | 'manual'
 /** Курс рубля: `value` рублей за единицу валюты; `date` — `YYYY-MM-DD`; `source` — ЦБ или курс магазина. */
 export type Rate = { value: number; date: string; source: RateSource }
 
-/** Вариант оплаты из админки — в порядке показа. Иностранный — только с курсом. */
-export type PayOption = { id: string; currency: string; provider: string; rate?: Rate }
+/**
+ * Вариант оплаты из админки — в порядке показа. Иностранный — только с курсом.
+ * `minAmount` — ниже него платёжная страница не примет оплату; `test` — тестовый
+ * терминал: настоящие деньги не спишутся.
+ */
+export type PayOption = {
+  id: string
+  currency: string
+  provider: string
+  rate?: Rate
+  minAmount?: number
+  test?: boolean
+}
 
 /** Варианты по странам оформления на сайте и без страны — как списки способов (`CountryProviders`). */
 export type CountryOptions = { byCountry: Record<string, PayOption[]>; rest: PayOption[] }
@@ -41,9 +50,9 @@ export type ForeignTotals = Record<string, ForeignTotal>
 /** Оплата заказа в валюте (`GET /orders/:number`): сумма в валюте оплаты и курс, если пришёл. */
 export type OrderPayment = { currency: string; amount: number; rate?: Rate }
 
-/** Код варианта по форме договора: `card_rub`, `card_usd`, `card_eur`. Остальное — мусор. */
+/** Код варианта по форме договора: `card_rub`, `sbp_rub`, `card_usd`, `card_eur`. Остальное — мусор. */
 export function isOptionId(v: unknown): v is string {
-  return typeof v === 'string' && /^card_[a-z]{3}$/.test(v)
+  return typeof v === 'string' && /^(card|sbp)_[a-z]{3}$/.test(v)
 }
 
 /** Знаков после запятой у курса — как у админки (`lib/payments/rates/convert.ts`). */
@@ -79,15 +88,24 @@ export function parseOptions(raw: unknown, isProvider: (v: unknown) => boolean):
   if (!Array.isArray(list)) return null
   const out: PayOption[] = []
   for (const item of list) {
-    const o = (item ?? {}) as { id?: unknown; currency?: unknown; provider?: unknown; rate?: unknown }
+    const o = (item ?? {}) as {
+      id?: unknown
+      currency?: unknown
+      provider?: unknown
+      rate?: unknown
+      minAmount?: unknown
+      test?: unknown
+    }
     if (!isOptionId(o.id) || out.some((x) => x.id === o.id)) continue
     if (typeof o.currency !== 'string' || !CURRENCY.test(o.currency) || !isProvider(o.provider)) continue
+    const min = positive(o.minAmount)
+    const extra = { ...(min !== null ? { minAmount: min } : {}), ...(o.test === true ? { test: true } : {}) }
     if (o.currency === 'RUB') {
-      out.push({ id: o.id, currency: 'RUB', provider: o.provider as string })
+      out.push({ id: o.id, currency: 'RUB', provider: o.provider as string, ...extra })
       continue
     }
     const rate = parseRate(o.rate)
-    if (rate) out.push({ id: o.id, currency: o.currency, provider: o.provider as string, rate })
+    if (rate) out.push({ id: o.id, currency: o.currency, provider: o.provider as string, rate, ...extra })
   }
   return out
 }
@@ -129,19 +147,58 @@ export function optionsFor(all: CountryOptions, country: string | null | undefin
 }
 
 /**
- * Показывать ли блок «Как будете платить». Только когда есть из чего выбрать
- * и среди вариантов есть иностранный: один рублёвый вариант — это то, что
- * витрина показывала и раньше, и она выглядит, как раньше (способ по
- * провайдеру или его название).
+ * Показывать ли блок «Как будете платить». Только когда есть из чего выбрать:
+ * один вариант — это то, что витрина показывала и раньше, и она выглядит, как
+ * раньше (способ по провайдеру или его название).
  */
 export function choiceShown(options: readonly PayOption[]): boolean {
-  return options.length >= 2 && options.some((o) => o.currency !== 'RUB')
+  return options.length >= 2
 }
 
-/** Какой вариант отмечен: выбранный, пока он есть, иначе первый (порядок админки). */
-export function pickOption(options: readonly PayOption[], picked: string | null | undefined): string {
-  if (picked && options.some((o) => o.id === picked)) return picked
-  return options[0]?.id ?? ''
+/** Есть ли вариант в валюте: тогда сумма в валюте витрины — справочная, а не «банк спишет рубли». */
+export function foreignShown(options: readonly PayOption[]): boolean {
+  return options.some((o) => o.currency !== 'RUB')
+}
+
+/**
+ * Какой вариант отмечен: выбранный, пока он есть и доступен, иначе первый
+ * доступный (порядок админки). `off` — вариант сейчас нельзя выбрать (заказ ниже
+ * минимума): покупательница видит это до нажатия, а не на странице банка.
+ */
+export function pickOption(
+  options: readonly PayOption[],
+  picked: string | null | undefined,
+  off: (option: PayOption) => boolean = () => false,
+): string {
+  if (picked && options.some((o) => o.id === picked && !off(o))) return picked
+  return options.find((o) => !off(o))?.id ?? ''
+}
+
+/** Сумма в валюте варианта ниже его минимума? Сравнение в центах, минимума нет — нет. */
+export function optionBelowMin(option: PayOption, amount: number): boolean {
+  return option.minAmount !== undefined && Math.round(amount * 100) < Math.round(option.minAmount * 100)
+}
+
+/** Сумма в рублях (и суммы из расчёта) делает вариант недоступным? Суммы нет — решит расчёт. */
+export function optionOff(option: PayOption, rubTotal: number | null | undefined, foreign?: ForeignTotals): boolean {
+  if (rubTotal === null || rubTotal === undefined) return false
+  const charge = optionCharge(option, rubTotal, foreign)
+  return charge !== null && optionBelowMin(option, charge.amount)
+}
+
+/**
+ * Почему админка отказала в варианте (`refusal` у `422 option_unavailable`):
+ * заказ ниже минимума — с суммами, чтобы сказать словами. Остальное — общий текст.
+ */
+export type OptionRefusal = { reason: 'below_min'; currency: string; min: number; amount: number } | { reason: 'other' }
+
+export function parseRefusal(raw: unknown): OptionRefusal {
+  const r = (raw ?? {}) as { reason?: unknown; currency?: unknown; minAmount?: unknown; min?: unknown; amount?: unknown }
+  const min = positive(r.minAmount ?? r.min)
+  const amount = positive(r.amount)
+  return r.reason === 'below_min' && typeof r.currency === 'string' && CURRENCY.test(r.currency) && min !== null && amount !== null
+    ? { reason: 'below_min', currency: r.currency, min, amount }
+    : { reason: 'other' }
 }
 
 /** Вариант по валюте оплаты заказа — чтобы «Оплатить заново» начинал с того же. */
@@ -213,7 +270,9 @@ export function startOption(
   saved: string | null | undefined,
 ): string {
   const known = (id: string | null | undefined) => Boolean(id) && options.some((o) => o.id === id)
-  return pickOption(options, known(current) ? current : saved)
+  // Карта и СБП оба в рублях: по валюте заказа их не различить, а выбранный на оформлении точнее.
+  const sameCurrency = options.find((o) => o.id === current)?.currency === options.find((o) => o.id === saved)?.currency
+  return pickOption(options, known(current) && !(known(saved) && sameCurrency) ? current : saved)
 }
 
 /**

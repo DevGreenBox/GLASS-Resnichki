@@ -50,7 +50,7 @@ export type SavedOrder = { number: string; token: string; at: number; country?: 
 
 /** Код варианта оплаты по форме договора — как `isOptionId` в lib/pay-options (импорт здесь — только типы). */
 function isOption(v: unknown): v is string {
-  return typeof v === 'string' && /^card_[a-z]{3}$/.test(v)
+  return typeof v === 'string' && /^(card|sbp)_[a-z]{3}$/.test(v)
 }
 
 /**

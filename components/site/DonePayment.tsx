@@ -18,7 +18,7 @@ import {
 } from '@/lib/checkout-pay'
 import { usePageRestore } from '@/lib/page-restore'
 import { doneLeadShown, orderCountryOf, orderSituation } from '@/lib/order-facts'
-import { NO_COUNTRY_OPTIONS, choiceShown, optionOfCurrency, optionsFor, type CountryOptions } from '@/lib/pay-options'
+import { NO_COUNTRY_OPTIONS, foreignShown, optionOfCurrency, optionsFor, type CountryOptions } from '@/lib/pay-options'
 import { paymentLine } from '@/components/site/PayOptionChoice'
 import { OrderCancelled } from '@/components/site/OrderCancelled'
 import { OrderReview } from '@/components/site/OrderReview'
@@ -211,7 +211,7 @@ export function DonePayment({
   // спишет рубли» не к месту.
   const paidLine = order?.payment ? paymentLine(lang, order.payment, order, situation?.kind === 'open') : null
   const approx =
-    order && situation?.kind === 'open' && isPayable(order) && !order.payment && !choiceShown(optList)
+    order && situation?.kind === 'open' && isPayable(order) && !order.payment && !foreignShown(optList)
       ? (total?.approx ?? null)
       : null
 

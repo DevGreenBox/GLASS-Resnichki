@@ -9,6 +9,11 @@ import {
   NO_COUNTRY_OPTIONS,
   RUB_OPTION,
   choiceShown,
+  foreignShown,
+  isOptionId,
+  optionBelowMin,
+  optionOff,
+  parseRefusal,
   foreignCharge,
   formatRate,
   optionCharge,
@@ -31,6 +36,7 @@ import {
 const provider = (v: unknown) => v === 'prodamus' || v === 'tbank'
 const rate = { value: '92.1234', date: '2026-11-06', source: 'cbr' }
 const RUB: PayOption = { id: 'card_rub', currency: 'RUB', provider: 'prodamus' }
+const SBP: PayOption = { id: 'sbp_rub', currency: 'RUB', provider: 'prodamus' }
 const USD: PayOption = { id: 'card_usd', currency: 'USD', provider: 'prodamus', rate: { value: 92.1234, date: '2026-11-06', source: 'cbr' } }
 const EUR: PayOption = { id: 'card_eur', currency: 'EUR', provider: 'prodamus', rate: { value: 99.5, date: '2026-11-06', source: 'manual' } }
 
@@ -97,9 +103,12 @@ describe('parseRate, parseForeign, parseOrderPayment', () => {
 })
 
 describe('выбор варианта', () => {
-  it('без иностранных вариантов блока нет — витрина выглядит, как раньше', () => {
+  it('один вариант — блока нет, витрина как раньше; карта и СБП — выбор, хоть оба в рублях', () => {
     assert.equal(choiceShown([]), false)
     assert.equal(choiceShown([RUB]), false)
+    assert.equal(choiceShown([RUB, SBP]), true)
+    assert.equal(foreignShown([RUB, SBP]), false)
+    assert.equal(foreignShown([RUB, USD]), true)
     assert.equal(choiceShown([RUB, USD]), true)
     assert.equal(choiceShown([RUB, USD, EUR]), true)
   })
@@ -226,5 +235,69 @@ describe('С-2: «К оплате» в валюте — только у откр
   it('открытый заказ ждёт банк — «К оплате»', () => {
     assert.equal(paymentLineKind('pending', true), 'due')
     assert.equal(paymentLineKind('pending'), 'due')
+  })
+})
+
+// Решение владельца 09.11.2026: карта РФ, СБП, Visa/Mastercard в евро; заказ ниже минимума до страницы
+// Продамуса не доходит, вариант виден с причиной.
+describe('варианты 09.11: СБП, минимум, тестовый терминал', () => {
+  const EUR10: PayOption = {
+    id: 'card_eur',
+    currency: 'EUR',
+    provider: 'prodamus',
+    rate: { value: 100, date: '2026-11-09', source: 'cbr' },
+    minAmount: 10,
+  }
+  it('sbp_rub по форме договора; ответ админки сохраняет минимум и пометку теста', () => {
+    assert.equal(isOptionId('sbp_rub'), true)
+    assert.equal(isOptionId('sbp'), false)
+    const got = parseOptions(
+      {
+        options: [
+          { id: 'card_rub', currency: 'RUB', provider: 'tbank', test: true },
+          { id: 'sbp_rub', currency: 'RUB', provider: 'tbank', test: true },
+          { id: 'card_eur', currency: 'EUR', provider: 'prodamus', rate: { value: '100', date: '2026-11-09', source: 'cbr' }, minAmount: '10.00' },
+        ],
+      },
+      () => true,
+    )
+    assert.deepEqual(got?.map((o) => [o.id, o.test ?? false, o.minAmount ?? null]), [
+      ['card_rub', true, null],
+      ['sbp_rub', true, null],
+      ['card_eur', false, 10],
+    ])
+  })
+  it('граница минимума считается в центах: 10,00 € можно, 9,99 € нет', () => {
+    assert.equal(optionBelowMin(EUR10, 10), false)
+    assert.equal(optionBelowMin(EUR10, 9.99), true)
+    assert.equal(optionBelowMin(RUB, 1), false)
+  })
+  it('сумма из расчёта главнее пересчёта; суммы ещё нет — вариант не закрыт', () => {
+    assert.equal(optionOff(EUR10, null), false)
+    assert.equal(optionOff(EUR10, 1000), false)
+    assert.equal(optionOff(EUR10, 999), true)
+    const foreign = { EUR: { amount: 12, rate: { value: 100, date: '2026-11-09', source: 'cbr' as const } } }
+    assert.equal(optionOff(EUR10, 999, foreign), false)
+    assert.equal(optionOff(RUB, 1), false)
+  })
+  it('стал недоступен — отмечен первый доступный; снова доступен — выбор покупательницы', () => {
+    const list = [RUB, SBP, EUR10]
+    assert.equal(pickOption(list, 'card_eur', (o) => optionOff(o, 500)), 'card_rub')
+    assert.equal(pickOption(list, 'card_eur', (o) => optionOff(o, 1500)), 'card_eur')
+    assert.equal(pickOption([EUR10], 'card_eur', (o) => optionOff(o, 500)), '')
+  })
+  it('«Оплатить заново»: карта и СБП оба в рублях — точнее выбранный на оформлении', () => {
+    assert.equal(startOption([RUB, SBP, EUR10], 'card_rub', 'sbp_rub'), 'sbp_rub')
+    assert.equal(startOption([RUB, SBP, EUR10], 'card_eur', 'sbp_rub'), 'card_eur')
+  })
+  it('причина отказа админки: ниже минимума с суммами, остальное — общий текст', () => {
+    assert.deepEqual(parseRefusal({ reason: 'below_min', currency: 'EUR', minAmount: '10.00', amount: '5.00' }), {
+      reason: 'below_min',
+      currency: 'EUR',
+      min: 10,
+      amount: 5,
+    })
+    assert.deepEqual(parseRefusal({ reason: 'rejected', currency: 'EUR' }), { reason: 'other' })
+    assert.deepEqual(parseRefusal(undefined), { reason: 'other' })
   })
 })

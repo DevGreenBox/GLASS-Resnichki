@@ -431,6 +431,8 @@ export type RefusalDetail = {
   reason?: string
   issues?: RefusalIssue[]
   promoReason?: PromoReason
+  /** Причина отказа в варианте оплаты (`422 option_unavailable`). */
+  refusal?: unknown
 }
 
 /**
@@ -456,6 +458,7 @@ export function readRefusal(raw: unknown): RefusalDetail {
   }
   const promo = PROMO_REASONS.find((r) => r === e.promoReason)
   if (promo) out.promoReason = promo
+  if (typeof e.refusal === 'object' && e.refusal !== null) out.refusal = e.refusal
   return out
 }
 
@@ -605,13 +608,16 @@ export function paymentInitRequest(
   provider?: string,
   country?: string,
   option?: string,
-): { path: '/payments/init'; body: Record<string, string> } {
+  /** Покупательница подтвердила: прежней ссылкой оплатить не вышло, нужна другая сейчас. */
+  replaceLive = false,
+): { path: '/payments/init'; body: Record<string, string | boolean> } {
   return {
     path: '/payments/init',
     body: {
       ...base,
       ...(option ? { option } : provider ? { provider } : {}),
       ...(country ? { country } : {}),
+      ...(replaceLive ? { replaceLive: true } : {}),
     },
   }
 }
@@ -698,9 +704,10 @@ export type PayFailure =
   /**
    * Выбранный вариант оплаты (пачка 11: в долларах, в евро) сейчас недоступен
    * — выключен или курса нет. Не «не удалось открыть оплату», а «выберите
-   * другой вариант»: рубли, скорее всего, открываются.
+   * другой вариант»: рубли, скорее всего, открываются. `refusal` — причина из
+   * ответа админки (заказ ниже минимума — с суммами), разбирает lib/pay-options.
    */
-  | { kind: 'option' }
+  | { kind: 'option'; refusal?: unknown }
   /** Слишком много запросов (429): повторить через `seconds`. */
   | { kind: 'rate'; seconds: number }
   | { kind: 'pay' }
@@ -727,6 +734,7 @@ export function payFailure(
   const p = (typeof payload === 'object' && payload !== null ? payload : {}) as {
     error?: unknown
     retryAfter?: unknown
+    refusal?: unknown
   }
   if (p.error === 'busy') {
     const sec = typeof p.retryAfter === 'number' ? clampRetry(p.retryAfter) : null
@@ -737,7 +745,7 @@ export function payFailure(
     if (previous === PRODAMUS) return { kind: 'review' }
     return locked ? { kind: 'progress' } : { kind: 'conflict' }
   }
-  if (p.error === 'option') return { kind: 'option' }
+  if (p.error === 'option') return { kind: 'option', ...(p.refusal ? { refusal: p.refusal } : {}) }
   if (canChoose && p.error === 'invalid') return { kind: 'method' }
   return { kind: 'pay' }
 }

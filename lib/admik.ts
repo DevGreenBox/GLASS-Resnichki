@@ -468,8 +468,10 @@ export async function initPayment(
    * раньше. Провайдер варианта неизвестен — проверки нет, способ решает админка.
    */
   option?: { id: string; provider?: string },
+  /** Прежней ссылкой оплатить не вышло (`Оплатить заново`): админка выдаст другую сразу. */
+  replaceLive = false,
 ): Promise<AdmikResult<AdmikPayment>> {
-  const req = paymentInitRequest(paymentInitBody(request, lang, number, accessToken), provider, country, option?.id)
+  const req = paymentInitRequest(paymentInitBody(request, lang, number, accessToken), provider, country, option?.id, replaceLive)
   const res = await admik<AdmikPayment>(req.path, { method: 'POST', body: req.body })
   const expected = option ? option.provider : provider
   if (res.ok && expected && res.data?.provider !== expected) {
