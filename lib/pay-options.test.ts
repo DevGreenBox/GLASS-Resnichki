@@ -151,6 +151,13 @@ describe('суммы в валюте', () => {
     assert.equal(foreignCharge(9201, 92), 100.02)
     assert.equal(foreignCharge(0.3, 0.1), 3)
   })
+
+  it('не число не роняет отрисовку: BigInt(NaN) бросал бы RangeError, а сумма равна нулю (ревью, мелочь 8)', () => {
+    assert.equal(foreignCharge(Number.NaN, 92), 0)
+    assert.equal(foreignCharge(100, Number.NaN), 0)
+    assert.equal(foreignCharge(Number.POSITIVE_INFINITY, 92), 0)
+    assert.equal(foreignCharge(100, Number.POSITIVE_INFINITY), 0)
+  })
   it('курс с 5–6 знаками — как у админки: справочная цена сходится с суммой к оплате (ревью второго круга, мелочь 10)', () => {
     // Случай, где округление курса до 4 знаков давало на цент меньше суммы к оплате.
     assert.equal(foreignCharge(5600, 82.123456), 68.2)

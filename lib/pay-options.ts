@@ -161,7 +161,8 @@ export function optionOfCurrency(options: readonly PayOption[], currency: string
 export function foreignCharge(rub: number, rate: number): number {
   const kopecks = Math.round(rub * 100)
   const micro = Math.round(rate * RATE_SCALE)
-  if (kopecks <= 0 || micro <= 0) return 0
+  // `BigInt` бросает на нечисле, а исключение здесь — упавшая отрисовка цены.
+  if (!Number.isFinite(kopecks) || !Number.isFinite(micro) || kopecks <= 0 || micro <= 0) return 0
   const m = BigInt(micro)
   return Number((BigInt(kopecks) * BigInt(RATE_SCALE) + m - BigInt(1)) / m) / 100
 }
