@@ -23,6 +23,20 @@ import { COLLAB_UI } from '@/lib/collab'
  * Мобильное решение отдельное: на 390 навигация уезжает в полноэкранную панель,
  * а в шапке остаются только логотип, поиск и корзина — три цели, в которые
  * попадают большим пальцем.
+ *
+ * ЛОГОТИП НЕ СЖИМАЕТСЯ НИКОГДА (пачка 16). Строка меню набрана без переносов,
+ * и когда пунктов было больше, чем места, flex отдавал недостающее логотипу:
+ * на 1920 при масштабе Windows 125 % (окно 1536 CSS px) от «S GLASS»
+ * оставалось «S |||» (замечание тестировщика 15.11). Теперь логотип
+ * `shrink-0`, а наборы пунктов включаются по ширине, замеренной на самом
+ * длинном языке — русском — с запасом на полосу прокрутки Windows (17 px) и
+ * разницу в отрисовке шрифта (замер 16.11, gate/16-store/pw/header-need.mjs):
+ *
+ *   < 1120 — компактный вид: «Меню», логотип, знаки (на 1024 русская строка
+ *            из четырёх пунктов не помещалась на 24 px);
+ *   1120+  — каталог, блог, «нас выбирают», «помощь» плашкой;
+ *   1472+  — вместо «помощи» доставка, возврат и контакты строкой (нужно 1419);
+ *   1760+  — ещё «сотрудничество» и «о бренде» (нужно 1696).
  */
 export function Header({ lang }: { lang: Locale }) {
   const t = CONTENT[lang]
@@ -87,7 +101,7 @@ export function Header({ lang }: { lang: Locale }) {
       <div className="wrap flex h-[var(--header-h)] items-center gap-4">
         <button
           type="button"
-          className="t-nav tap -ms-2 px-2 lg:hidden"
+          className="t-nav tap -ms-2 px-2 min-[1120px]:hidden"
           aria-expanded={open}
           aria-controls="mobile-nav"
           onClick={() => setOpen((v) => !v)}
@@ -97,7 +111,7 @@ export function Header({ lang }: { lang: Locale }) {
 
         {/* Логотип разложен на знак и надпись: вертикальный локап целиком
             в полосе высотой 72px нечитаем — слово GLASS сжималось бы до 8px. */}
-        <Link href={`/${lang}`} className="tap gap-3" aria-label="GLASS OWM">
+        <Link href={`/${lang}`} className="tap shrink-0 gap-3" aria-label="GLASS OWM">
           <Image src="/media/logo-mark.png" alt="" width={210} height={254} priority className="h-9 w-auto" />
           {/* Пока меню открыто, слово прячется, а знак остаётся: «Закрыть»
               шире «Меню» на тридцать пикселей, и на 390 логотип наезжал на
@@ -108,11 +122,11 @@ export function Header({ lang }: { lang: Locale }) {
             width={770}
             height={116}
             priority
-            className={`h-4 w-auto ${open ? 'hidden lg:block' : ''}`}
+            className={`h-4 w-auto ${open ? 'hidden min-[1120px]:block' : ''}`}
           />
         </Link>
 
-        <nav aria-label={t.nav.menu} className="t-nav ms-6 hidden items-center gap-5 whitespace-nowrap lg:flex xl:ms-8">
+        <nav aria-label={t.nav.menu} className="t-nav ms-6 hidden items-center gap-5 whitespace-nowrap min-[1120px]:flex xl:ms-8">
           <div className="group/nav relative">
             <Link href={`/${lang}/catalog`} className="lnk tap">
               {t.nav.shop}
@@ -166,16 +180,17 @@ export function Header({ lang }: { lang: Locale }) {
 
           {/* Разделы каталога живут в плашке слева и в строке не повторяются:
               вместе с «О бренде» они занимали 400 px, а на 1024 их вовсе не
-              было куда поставить. «О бренде» возвращается в строку с 1536,
-              где место есть; ниже он там же, в плашке.
+              было куда поставить. «О бренде» возвращается в строку с 1760,
+              где место есть и в русской строке (с 1536 его не было — пачка 16);
+              ниже он там же, в плашке.
 
               «Сотрудничество» — там же и по той же причине: оно адресовано
               мастерам и салонам, а не покупателю, и в тесной строке уступает
               место блогу. Полный список остаётся в футере. */}
-          <Link href={`/${lang}/collab`} className="lnk tap hidden 2xl:inline-flex">
+          <Link href={`/${lang}/collab`} className="lnk tap hidden min-[1760px]:inline-flex">
             {COLLAB_UI[lang].nav}
           </Link>
-          <Link href={`/${lang}/info/about`} className="lnk tap hidden 2xl:inline-flex">
+          <Link href={`/${lang}/info/about`} className="lnk tap hidden min-[1760px]:inline-flex">
             {t.nav.about}
           </Link>
 
@@ -187,15 +202,16 @@ export function Header({ lang }: { lang: Locale }) {
               207 px — с ней строка перестаёт помещаться даже на 1536. Это
               юридическая страница, её место в футере, где она и осталась.
 
-              Ниже 1280 в строке нет места и на три, поэтому там они
-              сворачиваются в ту же плашку, что была раньше. */}
+              Ниже 1472 в русской строке нет места и на три (пачка 16: с 1280
+              они сжимали логотип), поэтому там они сворачиваются в ту же
+              плашку, что была раньше. */}
           {care.slice(0, 3).map((l) => (
-            <Link key={l.href} href={l.href} className="lnk tap hidden xl:inline-flex">
+            <Link key={l.href} href={l.href} className="lnk tap hidden min-[1472px]:inline-flex">
               {l.label}
             </Link>
           ))}
 
-          <div className="group/care relative xl:hidden">
+          <div className="group/care relative min-[1472px]:hidden">
             <Link href={`/${lang}/info/delivery`} className="lnk tap">
               {t.footer.care}
             </Link>
@@ -219,7 +235,7 @@ export function Header({ lang }: { lang: Locale }) {
             возвращают на место и то и другое, а слова остаются в мобильном
             меню, где на них есть место. */}
         <div className="t-nav ms-auto flex items-center gap-1 sm:gap-2">
-          <div className="hidden lg:block">
+          <div className="hidden min-[1120px]:block">
             <Switchers lang={lang} compact fields={['lang', 'currency']} />
           </div>
           {/* Настоящий поиск по сайту вместо ссылки на каталог. На телефоне
@@ -258,7 +274,7 @@ export function Header({ lang }: { lang: Locale }) {
       </div>
 
       {open ? (
-        <nav id="mobile-nav" className="wrap border-t border-[var(--color-rule)] py-4 lg:hidden">
+        <nav id="mobile-nav" className="wrap border-t border-[var(--color-rule)] py-4 min-[1120px]:hidden">
           <div className="border-b border-[var(--color-rule)] pb-3">
             <SearchPanel lang={lang} label />
           </div>
