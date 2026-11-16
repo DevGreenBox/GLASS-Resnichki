@@ -32,6 +32,9 @@ import {
   pollStep,
   promoSwap,
   providersFor,
+  cartQuotePause,
+  CART_QUOTE_PAUSE_MS,
+  CART_STOCK_PAUSE_MS,
   quoteBlock,
   readRefusal,
   refusalSlugs,
@@ -968,6 +971,24 @@ describe('16: promoSwap — второй код поверх действующ�
     // Пустое поле снимает код — это не второй код.
     assert.equal(promoSwap('  ', 'TEST', applied), null)
     assert.equal(promoSwap('FREE', '', applied), null)
+  })
+})
+
+describe('16 (регрессии): cartQuotePause — пауза перед расчётом корзины', () => {
+  it('с промокодом — коротко: покупательница ждёт скидку', () => {
+    assert.equal(cartQuotePause('QA150'), CART_QUOTE_PAUSE_MS)
+    assert.equal(CART_QUOTE_PAUSE_MS, 350)
+  })
+  it('без кода расчёт нужен только ради остатка — пауза длиннее, лимит по IP общий с оформлением', () => {
+    // Медленные «+» (450 мс между нажатиями) с паузой 350 мс давали по запросу на нажатие:
+    // 30 нажатий и оформление упирались в 40 расчётов в минуту с адреса — оформление
+    // отвечало «слишком много запросов». С паузой длиннее шага нажатий — один расчёт.
+    assert.equal(cartQuotePause(null), CART_STOCK_PAUSE_MS)
+    assert.equal(cartQuotePause(''), CART_STOCK_PAUSE_MS)
+    assert.equal(cartQuotePause('   '), CART_STOCK_PAUSE_MS)
+    assert.ok(CART_STOCK_PAUSE_MS >= 1000, `${CART_STOCK_PAUSE_MS}`)
+    // Предупреждение об остатке не должно запаздывать заметно дольше пары секунд.
+    assert.ok(CART_STOCK_PAUSE_MS <= 1500, `${CART_STOCK_PAUSE_MS}`)
   })
 })
 

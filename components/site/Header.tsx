@@ -98,7 +98,12 @@ export function Header({ lang }: { lang: Locale }) {
       </a>
       <PromoBar lang={lang} />
       <header className="sticky top-0 z-50 border-b border-[var(--color-rule)] bg-[var(--color-paper)]">
-      <div className="wrap flex h-[var(--header-h)] items-center gap-4">
+      {/* На экране меньше 390 px промежутки строки вдвое меньше, а меньше 360 px
+          слово логотипа прячется, как при открытом меню (проверка регрессий
+          пачки 16): логотип больше не сжимается, и на 320 корзина уезжала за
+          край экрана, на 360 при 10+ штуках в корзине обрезался счётчик, а на
+          375 значки заезжали в правое поле. */}
+      <div className="wrap flex h-[var(--header-h)] items-center gap-4 max-[390px]:gap-2">
         <button
           type="button"
           className="t-nav tap -ms-2 px-2 min-[1120px]:hidden"
@@ -122,7 +127,7 @@ export function Header({ lang }: { lang: Locale }) {
             width={770}
             height={116}
             priority
-            className={`h-4 w-auto ${open ? 'hidden min-[1120px]:block' : ''}`}
+            className={`h-4 w-auto max-[360px]:hidden ${open ? 'hidden min-[1120px]:block' : ''}`}
           />
         </Link>
 
@@ -149,6 +154,14 @@ export function Header({ lang }: { lang: Locale }) {
                       </Link>
                     </li>
                   ))}
+                  {/* Рядом с «О бренде»: в строке «Сотрудничество» только с 1760,
+                      а ниже до него из шапки было не добраться (проверка
+                      регрессий пачки 16: с 1536 до 1760 его не стало и в строке). */}
+                  <li>
+                    <Link href={`/${lang}/collab`} className="lnk tap-sm block py-1">
+                      {COLLAB_UI[lang].nav}
+                    </Link>
+                  </li>
                 </ul>
 
                 {collections.length ? (
@@ -186,7 +199,8 @@ export function Header({ lang }: { lang: Locale }) {
 
               «Сотрудничество» — там же и по той же причине: оно адресовано
               мастерам и салонам, а не покупателю, и в тесной строке уступает
-              место блогу. Полный список остаётся в футере. */}
+              место блогу. В плашке оно стоит последним пунктом, полный список
+              — ещё и в футере. */}
           <Link href={`/${lang}/collab`} className="lnk tap hidden min-[1760px]:inline-flex">
             {COLLAB_UI[lang].nav}
           </Link>

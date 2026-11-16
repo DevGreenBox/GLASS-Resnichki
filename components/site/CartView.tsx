@@ -28,6 +28,7 @@ import { cartGap } from '@/lib/catalog-snapshot'
 import type { CheckoutItem, Quote } from '@/lib/checkout'
 import {
   PROMO_MAX,
+  cartQuotePause,
   goneRefusal,
   promoApply,
   promoInputCode,
@@ -182,7 +183,9 @@ export function CartView({ lang }: { lang: Locale }) {
     if (!promoRequest) return
     const asked = (JSON.parse(promoRequest) as { promoCode?: string }).promoCode ?? ''
     const ctrl = new AbortController()
-    // После паузы, как на оформлении: «+» три раза подряд — один расчёт.
+    // После паузы, как на оформлении: «+» три раза подряд — один расчёт. Без
+    // кода пауза длиннее: расчёт только ради остатка, а лимит по IP общий с
+    // оформлением (`cartQuotePause`).
     const id = setTimeout(() => {
       // Сбой — без прежнего ответа на другой код; на этот же — с ним.
       // `wait` — отказ 429: «повторите через N с», а не «магазин не ответил»;
@@ -213,7 +216,7 @@ export function CartView({ lang }: { lang: Locale }) {
           // Отмена прежнего запроса — не сбой: его ответ уже не нужен.
           if (!ctrl.signal.aborted) failed()
         })
-    }, 350)
+    }, cartQuotePause(asked))
     return () => {
       clearTimeout(id)
       ctrl.abort()
