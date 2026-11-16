@@ -673,7 +673,8 @@ export function CartView({ lang }: { lang: Locale }) {
               onClick={() => {
                 // Код набран, а «Применить» не нажато — применяем при переходе:
                 // на оформлении он будет в поле и в расчёте, с ответом админки.
-                const carry = promoToCarry(code, promo)
+                // Действующий код набранный не вытесняет (пачка 16, ревью).
+                const carry = promoToCarry(code, promo, view)
                 if (carry) applyPromo(carry)
               }}
             >

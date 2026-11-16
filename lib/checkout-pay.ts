@@ -285,11 +285,15 @@ export function promoPending(input: string, applied: string): boolean {
  * Теперь он применяется, и что о нём ответила админка, видно уже на
  * оформлении — с причиной отказа и «Убрать». Пустое поле применённый код не
  * снимает: снимают его «Применить» на стёртом поле или «Убрать», а не уход со
- * страницы.
+ * страницы. Действующий код (`view`, `promoSwap`) уход со страницы тоже не
+ * вытесняет: на заказ один промокод (пачка 16).
  */
-export function promoToCarry(input: string, applied: string | null): string | null {
+export function promoToCarry(input: string, applied: string | null, view?: PromoView): string | null {
   const code = promoInputCode(input)
-  return code && !samePromo(code, applied ?? '') ? code : null
+  if (!code || samePromo(code, applied ?? '')) return null
+  // Действующий код переход не вытесняет (пачка 16, ревью): на заказ один
+  // промокод, и заменить его можно только явно — «Применить … вместо него».
+  return view && promoSwap(code, applied ?? '', view) ? null : code
 }
 
 /**

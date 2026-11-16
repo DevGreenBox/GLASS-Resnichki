@@ -67,12 +67,14 @@ const PHONE = /^\d{7,15}$/
 export function whatsappLink(raw: string): SocialLink | null {
   const url = parse(raw)
   if (!url) return null
-  const digits =
+  const asked =
     host(url) === 'wa.me'
       ? onlySegment(url)
       : host(url) === 'api.whatsapp.com'
         ? url.searchParams.get('phone')
         : null
+  // «+» перед номером: в параметре адреса он читается как пробел (`?phone=+7…`).
+  const digits = asked?.trim().replace(/^\+/, '')
   return digits && PHONE.test(digits) ? { href: url.href, label: `+${digits}` } : null
 }
 

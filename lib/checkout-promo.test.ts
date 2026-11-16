@@ -333,6 +333,15 @@ describe('promoToCarry: набранный в корзине код при пе�
   it('в поле тот же код (другой регистр) — уже применён, менять нечего', () => {
     assert.equal(promoToCarry('qa150', 'QA150'), null)
   })
+  it('16 (ревью): действующий код переход не вытесняет — на заказ один промокод', () => {
+    // QA150 применён и действует, в поле набран TEST20, нажато «Оформить» — QA150 остаётся.
+    assert.equal(promoToCarry('TEST20', 'QA150', { kind: 'applied', code: 'QA150', discount: 129 }), null)
+    assert.equal(promoToCarry('TEST20', 'QA150', { kind: 'freeLater' }), null)
+    // Прежний отвергнут или ничего не даёт — переносим набранный, как раньше.
+    assert.equal(promoToCarry('TEST20', 'NOPE', { kind: 'refused', reason: 'not_found' }), 'TEST20')
+    assert.equal(promoToCarry('TEST20', 'QA150', { kind: 'noEffect' }), 'TEST20')
+    assert.equal(promoToCarry('TEST20', null, { kind: 'none' }), 'TEST20')
+  })
 })
 
 /**

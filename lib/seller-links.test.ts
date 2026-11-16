@@ -87,6 +87,12 @@ describe('socialLinks — Instagram и WhatsApp из списка соцсете
     assert.equal(whatsappLink('https://api.whatsapp.com/send?phone=79655092049')?.label, '+79655092049')
   })
 
+  it('16 (ревью): номер с «+» — тоже номер (в адресе «+» читается как пробел)', () => {
+    assert.equal(whatsappLink('https://api.whatsapp.com/send?phone=+79655092049')?.label, '+79655092049')
+    assert.equal(whatsappLink('https://api.whatsapp.com/send?phone=%2B79655092049')?.label, '+79655092049')
+    assert.equal(whatsappLink('https://wa.me/+79655092049')?.label, '+79655092049')
+  })
+
   it('16: Telegram — t.me/<имя> и t.me/+<номер>', () => {
     assert.deepEqual(telegramLink('https://t.me/glass_shop'), { href: 'https://t.me/glass_shop', label: '@glass_shop' })
     assert.equal(telegramLink('https://t.me/+79655092049')?.label, '+79655092049')
