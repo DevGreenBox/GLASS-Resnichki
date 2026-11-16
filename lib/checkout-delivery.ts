@@ -14,7 +14,7 @@
  * Импорты здесь только типовые: файл исполняет `node --test` без сборки.
  */
 
-import type { CdekCity, CdekPvz, CheckoutItem, DeliveryChoice, DeliveryType, Quote } from './checkout'
+import type { CdekCity, CdekPvz, CheckoutItem, DeliveryChoice, DeliveryReason, DeliveryType, Quote } from './checkout'
 import { SHOP_CURRENCY, rateKind, type Locale, type RateKind, type ShopRates } from './i18n.ts'
 
 /* ─── Страна ───────────────────────────────────────────────────────────── */
@@ -469,11 +469,20 @@ export function pvzView<T extends PointText>(args: {
  * может или расчёта не делала. Заказ не уходит (`blocked`), а рядом — «Попробовать
  * ещё раз», контакты и «Оформить через менеджера».
  */
+/**
+ * Причина отказа доставки из ответа админки (`delivery.reason`, пачка 16):
+ * только две из договора, остальное и старая админка без поля — `null`.
+ */
+export function deliveryReasonOf(raw: unknown): DeliveryReason | null {
+  return raw === 'package_limit' || raw === 'upstream' ? raw : null
+}
+
 export type DeliveryLine =
   | { kind: 'city' }
   | { kind: 'pvz' }
   | { kind: 'pending' }
-  | { kind: 'unknown' }
+  /** `reason` — почему СДЭК не посчитал, если админка назвала (пачка 16). */
+  | { kind: 'unknown'; reason?: DeliveryReason }
   | { kind: 'free' }
   | { kind: 'cost'; amount: number }
 
@@ -489,7 +498,7 @@ export function deliveryLine(
   if (form.cityCode === null) return { kind: 'city' }
   if (form.type === 'pvz' && !form.pvzCode) return { kind: 'pvz' }
   if (!quote) return { kind: 'pending' }
-  if (!quote.delivery.available) return { kind: 'unknown' }
+  if (!quote.delivery.available) return quote.delivery.reason ? { kind: 'unknown', reason: quote.delivery.reason } : { kind: 'unknown' }
   // Не считали (модуль СДЭК выключен): админка отдаёт 0 ₽ и `available: true`, и
   // это не «бесплатно» (docs/21 §2, Н13): заказ ушёл бы с доставкой, которую никто
   // не оплатил. Бесплатность по порогу или промокоду — `free`, от расчёта она не

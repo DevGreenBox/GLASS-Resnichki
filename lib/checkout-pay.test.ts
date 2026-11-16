@@ -30,7 +30,9 @@ import {
   paymentUrl,
   pickProvider,
   pollStep,
+  promoSwap,
   providersFor,
+  quoteBlock,
   readRefusal,
   refusalSlugs,
   renewIdempotencyKey,
@@ -913,6 +915,59 @@ describe('payHelpOpen: «Не получается оплатить?» раск�
   })
   it('заказ спокойно ждёт оплаты — свёрнуто: одна строка под кнопкой', () => {
     for (const text of ['unpaid', 'returned', 'pendingLong']) assert.equal(payHelpOpen(text), false, text)
+  })
+})
+
+describe('16: quoteBlock — что мешает оформить по расчёту: остаток говорится раньше доставки', () => {
+  const line = (kind: 'cost' | 'unknown', reason?: 'package_limit' | 'upstream') =>
+    kind === 'cost' ? ({ kind: 'cost', amount: 350 } as const) : ({ kind: 'unknown', ...(reason ? { reason } : {}) } as const)
+  it('99 шт. при остатке 25 и тяжёлая посылка — сначала остаток (тестировщик: «врёт про доставку»)', () => {
+    assert.equal(quoteBlock({ fulfillable: false }, line('unknown', 'package_limit')), 'stock')
+    assert.equal(quoteBlock({ fulfillable: false }, line('unknown')), 'stock')
+    assert.equal(quoteBlock({ fulfillable: false }, line('cost')), 'stock')
+  })
+  it('всё в наличии: посылка не проходит — своя причина, иначе прежняя', () => {
+    assert.equal(quoteBlock({ fulfillable: true }, line('unknown', 'package_limit')), 'delivery-limit')
+    assert.equal(quoteBlock({ fulfillable: true }, line('unknown', 'upstream')), 'delivery')
+    assert.equal(quoteBlock({ fulfillable: true }, line('unknown')), 'delivery')
+  })
+  it('ничего не мешает или расчёта на этот выбор нет — ничего', () => {
+    assert.equal(quoteBlock({ fulfillable: true }, line('cost')), null)
+    assert.equal(quoteBlock(null, line('cost')), null)
+    // Без расчёта строка «не посчитали» не бывает (deliveryLine даёт pending), но и тогда — по строке.
+    assert.equal(quoteBlock(null, line('unknown')), 'delivery')
+  })
+})
+
+describe('16: promoSwap — второй код поверх действующего: на заказ один промокод', () => {
+  it('действующий код не меняется молча: называем его', () => {
+    for (const view of [
+      { kind: 'applied', code: 'TEST', discount: 1000 },
+      { kind: 'freeLater' },
+      { kind: 'freePending' },
+      { kind: 'freeAnyway' },
+      { kind: 'later' },
+      { kind: 'manager' },
+    ] as const) {
+      assert.equal(promoSwap('FREE', 'test', view), view.kind === 'applied' ? 'TEST' : 'test', view.kind)
+    }
+  })
+  it('прежний код не действует, не проверен или поле то же — менять без вопроса', () => {
+    for (const view of [
+      { kind: 'none' },
+      { kind: 'checking' },
+      { kind: 'failed' },
+      { kind: 'refused', reason: 'not_found' },
+      { kind: 'noEffect' },
+      { kind: 'noGain' },
+    ] as const) {
+      assert.equal(promoSwap('FREE', 'TEST', view), null, view.kind)
+    }
+    const applied = { kind: 'applied', code: 'TEST', discount: 1 } as const
+    assert.equal(promoSwap(' test ', 'TEST', applied), null)
+    // Пустое поле снимает код — это не второй код.
+    assert.equal(promoSwap('  ', 'TEST', applied), null)
+    assert.equal(promoSwap('FREE', '', applied), null)
   })
 })
 

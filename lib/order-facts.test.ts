@@ -17,6 +17,7 @@ import {
   deliveryTrouble,
   deliveryTroubleText,
   doneLeadShown,
+  doneTitle,
   headlineStatus,
   orderDeliveryOf,
   orderCountryOf,
@@ -525,5 +526,18 @@ describe('deliveryTrouble: посылка вернулась или отправ
     for (const deliveryStatus of ['', 'pending', 'registered', 'in_transit', 'delivered']) {
       assert.equal(deliveryTrouble(order({ deliveryStatus })), null, deliveryStatus)
     }
+  })
+})
+
+describe('16: doneTitle — заголовок «заказ принят» только там, где это может быть правдой', () => {
+  it('ключа к заказу в браузере нет — не «заказ принят» (тестировщик: done?number=<выдуманный>)', () => {
+    assert.equal(doneTitle({ cancelled: false, hasKey: false }), 'noKey')
+  })
+  it('отменён — «заказ отменён»', () => {
+    assert.equal(doneTitle({ cancelled: true, hasKey: true }), 'cancelled')
+  })
+  it('ключ есть или ещё не прочитан (сервер, первая отрисовка) — «заказ принят»', () => {
+    assert.equal(doneTitle({ cancelled: false, hasKey: true }), 'accepted')
+    assert.equal(doneTitle({ cancelled: false, hasKey: null }), 'accepted')
   })
 })

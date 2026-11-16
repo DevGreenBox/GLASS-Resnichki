@@ -20,6 +20,7 @@ import {
   deliveryChoice,
   deliveryLine,
   deliveryReady,
+  deliveryReasonOf,
   emptyPlace,
   filterPoints,
   foldTwins,
@@ -471,6 +472,36 @@ describe('deliveryLine — расчёт не сделан не значит «б
   })
   it('поля нет — админка старее 05.11: судим, как раньше, по available', () => {
     assert.deepEqual(deliveryLine(courier(44), stub({})), { kind: 'free' })
+  })
+})
+
+describe('16: deliveryReasonOf / deliveryLine — почему доставку не посчитали (delivery.reason)', () => {
+  const failed = (reason?: 'package_limit' | 'upstream') => ({
+    deliveryTotal: 0,
+    delivery: { free: false, cost: 0, available: false, calculated: false, ...(reason ? { reason } : {}) },
+  })
+  it('из ответа админки — только две причины договора; остальное и старая админка — без причины', () => {
+    assert.equal(deliveryReasonOf('package_limit'), 'package_limit')
+    assert.equal(deliveryReasonOf('upstream'), 'upstream')
+    for (const raw of [undefined, null, '', 'PACKAGE_LIMIT', 'weight', 5, {}]) assert.equal(deliveryReasonOf(raw), null)
+  })
+  it('посылка не проходит по весу или размеру — строка знает причину', () => {
+    assert.deepEqual(deliveryLine(courier(44), failed('package_limit')), { kind: 'unknown', reason: 'package_limit' })
+    assert.equal(totalHasDelivery(deliveryLine(courier(44), failed('package_limit'))), false)
+  })
+  it('другой сбой СДЭК и старая админка без поля — прежняя строка', () => {
+    assert.deepEqual(deliveryLine(courier(44), failed('upstream')), { kind: 'unknown', reason: 'upstream' })
+    assert.deepEqual(deliveryLine(courier(44), failed()), { kind: 'unknown' })
+  })
+  it('тексты: посылка слишком большая и прежний — на каждом языке', () => {
+    for (const lang of ['ru', 'en', 'ar'] as const) {
+      assert.ok(CONTENT[lang].checkout.deliveryTooBig.trim(), lang)
+      assert.notEqual(CONTENT[lang].checkout.deliveryTooBig, CONTENT[lang].checkout.deliveryUnknown, lang)
+    }
+  })
+  it('причина при удавшемся расчёте не в счёт', () => {
+    const ok = { deliveryTotal: 350, delivery: { free: false, cost: 350, available: true, calculated: true, reason: 'package_limit' as const } }
+    assert.deepEqual(deliveryLine(courier(44), ok), { kind: 'cost', amount: 350 })
   })
 })
 

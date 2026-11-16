@@ -16,6 +16,7 @@ import {
   asAnswer,
   catalogTtl,
   goneWindow,
+  settingsTtl,
   listOf,
   outcomeOf,
   readOnRequest,
@@ -637,6 +638,16 @@ describe('9а8 после ревью: правила памяти (мелочи 
     assert.equal(goneWindow(300), GONE_MS)
     assert.equal(goneWindow(20), 20_000)
     assert.equal(goneWindow(0), 0)
+  })
+
+  it('16: реквизиты и контакты — не дольше минуты: «появится на сайте в течение минуты» (подсказка админки)', () => {
+    // Тестировщик сохранил соцсети и стёр их через 1 мин 40 с — при пяти минутах кэша сайт их не показал.
+    assert.equal(settingsTtl(undefined), 60)
+    assert.equal(settingsTtl('300'), 60)
+    // Короче минуты и «без кэша» — как у каталога.
+    assert.equal(settingsTtl('20'), 20)
+    assert.equal(settingsTtl('0'), 0)
+    assert.equal(settingsTtl('abc'), 60)
   })
 
   it('мелочь 5: ответ чтения на запросе не снимает пометку проверки перерисовки ISR', async () => {

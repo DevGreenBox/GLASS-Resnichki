@@ -70,9 +70,12 @@ import {
   paymentUrl,
   pickProvider,
   promoDelivery,
+  promoInputCode,
   promoPending,
+  promoSwap,
   promoView,
   providersFor,
+  quoteBlock,
   quotePromo,
   rateWait,
   renewIdempotencyKey,
@@ -455,6 +458,12 @@ export function CheckoutView({
   const [promoShown, setPromoShown] = useState(appliedPromo)
   // «Оформить» нажато, а в поле не тот код, что применён (A-07): просим «Применить».
   const [promoNudge, setPromoNudge] = useState(false)
+  /**
+   * «Применить» с другим кодом поверх действующего (пачка 16): код из поля и
+   * код, который действует сейчас. Коды не складываются — спрашиваем, заменить
+   * ли, а не вытесняем молча (`promoSwap`).
+   */
+  const [swapAsk, setSwapAsk] = useState<{ next: string; current: string } | null>(null)
   if (promoShown !== appliedPromo) {
     setPromoShown(appliedPromo)
     setPromoInput(appliedPromo)
@@ -725,6 +734,9 @@ export function CheckoutView({
   */
   const deliveryUnknown = line.kind === 'unknown'
   const blocked = fresh !== null && (!fresh.fulfillable || deliveryUnknown)
+  // Что из этого сказать над кнопкой: позиции сверх остатка — раньше доставки,
+  // посылка не по весу или размеру — своим текстом (пачка 16, `quoteBlock`).
+  const block = quoteBlock(fresh, line)
   // Почему расчёт не даёт оформить — по позициям (`issues`, аудит A-11): нет
   // остатка или снято с продажи, с названиями. Раньше на любую причину —
   // «часть позиций разобрали, уменьшите количество».
@@ -789,6 +801,8 @@ export function CheckoutView({
   }
   // В поле не тот код, что применён, — заказ ждёт «Применить» (A-07).
   const promoWaiting = promoPending(promoInput, appliedPromo)
+  // Вопрос «заменить ли код» — пока в поле тот же второй код (пачка 16).
+  const swapShown = swapAsk !== null && samePromo(promoInput, swapAsk.next) && promoWaiting
   // Расчёт на текущий выбор в пути: ни суммы, ни отказа. Кнопка оформления в
   // это время так и подписана — раньше нажатие молча проглатывалось.
   const calculating = fresh === null && quoteError === null
@@ -796,7 +810,8 @@ export function CheckoutView({
   // по существу (нет остатка, позиция снята, оформление не подключено).
   const canRetry =
     !sendError &&
-    (quoteError === 'upstream' || quoteError === 'rate' || (quoteError === null && deliveryUnknown))
+    // Повтор не поможет ни остатку, ни посылке тяжелее, чем берёт СДЭК (пачка 16).
+    (quoteError === 'upstream' || quoteError === 'rate' || (quoteError === null && block === 'delivery'))
   const retryQuote = () => {
     // Прежний ответ перестаёт быть ответом на этот выбор: пока считаем
     // заново, в доставке и «Итого» — «Считаем…», а не та же ошибка. Но сам
@@ -930,7 +945,8 @@ export function CheckoutView({
     // В заказ уходит только применённый код. Набранный, но не применённый
     // молча не отправляем ни с прежним кодом, ни без него (аудит A-07).
     if (promoWaiting) {
-      document.getElementById('co-promo')?.focus()
+      // Висит вопрос «заменить ли код» — фокус на его кнопку, а не в поле.
+      document.getElementById(swapShown ? 'co-promo-swap' : 'co-promo')?.focus()
       return
     }
     // Отвергнутый код заказ не пропустит: причина уже на экране, фокус — на «Убрать».
@@ -1202,18 +1218,21 @@ export function CheckoutView({
         ? quoteText
         : submitted && promoRefusedText
           ? promoRefusedText
-          : deliveryUnknown
-            ? c.deliveryUnknown
-            : blocked
-              ? issueText
-              : ''
+          : block === 'stock'
+            ? issueText
+            : block === 'delivery-limit'
+              ? c.deliveryTooBig
+              : block === 'delivery'
+                ? c.deliveryUnknown
+                : ''
 
   // Рядом с отказом — то, чем его снять: контакты и путь в корзину (`noticeHelp`).
   const help = noticeHelp({
     send: sendError,
     quote: quoteError,
-    deliveryUnknown,
-    outOfStock: fresh !== null && !fresh.fulfillable,
+    // Говорим об остатке — путь в корзину; о доставке — контакты и менеджер.
+    deliveryUnknown: block === 'delivery' || block === 'delivery-limit',
+    outOfStock: block === 'stock',
     named: badSlugs.length > 0,
   })
 
@@ -1250,9 +1269,18 @@ export function CheckoutView({
   // Промокод уходит в расчёт кнопкой «Применить» или Enter в поле. Хранится
   // с корзиной — любой: действует ли он, ответит расчёт админки. Пустое поле
   // снимает промокод. Регистр не трогаем (A-10, `promoInputCode`).
+  //
+  // Второй код поверх действующего — не вытесняет его молча: на заказ один
+  // промокод, и покупательница решает, какой (пачка 16, `promoSwap`).
   const applyPromoInput = () => {
-    applyPromo(promoInput)
     setPromoNudge(false)
+    const current = promoSwap(promoInput, appliedPromo, promoNow)
+    if (current) {
+      setSwapAsk({ next: promoInputCode(promoInput), current })
+      return
+    }
+    setSwapAsk(null)
+    applyPromo(promoInput)
   }
   // «Убрать»: заказ оформится без кода. Кнопка с фокусом сейчас исчезнет —
   // фокус в поле промокода.
@@ -1794,7 +1822,35 @@ export function CheckoutView({
                   {t.cart.promoApply}
                 </button>
               </div>
-              {promoNudge && promoWaiting ? (
+              {swapShown ? (
+                <div className="t-label pt-2" role="status">
+                  <p>{t.cart.promoOne.replace('{code}', swapAsk.current)}</p>
+                  <p className="flex flex-wrap gap-x-4">
+                    {/* `t-label` — прописными, как текст строки: кнопка их не наследует. */}
+                    <button
+                      id="co-promo-swap"
+                      type="button"
+                      className="lnk tap-sm t-label"
+                      onClick={() => {
+                        applyPromo(swapAsk.next)
+                        setSwapAsk(null)
+                      }}
+                    >
+                      {t.cart.promoSwap.replace('{code}', swapAsk.next)}
+                    </button>
+                    <button
+                      type="button"
+                      className="lnk tap-sm t-label t-muted"
+                      onClick={() => {
+                        setPromoInput(appliedPromo)
+                        setSwapAsk(null)
+                      }}
+                    >
+                      {t.cart.promoKeep.replace('{code}', swapAsk.current)}
+                    </button>
+                  </p>
+                </div>
+              ) : promoNudge && promoWaiting ? (
                 <p id="co-promo-pending" className="t-label pt-2" style={{ color: 'var(--color-sale)' }}>
                   {c.promoPending}
                 </p>

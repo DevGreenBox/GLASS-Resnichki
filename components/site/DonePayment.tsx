@@ -17,7 +17,7 @@ import {
   type PaymentFlag,
 } from '@/lib/checkout-pay'
 import { usePageRestore } from '@/lib/page-restore'
-import { deliveryTrouble, doneLeadShown, orderCountryOf, orderSituation } from '@/lib/order-facts'
+import { deliveryTrouble, doneLeadShown, doneTitle, orderCountryOf, orderSituation } from '@/lib/order-facts'
 import { NO_COUNTRY_OPTIONS, foreignShown, optionOfCurrency, optionsFor, type CountryOptions } from '@/lib/pay-options'
 import { paymentLine } from '@/components/site/PayOptionChoice'
 import { DeliveryTrouble } from '@/components/site/DeliveryTrouble'
@@ -67,7 +67,9 @@ import { SellerContacts } from '@/components/site/SellerContacts'
  * сервере: статус заказа знает только браузер (ключ к заказу лежит в нём).
  * Сервер и первая отрисовка — «Заказ принят», как почти всегда и есть; у
  * отменённого заказа заголовок сменится вместе с блоком отмены, одним кадром,
- * когда заказ прочитан.
+ * когда заказ прочитан. Ключа к заказу в браузере нет — «статус заказа здесь
+ * не виден», а не «заказ принят» (пачка 16: выдуманный номер в адресе
+ * показывал «ЗАКАЗ ПРИНЯТ»), как только прочитано хранилище.
  *
  * У кнопки «Оплатить» своё сообщение (отказ в смене способа, «оплата уже
  * идёт», «оплата проверяется») — тогда «оплата не прошла» и «не удалось
@@ -220,9 +222,23 @@ export function DonePayment({
   // принят» (П3). Её пишет сервер по шаблону «%s — GLASS», а статус знает
   // только браузер — меняем в ней название страницы, шаблон остаётся. Назад
   // не возвращаем: при уходе со страницы вкладку переписывает Next.
+  // Ключа к заказу в браузере нет — не «заказ принят» (пачка 16): принят ли
+  // заказ с этим номером, странице неизвестно (`doneTitle`).
+  const heading = doneTitle({ cancelled: cancelled !== null, hasKey })
+  const headingText = heading === 'cancelled' ? d.cancelledTitle : heading === 'noKey' ? d.noKeyTitle : d.title
   useEffect(() => {
-    if (cancelled) document.title = document.title.replace(d.title, d.cancelledTitle)
-  }, [cancelled, d.title, d.cancelledTitle])
+    if (headingText === d.title) return
+    const fix = () => {
+      if (document.title.includes(d.title)) document.title = document.title.replace(d.title, headingText)
+    }
+    fix()
+    // Страница динамическая, и `<title>` Next дописывает потоком, когда уже
+    // отрисовано (streaming metadata, Next 16): разовая правка срабатывала
+    // раньше него, и вкладка оставалась «Заказ принят». Правим и пришедший позже.
+    const watch = new MutationObserver(fix)
+    watch.observe(document.head, { childList: true, subtree: true, characterData: true })
+    return () => watch.disconnect()
+  }, [headingText, d.title])
 
   // Итог оплаты: пока заказ не прочитан или платить онлайн нечего — пусто.
   const block = !order ? null : cancelled ? (
@@ -302,7 +318,7 @@ export function DonePayment({
 
   return (
     <>
-      <h1 className="t-h2">{cancelled ? d.cancelledTitle : d.title}</h1>
+      <h1 className="t-h2">{headingText}</h1>
       {/* Номер — в изоляции направления: в арабской витрине дефисы номера
           иначе переставились бы справа налево. */}
       <p className="mt-8">

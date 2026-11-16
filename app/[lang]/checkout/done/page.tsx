@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
-import { CONTENT } from '@/lib/content'
+import { CONTENT, shopContactsOf } from '@/lib/content'
 import { isLocale } from '@/lib/i18n'
 import { Header } from '@/components/site/Header'
 import { Footer } from '@/components/site/Footer'
@@ -90,11 +90,7 @@ export default async function CheckoutDonePage({
             providers={providers}
             options={options}
             flag={paymentFlag(payment)}
-            contacts={
-              seller
-                ? { phone: seller.phone, email: seller.email, instagram: seller.instagram, whatsapp: seller.whatsapp }
-                : undefined
-            }
+            contacts={seller ? shopContactsOf(seller) : undefined}
             online={online}
           >
             <p className="t-lead mt-8 max-w-xl">{d.lead}</p>

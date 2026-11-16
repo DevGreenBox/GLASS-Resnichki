@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { BRAND, BRAND_SUB, CONTENT, SOCIAL } from '@/lib/content'
+import { BRAND, BRAND_SUB, CONTENT } from '@/lib/content'
 import { getSeller } from '@/lib/admik-seller'
 import type { Locale } from '@/lib/i18n'
 import { CHOSEN_UI } from '@/lib/chosen'
@@ -7,7 +7,8 @@ import { COLLAB_UI } from '@/lib/collab'
 import { AnchorLink } from '@/components/site/AnchorLink'
 import { Switchers } from '@/components/site/Switchers'
 import { Subscribe } from '@/components/site/Subscribe'
-import { IconArrowUp, IconInstagram } from '@/components/site/Icon'
+import { IconArrowUp, IconInstagram, IconTelegram, IconVk, IconWhatsApp } from '@/components/site/Icon'
+import { socialList, type SocialKind } from '@/lib/seller-links'
 
 /**
  * Футер. Инверсный — это единственная чёрная плоскость на сайте, она закрывает
@@ -40,9 +41,22 @@ import { IconArrowUp, IconInstagram } from '@/components/site/Icon'
  * «Конфиденциальность», ни «Доставка и оплата» — они налезали на соседнюю
  * колонку. По две в ряд колонки встают с 640, где на каждую приходится 260 px.
  */
+/** Знак площадки в колонке «Соцсети». */
+const SOCIAL_ICON: Record<SocialKind, (p: { size?: number }) => React.ReactNode> = {
+  instagram: IconInstagram,
+  whatsapp: IconWhatsApp,
+  telegram: IconTelegram,
+  vk: IconVk,
+}
+
 export async function Footer({ lang }: { lang: Locale }) {
   const t = CONTENT[lang]
   const seller = await getSeller()
+  /* Соцсети — из «Реквизитов и контактов» админки (пачка 16): до этого колонка
+     показывала один Instagram из кода, и сохранённые в админке WhatsApp и
+     другие на сайт не попадали вовсе (замечание тестировщика 15.11). Нет
+     Instagram в админке или админка не ответила — Instagram бренда (`getSeller`). */
+  const socials = socialList(seller)
 
   const cols = [
     {
@@ -182,19 +196,22 @@ export async function Footer({ lang }: { lang: Locale }) {
           >
             <p className="t-label t-muted lg:pt-0">{t.footer.social}</p>
             <ul className="pt-2">
-              {SOCIAL.map((s) => (
-                <li key={s.name}>
-                  <a
-                    href={s.href}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="lnk tap t-nav inline-flex items-center gap-2"
-                  >
-                    <IconInstagram size={16} />
-                    {s.name}
-                  </a>
-                </li>
-              ))}
+              {socials.map((s) => {
+                const Glyph = SOCIAL_ICON[s.kind]
+                return (
+                  <li key={s.kind}>
+                    <a
+                      href={s.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="lnk tap t-nav inline-flex items-center gap-2"
+                    >
+                      <Glyph size={16} />
+                      {s.name}
+                    </a>
+                  </li>
+                )
+              })}
             </ul>
           </nav>
         </div>

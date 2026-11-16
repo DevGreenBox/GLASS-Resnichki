@@ -398,3 +398,16 @@ export function doneLeadShown(args: {
     (o.paymentMethod === 'card' || o.paymentMethod === 'sbp') && (o.paymentStatus === 'pending' || o.paymentStatus === 'failed')
   return !awaitingOnline
 }
+
+/**
+ * Заголовок «заказ принят» (пачка 16). Ключа к заказу в этом браузере нет —
+ * не «заказ принят»: принят ли заказ с таким номером, странице неизвестно, а
+ * тестировщик открыл `/checkout/done?number=<выдуманный>` и прочёл «ЗАКАЗ
+ * ПРИНЯТ». Тогда — «статус заказа здесь не виден» и путь к нему (письмо,
+ * магазин). Отменён — «заказ отменён». Ключ есть или ещё не прочитан (сервер,
+ * первая отрисовка) — «заказ принят», как почти всегда и есть.
+ */
+export function doneTitle(args: { cancelled: boolean; hasKey: boolean | null }): 'cancelled' | 'noKey' | 'accepted' {
+  if (args.cancelled) return 'cancelled'
+  return args.hasKey === false ? 'noKey' : 'accepted'
+}

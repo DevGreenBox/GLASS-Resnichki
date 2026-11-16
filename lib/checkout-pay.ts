@@ -11,6 +11,7 @@
  */
 
 import type { ApiErrorCode, CheckoutItem, CountryProviders, DeliveryChoice, PaymentProviders, Quote } from './checkout'
+import type { DeliveryLine } from './checkout-delivery'
 
 /* ─── Признак в адресе ─────────────────────────────────────────────────── */
 
@@ -210,6 +211,25 @@ export function noticeHelp(args: {
       (code === 'upstream' && args.named) ||
       (code === null && args.outOfStock),
   }
+}
+
+/**
+ * Что мешает оформить по расчёту на текущий выбор (пачка 16): позиции сверх
+ * остатка — `stock`; доставку не посчитали, потому что заказ не проходит по
+ * весу или размеру одной посылки СДЭК, — `delivery-limit`; другой сбой
+ * доставки — `delivery`; ничего — `null`.
+ *
+ * Остаток — раньше доставки. Тестировщик положил 99 шт. при остатке 25:
+ * СДЭК не взял такую посылку, и над кнопкой стояло «доставку рассчитать не
+ * удалось» для любого города, а «осталось 25» не было видно вовсе. Уменьшит
+ * количество до остатка — и доставка, скорее всего, посчитается.
+ */
+export type QuoteBlock = 'stock' | 'delivery-limit' | 'delivery' | null
+
+export function quoteBlock(quote: Pick<Quote, 'fulfillable'> | null, line: DeliveryLine): QuoteBlock {
+  if (quote && !quote.fulfillable) return 'stock'
+  if (line.kind !== 'unknown') return null
+  return line.reason === 'package_limit' ? 'delivery-limit' : 'delivery'
 }
 
 /* ─── Промокод ─────────────────────────────────────────────────────────── */
@@ -414,6 +434,33 @@ export function promoView(args: {
     }
   }
   return args.failed ? { kind: 'failed' } : { kind: 'checking' }
+}
+
+/** Код действует на заказ: скидка есть или будет (бесплатная доставка, вид без эффекта до доставки). */
+const PROMO_HOLDS: ReadonlySet<PromoView['kind']> = new Set<PromoView['kind']>([
+  'applied',
+  'freeLater',
+  'freePending',
+  'freeAnyway',
+  'later',
+  'manager',
+])
+
+/**
+ * «Применить» с другим кодом поверх действующего (пачка 16): на заказ
+ * действует один промокод, коды не складываются. Возвращает код, который
+ * сейчас действует, — его называем и спрашиваем, заменить ли; `null` —
+ * менять без вопроса: поле пустое (снимает код), тот же код, прежнего нет,
+ * его отвергли, он не проверен или ничего не даёт этому заказу.
+ *
+ * Раньше второй код молча вытеснял первый, и тестировщик решил, что промокоды
+ * должны складываться («Суммируемая» в админке ничего не делала, её убирают).
+ */
+export function promoSwap(input: string, applied: string, view: PromoView): string | null {
+  const next = promoInputCode(input)
+  if (!next || !applied.trim() || samePromo(next, applied)) return null
+  if (!PROMO_HOLDS.has(view.kind)) return null
+  return view.kind === 'applied' ? view.code : applied.trim()
 }
 
 /** Позиция, из-за которой отказ: `index` — номер в `items` запроса, с нуля. */

@@ -26,6 +26,7 @@ import type { Quote } from '@/lib/checkout'
 import { itemsRefusal, parseItems, quoteIssues } from '@/lib/checkout-items'
 import { slugFate } from '@/lib/catalog-snapshot'
 import { promoKindOf } from '@/lib/checkout-pay'
+import { deliveryReasonOf } from '@/lib/checkout-delivery'
 import { lineName } from '@/lib/catalog'
 import { DEFAULT_LOCALE, LOCALES } from '@/lib/i18n'
 import { staleRefused } from '@/lib/item-refs'
@@ -40,7 +41,7 @@ type AdmikQuote = {
   currency?: unknown
   lines?: { name?: unknown; sku?: unknown; qty?: unknown; unitPrice?: unknown; lineTotal?: unknown; isGift?: unknown }[]
   promo?: { applied?: unknown; code?: unknown; discount?: unknown; reason?: unknown; kind?: unknown }
-  delivery?: { free?: unknown; cost?: unknown; available?: unknown; calculated?: unknown }
+  delivery?: { free?: unknown; cost?: unknown; available?: unknown; calculated?: unknown; reason?: unknown }
   fulfillable?: unknown
   issues?: { index?: unknown; code?: unknown; available?: unknown }[]
   /**
@@ -54,6 +55,7 @@ type AdmikQuote = {
 
 function toQuote(raw: AdmikQuote): Quote {
   const foreign = parseForeign(raw.totals?.foreign ?? raw.foreign)
+  const deliveryReason = deliveryReasonOf(raw.delivery?.reason)
   return {
     itemsTotal: money(raw.itemsTotal),
     discountTotal: money(raw.discountTotal),
@@ -86,6 +88,9 @@ function toQuote(raw: AdmikQuote): Quote {
       // Посчитана ли стоимость по назначению (с 05.11.2026); нет поля — нет и
       // признака: витрина судит, как раньше, по `available` (`promoDelivery`).
       ...(typeof raw.delivery?.calculated === 'boolean' ? { calculated: raw.delivery.calculated } : {}),
+      // Почему не посчитали (пачка 16): «посылка не проходит по весу или размеру»
+      // или другой сбой СДЭК; старая админка поля не отдаёт — прежний текст.
+      ...(deliveryReason ? { reason: deliveryReason } : {}),
     },
     fulfillable: raw.fulfillable === true,
     issues: (raw.issues ?? []).map((i) => ({

@@ -6,9 +6,12 @@
  * в lib/content.ts, и новая почта в админке соседствовала со старой на сайте.
  * Теперь источник — `GET /settings` Storefront API.
  *
- * КЭШ — как у каталога: `revalidate` на `ADMIK_CATALOG_TTL` секунд (по
- * умолчанию 5 минут), метка `settings`. Правка в админке доезжает до витрины
- * за это время сама, а посетитель не стоит админке ни одного запроса.
+ * КЭШ — как у каталога, но не дольше минуты (`settingsTtl`, пачка 16):
+ * `revalidate` на 60 секунд, метка `settings`. Правка в админке доезжает до
+ * витрины за минуту сама — так обещает подсказка админки, — а посетитель не
+ * стоит админке ни одного запроса. Подвал с контактами есть на каждой
+ * странице, поэтому и перерисовка ISR страниц — раз в минуту, а не в пять
+ * (Revalidate 1m в журнале сборки); каталог при этом читается из своего кэша.
  * На запросе покупательницы (динамические корзина, оформление, «заказ
  * принят», «Мои заказы» — подвал есть везде) — тоже как у каталога (пачка
  * 9а8): память процесса, протухшее обновляется в фоне своим запросом с
@@ -32,7 +35,7 @@
 
 import { cache } from 'react'
 import { admik, type AdmikResult } from './admik'
-import { Lanes, ReadLog, asAnswer, catalogTtl, goneWindow, readOnRequest } from './catalog-snapshot'
+import { Lanes, ReadLog, asAnswer, goneWindow, readOnRequest, settingsTtl } from './catalog-snapshot'
 import { SELLER, type Seller } from './content'
 import { socialLinks } from './seller-links'
 import { processState } from './process-state'
@@ -42,8 +45,8 @@ if (typeof window !== 'undefined') {
   throw new Error('lib/admik-seller: серверный модуль не должен попадать в браузер')
 }
 
-/** Сколько секунд витрина живёт на кэше реквизитов — столько же, сколько каталог. */
-const TTL = catalogTtl(process.env.ADMIK_CATALOG_TTL)
+/** Сколько секунд витрина живёт на кэше реквизитов: как каталог, но не дольше минуты. */
+const TTL = settingsTtl(process.env.ADMIK_CATALOG_TTL)
 
 /** Ответ `GET /settings` — только то, что витрина показывает. */
 type AdmikSettings = {
@@ -135,9 +138,12 @@ export const getSeller = cache(async (): Promise<Seller> => {
     legal: legalLine(legal),
     legalAddress: text(legal.legalAddress),
     // Instagram бренда стоит в подвале всегда (`SOCIAL`), поэтому и здесь: нет
-    // его в «Соцсетях» админки — тот же аккаунт. WhatsApp — только из админки.
+    // его в «Соцсетях» админки (или там ссылка без ника) — тот же аккаунт.
+    // Мессенджеры и ВКонтакте — только из админки.
     instagram: social.instagram ?? SELLER.instagram,
     whatsapp: social.whatsapp,
+    telegram: social.telegram,
+    vk: social.vk,
   }
 })
 

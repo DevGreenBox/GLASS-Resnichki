@@ -8,7 +8,7 @@ import { INTL_LOCALE, approxKey, chargeAmounts, formatAmount, rateKind, type Loc
 import { useStore } from '@/components/StoreProvider'
 import { orderCountry, orderLang, orderOption, orderToken, saveOrder } from '@/lib/orders-store'
 import type { ApiErrorCode, CountryProviders, OrderState } from '@/lib/checkout'
-import { NO_COUNTRY_PROVIDERS, isApiError, isPayable } from '@/lib/checkout'
+import { NO_COUNTRY_PROVIDERS, isPayable } from '@/lib/checkout'
 import {
   FAST_POLLS,
   orderPayNote,
@@ -22,6 +22,7 @@ import {
   waitFor,
 } from '@/lib/checkout-pay'
 import { usePageRestore } from '@/lib/page-restore'
+import { loadOrder } from '@/lib/order-load'
 import { arrangedNoteOf, deliveryMethod, deliveryStatusShown, deliveryTrouble, headlineStatus, orderCountryOf, orderSituation, payCellOf, trackView } from '@/lib/order-facts'
 import { NO_COUNTRY_OPTIONS, foreignShown, optionOfCurrency, optionsFor, type CountryOptions } from '@/lib/pay-options'
 import { orderDeliveryCell } from '@/lib/checkout-delivery'
@@ -31,21 +32,6 @@ import { OrderReview } from '@/components/site/OrderReview'
 import { DeliveryTrouble } from '@/components/site/DeliveryTrouble'
 import { PayButton } from '@/components/site/PayButton'
 import { SellerContacts } from '@/components/site/SellerContacts'
-
-/** `wait` — для `rate` (429): через сколько секунд повторить. */
-type Loaded = { ok: true; order: OrderState } | { ok: false; code: ApiErrorCode; wait?: number }
-
-/** Заказ с ручки витрины. Отмену (`AbortError`) пробрасывает — её молча гасит вызывающий. */
-async function loadOrder(number: string, token: string | null, signal: AbortSignal): Promise<Loaded> {
-  const res = await fetch(`/api/orders/${encodeURIComponent(number)}`, {
-    headers: token ? { 'x-order-token': token } : undefined,
-    signal,
-  })
-  const payload: unknown = await res.json().catch(() => null)
-  if (res.ok) return { ok: true, order: (payload as { data: OrderState }).data }
-  const code = isApiError(payload) ? payload.error : 'upstream'
-  return { ok: false, code, ...(code === 'rate' ? { wait: rateWait(payload) } : {}) }
-}
 
 /**
  * Статус заказа.
@@ -187,11 +173,10 @@ export function OrderStatusView({
       router.replace(`${pathname}${query}`, { scroll: false })
     }
 
-    // Запрос уходит и без ключа. Своей проверки «ключа нет — значит не
-    // покажем» здесь нет намеренно: решает админка, и она отвечает одинаковым
-    // «не найдено» и на чужой ключ, и на выдуманный номер — иначе по разнице
-    // ответов перебираются номера заказов. Нам остаётся выбрать слова: без
-    // ключа подсказываем открыть ссылку из письма.
+    // Без ключа запрос не уходит (пачка 16, `loadOrder`): админка без ключа
+    // всегда отвечает «не найдено» — и на чужой номер, и на выдуманный, — а её
+    // 404 печатался в консоль покупательницы. Ответ тот же, слова выбираем мы:
+    // без ключа подсказываем открыть ссылку из письма.
     const ctrl = new AbortController()
     loadOrder(number, token, ctrl.signal)
       .then((r) => {

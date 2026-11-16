@@ -40,6 +40,9 @@ export type DeliveryChoice = {
   pvzCode?: string
 }
 
+/** Почему доставку не посчитали (`delivery.reason` расчёта, пачка 16). */
+export type DeliveryReason = 'package_limit' | 'upstream'
+
 export type QuoteRequest = {
   items: CheckoutItem[]
   promoCode?: string
@@ -79,7 +82,12 @@ export type Quote = {
    * с 05.11.2026): `false` — не считали (город не выбран, модуль СДЭК выключен,
    * расчёт упал), и `cost: 0` тогда не «бесплатно»; поля нет — админка старее.
    */
-  delivery: { free: boolean; cost: number; available: boolean; calculated?: boolean }
+  /**
+   * `reason` — почему не посчитана (`available: false`, пачка 16, договор с
+   * админкой): `package_limit` — заказ не проходит по весу или размеру одной
+   * посылки СДЭК, `upstream` — другой сбой СДЭК; поля нет — админка старее.
+   */
+  delivery: { free: boolean; cost: number; available: boolean; calculated?: boolean; reason?: DeliveryReason }
   /** Все позиции в наличии — можно оформлять. */
   fulfillable: boolean
   /**

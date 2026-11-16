@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
-import { CONTENT, BRAND, BRAND_SUB, MAKER, fillFree } from '@/lib/content'
+import { CONTENT, BRAND, BRAND_SUB, MAKER, fillFree, shopContactsOf } from '@/lib/content'
 import { DEFAULT_LOCALE, LOCALES, isLocale, formatAmount, formatLength, type Locale } from '@/lib/i18n'
 import { bySlug, inStock, isSet, productLd } from '@/lib/catalog'
 import { getCatalog, pageRetry, shortenForGaps } from '@/lib/admik-catalog'
@@ -256,12 +256,7 @@ export default async function ProductPage({
               <ProductBuy
                 product={product}
                 lang={lang}
-                contacts={{
-                  phone: seller.phone,
-                  email: seller.email,
-                  instagram: seller.instagram,
-                  whatsapp: seller.whatsapp,
-                }}
+                contacts={shopContactsOf(seller)}
               />
             </div>
           </div>

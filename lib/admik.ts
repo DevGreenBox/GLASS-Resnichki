@@ -24,7 +24,8 @@
  *   ADMIK_ORIGIN         — https://glassowm.com (уже задана для остальных ручек);
  *   ADMIK_PAYMENT_METHOD — способ оплаты заказа, по умолчанию `cod`;
  *   ADMIK_CATALOG_TTL    — на сколько секунд кэшируются каталог и реквизиты
- *                          продавца (см. admik-catalog, admik-seller);
+ *                          продавца (см. admik-catalog, admik-seller); реквизиты —
+ *                          не дольше минуты (`settingsTtl`);
  *   ADMIK_CITIES_PER_MIN, ADMIK_PVZ_PER_MIN — общий на все адреса бюджет
  *                          подсказок городов и пунктов выдачи в минуту, по
  *                          умолчанию 600 и 300 (lib/rate-limit, `sharedBudgets`);

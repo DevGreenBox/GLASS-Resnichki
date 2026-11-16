@@ -30,13 +30,15 @@ import {
   PROMO_MAX,
   goneRefusal,
   promoApply,
+  promoInputCode,
+  promoSwap,
   promoToCarry,
   promoView,
   rateRefusal,
   samePromo,
   waitFor,
-  type PromoQuote,
 } from '@/lib/checkout-pay'
+import { quoteIssues, stockLeft } from '@/lib/checkout-items'
 
 /**
  * Корзина.
@@ -66,7 +68,15 @@ import {
  * (аудит A-16, B-03).
  *
  * Код, набранный в поле без «Применить», применяется при переходе к
- * оформлению (`promoToCarry`): раньше он пропадал молча.
+ * оформлению (`promoToCarry`): раньше он пропадал молча. Второй код поверх
+ * действующего молча его не вытесняет: на заказ один промокод, и корзина так
+ * и говорит, предлагая заменить или оставить (пачка 16, `promoSwap`).
+ *
+ * Остаток знает только админка, поэтому корзина спрашивает её расчёт и без
+ * промокода (пачка 16): 99 шт. при остатке 25 раньше молча доезжали до
+ * оформления, а там отказ прятался за «доставку рассчитать не удалось».
+ * Теперь над кнопкой — «нет в наличии: … (осталось 25 шт.)». Суммы корзина
+ * по-прежнему считает сама и сразу; расчёт идёт в фоне после паузы.
  */
 
 export function CartView({ lang }: { lang: Locale }) {
@@ -105,13 +115,15 @@ export function CartView({ lang }: { lang: Locale }) {
   const [promoCheck, setPromoCheck] = useState<{
     key: string
     promo: string
-    quote: PromoQuote | null
+    quote: Quote | null
     failed: boolean
     wait?: number
     gone?: string[]
   } | null>(null)
   // Повтор проверки после сбоя: смена числа заново отправляет тот же запрос.
   const [promoTry, setPromoTry] = useState(0)
+  /** «Применить» с другим кодом поверх действующего: код из поля и действующий (пачка 16). */
+  const [swapAsk, setSwapAsk] = useState<{ next: string; current: string } | null>(null)
   // Свежие заказы этого браузера — для пустой корзины: «Назад» из банка
   // приводит сюда уже без корзины, и путь к заказу должен быть на виду.
   const recent = useRecentOrders()
@@ -153,21 +165,22 @@ export function CartView({ lang }: { lang: Locale }) {
 
   const subtotal = lines.reduce((s, l) => s + l.product.price * l.qty, 0)
 
-  // Тело расчёта промокода — оно же его ключ: позиции и код, без доставки.
-  // Строка, а не объект: эффект ниже зависит от её значения.
-  const promoRequest =
-    promo && lines.length
-      ? JSON.stringify({
-          items: lines.map((l): CheckoutItem => ({ slug: l.product.slug, sku: l.variant, qty: l.qty })),
-          promoCode: promo,
-          // Позиции ручка сверяет с каталогом языка страницы (пачка 9а+).
-          lang,
-        })
-      : ''
+  // Тело расчёта — оно же его ключ: позиции и код, если он есть, без доставки.
+  // Строка, а не объект: эффект ниже зависит от её значения. Без кода расчёт
+  // нужен ради остатка (пачка 16).
+  const checkItems = lines.map((l): CheckoutItem => ({ slug: l.product.slug, sku: l.variant, qty: l.qty }))
+  const promoRequest = lines.length
+    ? JSON.stringify({
+        items: checkItems,
+        ...(promo ? { promoCode: promo } : {}),
+        // Позиции ручка сверяет с каталогом языка страницы (пачка 9а+).
+        lang,
+      })
+    : ''
 
   useEffect(() => {
     if (!promoRequest) return
-    const asked = (JSON.parse(promoRequest) as { promoCode: string }).promoCode
+    const asked = (JSON.parse(promoRequest) as { promoCode?: string }).promoCode ?? ''
     const ctrl = new AbortController()
     // После паузы, как на оформлении: «+» три раза подряд — один расчёт.
     const id = setTimeout(() => {
@@ -217,6 +230,16 @@ export function CartView({ lang }: { lang: Locale }) {
     quote: promoFailed ? null : (promoFor?.quote ?? null),
     failed: promoFailed,
   })
+  // Вопрос «заменить ли код» — пока в поле тот же второй код (пачка 16).
+  const swapShown = swapAsk !== null && samePromo(code, swapAsk.next) && !samePromo(code, promo ?? '')
+  /*
+    Сверх остатка или снято с продажи — по расчёту ровно на эту корзину
+    (пачка 16): «Нет в наличии: Ресницы (осталось 25 шт.)», как на оформлении.
+    Сбой расчёта без кода молчит: оформление проверит снова.
+  */
+  const checked = promoCheck && promoCheck.key === promoRequest && !promoCheck.failed ? promoCheck.quote : null
+  const shortage = checked && !checked.fulfillable ? quoteIssues(checked.issues, checkItems) : null
+  const shortLeft = checked && shortage ? stockLeft(checked.issues, checkItems) : undefined
   /*
     Почему расчёт не удался. 422 — «сняты с продажи: <названия>», тем же
     текстом, что на оформлении (A-11): повтор не поможет, позицию надо
@@ -465,6 +488,13 @@ export function CartView({ lang }: { lang: Locale }) {
               className="mt-6"
               onSubmit={(e) => {
                 e.preventDefault()
+                // Второй код поверх действующего — спросить, а не вытеснить молча.
+                const current = promoSwap(code, promo ?? '', view)
+                if (current) {
+                  setSwapAsk({ next: promoInputCode(code), current })
+                  return
+                }
+                setSwapAsk(null)
                 const next = promoApply(code)
                 applyPromo(next.promo ?? '')
                 setCode(next.field)
@@ -490,6 +520,33 @@ export function CartView({ lang }: { lang: Locale }) {
                   {t.cart.promoApply}
                 </button>
               </div>
+              {swapShown ? (
+                <div className="t-label pt-2" role="status">
+                  <p>{t.cart.promoOne.replace('{code}', swapAsk.current)}</p>
+                  <p className="flex flex-wrap gap-x-4">
+                    <button
+                      type="button"
+                      className="lnk tap-sm t-label"
+                      onClick={() => {
+                        applyPromo(swapAsk.next)
+                        setSwapAsk(null)
+                      }}
+                    >
+                      {t.cart.promoSwap.replace('{code}', swapAsk.next)}
+                    </button>
+                    <button
+                      type="button"
+                      className="lnk tap-sm t-label t-muted"
+                      onClick={() => {
+                        setCode(promo ?? '')
+                        setSwapAsk(null)
+                      }}
+                    >
+                      {t.cart.promoKeep.replace('{code}', swapAsk.current)}
+                    </button>
+                  </p>
+                </div>
+              ) : null}
               {view.kind !== 'none' ? (
                 <p className="t-label pt-2 flex flex-wrap items-center gap-x-2 gap-y-1" aria-live="polite">
                   {/* Цветная плашка — только у применённого кода: у отвергнутого
@@ -580,6 +637,26 @@ export function CartView({ lang }: { lang: Locale }) {
               <p className="t-label t-muted pt-2">{co.managerNote}</p>
             ) : note === 'bank' ? (
               <p className="t-label t-muted pt-2">{co.currencyNote.replace('{cur}', currency)}</p>
+            ) : null}
+
+            {/* Столько нет в наличии или снято — до оформления (пачка 16). */}
+            {shortage && (shortage.stock.length || shortage.gone.length) ? (
+              <p className="t-label pt-4" role="status" style={{ color: 'var(--color-sale)' }}>
+                {shortage.stock.length ? (
+                  <ItemsText
+                    template={co.errStockItems}
+                    slugs={shortage.stock}
+                    products={products}
+                    lang={lang}
+                    left={shortLeft}
+                    leftNote={co.stockLeft}
+                  />
+                ) : null}
+                {shortage.stock.length && shortage.gone.length ? ' ' : null}
+                {shortage.gone.length ? (
+                  <ItemsText template={co.errGoneItems} slugs={shortage.gone} products={products} lang={lang} />
+                ) : null}
+              </p>
             ) : null}
 
             {/* Оформление — ссылка, а не кнопка: это переход на страницу, и

@@ -9,6 +9,7 @@ import { Header } from '@/components/site/Header'
 import { Footer } from '@/components/site/Footer'
 import { ReturnMail } from '@/components/site/ReturnMail'
 import { SellerContacts } from '@/components/site/SellerContacts'
+import { socialList } from '@/lib/seller-links'
 
 /**
  * Служебные страницы: о бренде, контакты, доставка, возврат, конфиденциальность.
@@ -427,9 +428,12 @@ function ContactList({ lang, seller }: { lang: Locale; seller: Seller }) {
      значения — по-русски, и их направление тоже изолировано (`<bdi>`, то есть
      dir="auto"), как у адресов пунктов выдачи: в арабской витрине индекс из
      начала адреса уезжал в конец строки — «… Д. ,350087 / 532/1, КВ. 3». */
-  const rows = [
+  const rows: { label: string; value: string | null; ltr?: boolean; href?: string }[] = [
     { label: t.info.contacts.phone, value: seller.phone, ltr: true },
     { label: 'E-mail', value: seller.email, ltr: true },
+    /* Соцсети из админки (пачка 16) — ссылками: Instagram, WhatsApp, Telegram,
+       ВКонтакте; без аккаунта в ссылке их нет (lib/seller-links). */
+    ...socialList(seller).map((s) => ({ label: s.name, value: s.label, ltr: true, href: s.href })),
     { label: t.info.contacts.address, value: seller.address },
     /* Изготовитель — юридическое имя производителя товара; продавец ниже
        отдельной строкой, это разные лица и путать их нельзя. */
@@ -444,7 +448,17 @@ function ContactList({ lang, seller }: { lang: Locale; seller: Seller }) {
           className="flex flex-wrap items-baseline justify-between gap-4 border-t border-[var(--color-rule)] py-4"
         >
           <dt className="t-label t-muted">{r.label}</dt>
-          <dd className="t-nav">{r.ltr ? <bdi dir="ltr">{r.value}</bdi> : <bdi>{r.value}</bdi>}</dd>
+          <dd className="t-nav">
+            {r.href ? (
+              <a className="lnk normal-case" href={r.href} target="_blank" rel="noopener noreferrer" dir="ltr">
+                {r.value}
+              </a>
+            ) : r.ltr ? (
+              <bdi dir="ltr">{r.value}</bdi>
+            ) : (
+              <bdi>{r.value}</bdi>
+            )}
+          </dd>
         </div>
       ))}
     </dl>

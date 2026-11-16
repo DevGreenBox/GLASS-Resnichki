@@ -41,19 +41,28 @@ export type Seller = {
   /** Юридический адрес — им подписан оператор персональных данных. */
   legalAddress: string | null
   /**
-   * Instagram и WhatsApp из «Соцсетей» в настройках админки (lib/seller-links,
-   * пачка 10г): для «Написать менеджеру» и заказа через менеджера.
+   * Instagram, WhatsApp, Telegram и ВКонтакте из «Соцсетей» в настройках
+   * админки (lib/seller-links, пачки 10г и 16): в подвале, для «Написать
+   * менеджеру» и заказа через менеджера.
    */
   instagram: SocialLink | null
   whatsapp: SocialLink | null
+  telegram: SocialLink | null
+  vk: SocialLink | null
 }
 
 /**
  * Как связаться с магазином там, где покупательнице нужен живой человек
- * (`SellerContacts`): телефон и почта, а где есть — Instagram и WhatsApp.
+ * (`SellerContacts`): телефон и почта, а где есть — соцсети из админки.
  * Реквизиты сюда не входят: эти поля уходят в разметку клиентских частей.
  */
-export type ShopContacts = Pick<Seller, 'phone' | 'email'> & Partial<Pick<Seller, 'instagram' | 'whatsapp'>>
+export type ShopContacts = Pick<Seller, 'phone' | 'email'> &
+  Partial<Pick<Seller, 'instagram' | 'whatsapp' | 'telegram' | 'vk'>>
+
+/** Контакты для клиентских частей — без реквизитов: только то, что `SellerContacts` показывает. */
+export function shopContactsOf(s: Seller): ShopContacts {
+  return { phone: s.phone, email: s.email, instagram: s.instagram, whatsapp: s.whatsapp, telegram: s.telegram, vk: s.vk }
+}
 
 /**
  * Реквизиты продавца — запасные. Живой источник — админка («Реквизиты и
@@ -74,9 +83,11 @@ export const SELLER: Seller = {
   legal: 'ИП Лелари Светлана Витальевна, ОГРНИП 322237500131236, ИНН 667102570247',
   legalAddress:
     '350087, Российская Федерация, Краснодарский край, г. Краснодар, ул. 1-го Мая, д. 532/1, кв. 3',
-  // Тот же аккаунт, что в подвале (`SOCIAL`); WhatsApp без настроек не выдумываем.
+  // Тот же аккаунт, что в подвале (`SOCIAL`); мессенджеры без настроек не выдумываем.
   instagram: { href: 'https://www.instagram.com/glass.eyelashes/', label: '@glass.eyelashes' },
   whatsapp: null,
+  telegram: null,
+  vk: null,
 }
 
 /**
@@ -247,6 +258,16 @@ type Dict = {
       subject: string
       /** Заготовка письма: что сообщить о возврате; `{number}` — как в теме. */
       mailBody: string
+      /**
+       * После нажатия на «Написать о возврате» (пачка 16): почтовая программа
+       * открывается не у всех — в Chrome без настроенной почты `mailto:` не
+       * делает ничего. Тогда адрес и письмо копируют в любую почту.
+       */
+      noMail: string
+      copyAddress: string
+      copyLetter: string
+      copied: string
+      copyFailed: string
     }
     privacy: { title: string; lead: string; body: string[] }
   }
@@ -381,6 +402,13 @@ type Dict = {
     promoFreePending: string
     promoFreeAnyway: string
     promoNoEffect: string
+    /**
+     * Второй код поверх действующего (пачка 16): на заказ — один промокод.
+     * `{code}` — код, который действует сейчас; у кнопок — код из поля и он же.
+     */
+    promoOne: string
+    promoSwap: string
+    promoKeep: string
     subtotal: string
     shipping: string
     shippingFree: string
@@ -551,6 +579,12 @@ type Dict = {
     deliveryWait: string
     /** Расчёт был нужен и не удался — оформить нельзя. */
     deliveryUnknown: string
+    /**
+     * Не удался, потому что заказ не проходит по весу или размеру одной посылки
+     * СДЭК (`delivery.reason: package_limit`, пачка 16): уменьшить количество или
+     * оформить через менеджера.
+     */
+    deliveryTooBig: string
     /** Кнопка оформления, пока считается доставка выбранного города: нажимать рано. */
     calcDelivery: string
     /**
@@ -700,6 +734,8 @@ type Dict = {
        * Рядом контакты магазина.
        */
       noKey: string
+      /** Заголовок вместо «заказ принят», когда ключа к заказу в этом браузере нет (пачка 16). */
+      noKeyTitle: string
       /** `/checkout/done` без номера заказа (Н14): «заказ принят» было неправдой. */
       noNumberTitle: string
       noNumber: string
@@ -1094,6 +1130,11 @@ const ru: Dict = {
       write: 'Написать о возврате',
       subject: 'Возврат по заказу {number}',
       mailBody: 'Номер заказа: {number}\nТовар:\nЧто случилось:\n\nФотографии товара и упаковки приложите к письму.',
+      noMail: 'Почтовая программа не открылась? Напишите на этот адрес из любой почты — адрес и готовое письмо можно скопировать.',
+      copyAddress: 'Скопировать адрес',
+      copyLetter: 'Скопировать письмо',
+      copied: 'Скопировано',
+      copyFailed: 'Скопировать не получилось — выделите адрес и скопируйте его вручную.',
     },
     privacy: {
       title: 'Конфиденциальность',
@@ -1204,6 +1245,9 @@ const ru: Dict = {
     promoFreePending: 'Бесплатная доставка по этому промокоду применится, когда доставка будет посчитана.',
     promoFreeAnyway: 'Доставка к этому заказу и так бесплатна.',
     promoNoEffect: 'Промокод к этим товарам не действует.',
+    promoOne: 'На заказ действует один промокод, они не складываются. Сейчас применён {code}.',
+    promoSwap: 'Применить {code} вместо него',
+    promoKeep: 'Оставить {code}',
     subtotal: 'Товары',
     shipping: 'Доставка',
     shippingFree: 'Бесплатно',
@@ -1298,6 +1342,7 @@ const ru: Dict = {
     recalc: 'Считаем…',
     deliveryWait: 'Рассчитаем после выбора города из списка',
     deliveryUnknown: 'Доставку по этому адресу рассчитать не удалось. Выберите другой способ или напишите нам.',
+    deliveryTooBig: 'Заказ слишком большой для одной посылки СДЭК. Уменьшите количество или оформите заказ через менеджера.',
     calcDelivery: 'Считаем доставку…',
     currencyNote:
       'Банк спишет рубли. Сумма в {cur} — справочная: рубли в вашу валюту пересчитает ваш банк, по своему курсу.',
@@ -1374,6 +1419,7 @@ const ru: Dict = {
       noKey:
         'Похоже, этот заказ оформляли в другом браузере или на другом устройстве, поэтому статус оплаты здесь не виден. Откройте заказ по ссылке из письма о заказе: там статус и оплата, с любого устройства. Письма нет — свяжитесь с магазином и назовите номер заказа.',
       noNumberTitle: 'Номер заказа не указан',
+      noKeyTitle: 'Статус заказа здесь не виден',
       noNumber:
         'В ссылке нет номера заказа, поэтому показать его здесь нельзя. Заказы этого браузера — в «Моих заказах», а ссылка на заказ — в письме о нём.',
       track: 'Статус заказа',
@@ -1706,6 +1752,11 @@ const en: Dict = {
       write: 'Email us about a return',
       subject: 'Return for order {number}',
       mailBody: 'Order number: {number}\nItem:\nWhat happened:\n\nPlease attach photos of the item and its packaging.',
+      noMail: 'Mail app did not open? Write to this address from any mailbox — you can copy the address and a ready email.',
+      copyAddress: 'Copy address',
+      copyLetter: 'Copy email text',
+      copied: 'Copied',
+      copyFailed: 'Could not copy — select the address and copy it by hand.',
     },
     privacy: {
       title: 'Privacy',
@@ -1816,6 +1867,9 @@ const en: Dict = {
     promoFreePending: 'Free delivery with this code will apply once delivery is calculated.',
     promoFreeAnyway: 'Delivery on this order is already free.',
     promoNoEffect: 'This promo code does not apply to these items.',
+    promoOne: 'Only one promo code applies to an order — codes do not add up. {code} is applied now.',
+    promoSwap: 'Use {code} instead',
+    promoKeep: 'Keep {code}',
     subtotal: 'Items',
     shipping: 'Shipping',
     shippingFree: 'Free',
@@ -1910,6 +1964,7 @@ const en: Dict = {
     recalc: 'Calculating…',
     deliveryWait: 'Calculated once you pick the city from the list',
     deliveryUnknown: 'Shipping to this address could not be calculated. Pick another method or write to us.',
+    deliveryTooBig: 'This order is too large for a single CDEK parcel. Lower the quantity or order through our manager.',
     calcDelivery: 'Calculating shipping…',
     currencyNote:
       'Your bank will charge roubles. The {cur} amount is for reference only: your bank converts the roubles into your currency at its own rate.',
@@ -1986,6 +2041,7 @@ const en: Dict = {
       noKey:
         'It looks like this order was placed in another browser or on another device, so the payment status is not visible here. Open the order with the link from the order email: the status and payment are there, on any device. No email? Contact the shop and give the order number.',
       noNumberTitle: 'No order number',
+      noKeyTitle: 'Order status is not visible here',
       noNumber:
         'The link has no order number, so there is nothing to show here. Orders from this browser are in “My orders”, and the order link is in the order email.',
       track: 'Order status',
@@ -2325,6 +2381,11 @@ const ar: Dict = {
       write: 'راسلينا بشأن الإرجاع',
       subject: 'إرجاع الطلب {number}',
       mailBody: 'رقم الطلب: {number}\nالمنتج:\nما الذي حدث:\n\nأرفقي بالرسالة صور المنتج والعبوة.',
+      noMail: 'لم يُفتح تطبيق البريد؟ راسلينا على هذا العنوان من أي بريد — يمكنكِ نسخ العنوان ورسالة جاهزة.',
+      copyAddress: 'نسخ العنوان',
+      copyLetter: 'نسخ نص الرسالة',
+      copied: 'تم النسخ',
+      copyFailed: 'تعذّر النسخ — حدّدي العنوان وانسخيه يدويًا.',
     },
     privacy: {
       title: 'الخصوصية',
@@ -2435,6 +2496,9 @@ const ar: Dict = {
     promoFreePending: 'سيُطبَّق التوصيل المجاني بهذا الرمز عندما يُحسب التوصيل.',
     promoFreeAnyway: 'التوصيل لهذا الطلب مجاني أصلًا.',
     promoNoEffect: 'رمز الخصم هذا لا يسري على هذه المنتجات.',
+    promoOne: 'يسري على الطلب رمز خصم واحد فقط، ولا تُجمع الرموز. المطبَّق الآن: {code}.',
+    promoSwap: 'استخدمي {code} بدلاً منه',
+    promoKeep: 'أبقي {code}',
     subtotal: 'المنتجات',
     shipping: 'الشحن',
     shippingFree: 'مجاني',
@@ -2528,6 +2592,7 @@ const ar: Dict = {
     recalc: 'جارٍ الحساب…',
     deliveryWait: 'يُحسب بعد اختيار المدينة من القائمة',
     deliveryUnknown: 'تعذّر حساب الشحن إلى هذا العنوان. اختاري طريقة أخرى أو راسلينا.',
+    deliveryTooBig: 'الطلب أكبر من أن يُرسل في طرد واحد عبر CDEK. قلّلي الكمية أو اطلبي عبر مدير المتجر.',
     calcDelivery: 'جارٍ حساب الشحن…',
     currencyNote: 'سيخصم مصرفكِ المبلغ بالروبل. المبلغ بـ {cur} للاسترشاد فقط: يحوّل مصرفكِ الروبل إلى عملتكِ وفق سعره.',
     managerNote: 'يتّفق معكِ مدير المتجر على التكلفة وطريقة الدفع.',
@@ -2603,6 +2668,7 @@ const ar: Dict = {
       noKey:
         'يبدو أن هذا الطلب أُنشئ في متصفّح آخر أو على جهاز آخر، لذا لا تظهر حالة الدفع هنا. افتحي الطلب من الرابط في بريد الطلب: فيه الحالة والدفع، من أي جهاز. إن لم يصلكِ البريد فتواصلي مع المتجر وأخبريه برقم الطلب.',
       noNumberTitle: 'رقم الطلب غير مذكور',
+      noKeyTitle: 'حالة الطلب غير ظاهرة هنا',
       noNumber:
         'لا يحتوي الرابط على رقم الطلب، لذا لا يمكن عرضه هنا. طلبات هذا المتصفّح في «طلباتي»، ورابط الطلب في بريده.',
       track: 'حالة الطلب',

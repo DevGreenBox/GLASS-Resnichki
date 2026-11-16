@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { Suspense } from 'react'
-import { CONTENT } from '@/lib/content'
+import { CONTENT, shopContactsOf } from '@/lib/content'
 import { isLocale } from '@/lib/i18n'
 import { Header } from '@/components/site/Header'
 import { Footer } from '@/components/site/Footer'
@@ -76,7 +76,7 @@ export default async function OrderPage({
             number={number}
             providers={providers}
             options={options}
-            contacts={{ phone: seller.phone, email: seller.email, instagram: seller.instagram, whatsapp: seller.whatsapp }}
+            contacts={shopContactsOf(seller)}
           />
         </Suspense>
       </main>
